@@ -43,21 +43,82 @@ namespace NumberingRefreshE2E
 
         public static bool TryCorruptSecondNumberedCell(Document doc, out int corruptedRow, out int corruptedCol)
         {
+            return TryCorruptNumberedCellAt(doc, 1, out corruptedRow, out corruptedCol);
+        }
+
+        public static bool TryCorruptNumberedCellsAt(Document doc, params int[] zeroBasedIndices)
+        {
+            var cells = CollectNumberedCells(doc);
+            foreach (var index in zeroBasedIndices)
+            {
+                if (index < 0 || index >= cells.Count)
+                {
+                    return false;
+                }
+
+                var target = cells[index];
+                var table = doc.Tables[1];
+                var wrongNumberText = LeadingNumberPattern.Replace(target.Text, (9 + index) + ".");
+                table.Cell(target.Row, target.Col).Range.Text = wrongNumberText;
+            }
+
+            return true;
+        }
+
+        public static bool TryCorruptNumberedCellAt(Document doc, int zeroBasedIndex, out int corruptedRow, out int corruptedCol)
+        {
             corruptedRow = 0;
             corruptedCol = 0;
             var cells = CollectNumberedCells(doc);
-            if (cells.Count < 2)
+            if (zeroBasedIndex < 0 || zeroBasedIndex >= cells.Count)
             {
                 return false;
             }
 
-            var target = cells[1];
+            var target = cells[zeroBasedIndex];
             corruptedRow = target.Row;
             corruptedCol = target.Col;
             var table = doc.Tables[1];
             var wrongNumberText = LeadingNumberPattern.Replace(target.Text, "9.");
             table.Cell(target.Row, target.Col).Range.Text = wrongNumberText;
             return true;
+        }
+
+        public static bool TrySelectNumberedCellImageRow(Document doc, int zeroBasedIndex, out int selectedRow)
+        {
+            return TrySelectInlineShapeRow(doc, zeroBasedIndex, out selectedRow);
+        }
+
+        public static bool TrySelectInlineShapeRow(Document doc, int zeroBasedShapeIndex, out int selectedRow)
+        {
+            selectedRow = 0;
+            if (doc.InlineShapes.Count <= zeroBasedShapeIndex)
+            {
+                return false;
+            }
+
+            try
+            {
+                var shape = doc.InlineShapes[zeroBasedShapeIndex + 1];
+                selectedRow = shape.Range.Cells[1].RowIndex;
+                doc.Tables[1].Cell(selectedRow, 1).Range.Select();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static int GetLeadingNumberAt(Document doc, int zeroBasedIndex)
+        {
+            var numbers = CollectLeadingNumbers(doc);
+            if (zeroBasedIndex < 0 || zeroBasedIndex >= numbers.Count)
+            {
+                return -1;
+            }
+
+            return numbers[zeroBasedIndex];
         }
 
         public static List<int> CollectLeadingNumbers(Document doc)

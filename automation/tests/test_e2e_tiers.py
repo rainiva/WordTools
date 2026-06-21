@@ -54,4 +54,4 @@ def test_numbering_smoke_includes_ac_n01():
 
 
 def test_numbering_standard_includes_guard_cases():
-    assert {"AC-N01a-NODOC", "AC-N01a-NOTABLE"} <= NUMBERING_STANDARD
+    assert {"AC-N01a-NODOC", "AC-N01a-NOTABLE", "AC-N01b"} <= NUMBERING_STANDARD

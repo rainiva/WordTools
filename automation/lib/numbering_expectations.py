@@ -91,6 +91,25 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
             return base
         return _evaluate_ac_n01a_guard(case_id, result)
 
+    if case_id == "AC-N01B":
+        if not bool(result.get("pass")):
+            base["details"].append("runner reported pass=false")
+            if result.get("error"):
+                base["details"].append(str(result["error"]))
+            return base
+
+        before = int(result.get("first_number_before_refresh", -1))
+        after = int(result.get("first_number_after_refresh", -1))
+        if before < 0 or after != before:
+            base["details"].append("expected first numbered row unchanged after partial refresh")
+            return base
+
+        state = _evaluate_ac_n01_document_state(result)
+        base["pass"] = state["pass"]
+        if not state["pass"]:
+            base["details"] = list(state.get("details") or [])
+        return base
+
     if case_id != "AC-N01":
         base["details"].append(f"unsupported case: {case_id}")
         return base

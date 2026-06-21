@@ -112,23 +112,50 @@ namespace NumberingRefreshE2E
                     return 1;
                 }
 
-                if (!DocumentAnalyzer.TryCorruptSecondNumberedCell(doc, out var corruptedRow, out var corruptedCol))
+                var isPartialRefresh = string.Equals(options.CaseId, "AC-N01b", StringComparison.OrdinalIgnoreCase);
+                if (isPartialRefresh)
+                {
+                    if (!DocumentAnalyzer.TryCorruptNumberedCellsAt(doc, 1, 2))
+                    {
+                        payload["error"] = "unable to corrupt second and third numbered description cells";
+                        WriteJson(payload);
+                        return 1;
+                    }
+
+                    payload["first_number_before_refresh"] = DocumentAnalyzer.GetLeadingNumberAt(doc, 0);
+                    if (!DocumentAnalyzer.TrySelectNumberedCellImageRow(doc, 2, out var refreshFromRow))
+                    {
+                        payload["error"] = "unable to select third numbered image row";
+                        WriteJson(payload);
+                        return 1;
+                    }
+
+                    payload["refresh_from_row"] = refreshFromRow;
+                }
+                else if (!DocumentAnalyzer.TryCorruptSecondNumberedCell(doc, out var corruptedRow, out var corruptedCol))
                 {
                     payload["error"] = "unable to corrupt second numbered description cell";
                     WriteJson(payload);
                     return 1;
                 }
+                else
+                {
+                    payload["corrupted_row"] = corruptedRow;
+                    payload["corrupted_col"] = corruptedCol;
+                    doc.Tables[1].Cell(1, 1).Range.Select();
+                }
 
                 payload["corrupted"] = true;
-                payload["corrupted_row"] = corruptedRow;
-                payload["corrupted_col"] = corruptedCol;
                 payload["had_gap_before_refresh"] = DocumentAnalyzer.HasGapInSequence(doc, ExpectedNumberedImages);
                 payload["leading_numbers_before_refresh"] = DocumentAnalyzer.CollectLeadingNumbers(doc).ToArray();
 
-                doc.Tables[1].Cell(1, 1).Range.Select();
-
                 var notification = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
                 ExecuteNumberingRefresh(wordToolsAssembly, word, notification);
+
+                if (isPartialRefresh)
+                {
+                    payload["first_number_after_refresh"] = DocumentAnalyzer.GetLeadingNumberAt(doc, 0);
+                }
 
                 var sequential = DocumentAnalyzer.HasSequentialNumberedDescriptions(doc, ExpectedNumberedImages);
                 payload["has_sequential_numbered_descriptions"] = sequential;
@@ -137,7 +164,9 @@ namespace NumberingRefreshE2E
                 payload["warnings"] = GetNotificationMessages(notification, "Warnings");
                 payload["errors"] = GetNotificationMessages(notification, "Errors");
                 payload["refresh_success_seen"] = ContainsRefreshSuccess(payload["informations"] as string[]);
-                payload["pass"] = sequential && (bool)payload["refresh_success_seen"];
+                var firstUnchanged = !isPartialRefresh
+                    || (int)payload["first_number_before_refresh"] == (int)payload["first_number_after_refresh"];
+                payload["pass"] = sequential && (bool)payload["refresh_success_seen"] && firstUnchanged;
                 WriteJson(payload);
                 return (bool)payload["pass"] ? 0 : 1;
             }
@@ -165,6 +194,7 @@ namespace NumberingRefreshE2E
         private static bool IsSupportedCaseId(string caseId)
         {
             return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase)
                 || IsGuardCase(caseId);
         }
