@@ -137,6 +137,7 @@ WordTools/
 ### v1.3.1
 
 - 分层 E2E 自动化（smoke / standard / full）与 COM 直连冒烟路径
+- 发版 E2E 清单见 [`docs/superpowers/plans/RELEASE-E2E-CHECKLIST.md`](docs/superpowers/plans/RELEASE-E2E-CHECKLIST.md)
 
 ## 开发环境要求
 
