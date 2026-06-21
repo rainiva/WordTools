@@ -44,7 +44,22 @@ def invoke_matrix_script(script_path: Path, parameters: dict[str, str] | None = 
         check=False,
     )
 
-    payload = parse_json_stdout(completed.stdout) if completed.stdout.strip() else {}
+    payload: dict[str, Any] = {}
+    if completed.stdout.strip():
+        try:
+            payload = parse_json_stdout(completed.stdout)
+        except ValueError:
+            payload = {
+                "pass": False,
+                "error": "no_json_in_stdout",
+                "stdout_excerpt": completed.stdout[-2000:],
+            }
+
+    if completed.returncode != 0 and not payload.get("pass", False):
+        payload.setdefault("pass", False)
+        if completed.stderr.strip():
+            payload.setdefault("stderr", completed.stderr)
+
     return {
         "exit_code": completed.returncode,
         "stdout": completed.stdout,

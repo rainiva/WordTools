@@ -69,6 +69,24 @@ python -m pytest tests/test_numbering_refresh_e2e.py -m integration -q
 
 Prerequisites: Release build, fixtures, **Word closed**. Runner sets `WORDTOOLS_NUMBERING_AUTOMATION=1`.
 
+## Registration E2E (AC-REG-E2E-01)
+
+Live register Word64 → verify registry → COM load smoke → live unregister/cleanup.
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-REG-E2E-01 | Release Live register → Word start → add-in loaded | Yes | Matrix config `word64_register_e2e.json`; `execution_intent=Live`; smoke `com_load` |
+
+```powershell
+msbuild WordTools.sln /p:Configuration=Release
+cd automation
+python -m pytest tests/test_register_e2e_expectations.py -q
+python -m pytest tests/test_register_e2e.py -m integration -q
+python run_matrix_test.py --config configs/word64_register_e2e.json
+```
+
+Prerequisites: **Word closed**, Release build, `Installer.Core.ps1` present. **Live register** requires **elevated administrator PowerShell**; without elevation the integration test skips with a clear message.
+
 ## E2E 分级规则
 
 规则定义见 `automation/lib/e2e_tiers.py`（pytest markers: `smoke` / `standard` / `full`）。

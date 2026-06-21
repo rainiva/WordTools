@@ -1,0 +1,40 @@
+{
+  "env_name": "word64_register_e2e",
+  "plugin": {
+    "configuration": "Release",
+    "prog_id": "WordTools.ThisAddIn",
+    "word_architecture": "x64"
+  },
+  "hosts": {
+    "word": { "enabled": true, "expected_bitness": "64" },
+    "wps": { "enabled": false, "expected_bitness": "32" }
+  },
+  "phases": {
+    "probe": true,
+    "register": true,
+    "verify_registration": true,
+    "smoke": true,
+    "unregister": true,
+    "verify_cleanup": true
+  },
+  "registration_cases": [
+    {
+      "case_id": "AC-REG-E2E-01",
+      "case_name": "Live 注册 Word64 并 COM 加载",
+      "requested_host": "Word",
+      "execution_intent": "Live"
+    }
+  ],
+  "unregister": {
+    "execution_intent": "Live",
+    "requested_host": "Word"
+  },
+  "smoke": {
+    "mode": "com_load",
+    "host_target": "Word"
+  },
+  "output": {
+    "report_dir": "reports/word64_register_e2e",
+    "screenshot_dir": "screenshots/word64_register_e2e"
+  }
+}

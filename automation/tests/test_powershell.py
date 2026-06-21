@@ -37,3 +37,21 @@ def test_invoke_matrix_script_runs_host_probe(tmp_path: Path):
     assert result["payload"]["layer"] == "host_probe"
     assert "word" in result["payload"]
     assert "wps" in result["payload"]
+
+
+def test_invoke_matrix_script_survives_non_json_stdout(monkeypatch):
+    def fake_run(*_args, **_kwargs):
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=1,
+            stdout="[Installer] Resolving live registration inputs...\n",
+            stderr="Live register requires an elevated administrator PowerShell session",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = invoke_matrix_script(Path("automation/ps/Matrix.Register.ps1"))
+
+    assert result["exit_code"] == 1
+    assert result["payload"]["pass"] is False
+    assert result["payload"]["error"] == "no_json_in_stdout"
+    assert "stderr" in result["payload"]
