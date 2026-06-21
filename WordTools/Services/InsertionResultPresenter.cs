@@ -44,9 +44,12 @@ namespace WordTools.Services
                 overwriteWarnings,
                 previewCount);
 
-            if (failCount > 0 && _failureDetailsPresenter is CapturingFailureDetailsPresenter capturingPresenter)
+            if (failCount > 0 || (overwriteWarnings != null && overwriteWarnings.Count > 0))
             {
-                capturingPresenter.ShowDetails(summaryText, failedFiles, mergedCellRows, overwriteWarnings);
+                if (_failureDetailsPresenter is CapturingFailureDetailsPresenter capturingPresenter)
+                {
+                    capturingPresenter.ShowDetails(summaryText, failedFiles, mergedCellRows, overwriteWarnings);
+                }
             }
 
             bool showDetails = InsertionSummaryFormatter.HasMoreDetails(

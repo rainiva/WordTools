@@ -17,6 +17,7 @@ Phase B covers orchestrated batch insert via `InsertPhotosOrchestrator.Execute` 
 | AC-B11 | Folder name description | Yes | Folder mode; UseFolderNameAsDescription |
 | AC-B12 | Manual description + numbering | Yes | Empty description rows with `1.` style numbering |
 | AC-F01 | Partial failure with bad image | Yes | 4 selected files incl. empty `bad-image.jpg` → `success_count=3`, `fail_count=1`, `failed_file_names` contains `bad-image.jpg` |
+| AC-F02 | Overwrite existing cell image | Yes | Insert twice into row 1 col 1 → `success_count=2`, `overwrite_warnings` contains「覆盖」 |
 
 ### Parameter coverage matrix (Phase B)
 

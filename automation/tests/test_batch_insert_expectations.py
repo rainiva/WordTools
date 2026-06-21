@@ -175,3 +175,31 @@ def test_evaluate_ac_f01_fails_without_failed_file_name():
         },
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_f02_overwrite_warning_passes():
+    result = evaluate_batch_insert_case(
+        "AC-F02",
+        {
+            "pass": True,
+            "inline_shape_count": 1,
+            "success_count": 2,
+            "fail_count": 0,
+            "overwrite_warnings": ["第1行第1列已有图片，已覆盖插入新图片"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_f02_fails_without_overwrite_warning():
+    result = evaluate_batch_insert_case(
+        "AC-F02",
+        {
+            "pass": True,
+            "inline_shape_count": 1,
+            "success_count": 2,
+            "fail_count": 0,
+            "overwrite_warnings": [],
+        },
+    )
+    assert result["pass"] is False

@@ -48,6 +48,10 @@ def test_batch_standard_includes_ac_f01():
     assert "AC-F01" in BATCH_STANDARD
 
 
+def test_batch_standard_includes_ac_f02():
+    assert "AC-F02" in BATCH_STANDARD
+
+
 def test_ribbon_standard_includes_ac_ribbon_b03():
     assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
 

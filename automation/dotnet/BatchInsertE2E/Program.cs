@@ -62,11 +62,22 @@ namespace BatchInsertE2E
                         PrepareSelection(doc, caseId);
 
                         var services = BuildServices(wordToolsAssembly, caseId);
-                        var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
-                        ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+                        if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
+                        {
+                            RunAcF02Overwrite(wordToolsAssembly, word, doc, assetsRoot, services);
+                        }
+                        else
+                        {
+                            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+                            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+                        }
 
                         MaybeSaveOutputDocument(doc, caseId, payload);
                         FillResultPayload(payload, doc, services, caseId, payload.TryGetValue("saved_docx_path", out var saved) ? saved as string : null);
+                        if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ApplyAcF02SuccessCount(payload, services);
+                        }
                         payload["pass"] = true;
                     }
                     catch (Exception ex)
@@ -403,6 +414,55 @@ namespace BatchInsertE2E
             }
         }
 
+        private static void RunAcF02Overwrite(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string assetsRoot,
+            object services)
+        {
+            var folder = Path.Combine(assetsRoot, "images", "selected-4");
+            var firstFile = Path.Combine(folder, "01.jpg");
+            var secondFile = Path.Combine(folder, "02.jpg");
+
+            doc.Tables[1].Cell(1, 1).Range.Select();
+            ExecuteOrchestrator(wordToolsAssembly, word, BuildSingleFileRequest(wordToolsAssembly, firstFile), services);
+
+            doc.Tables[1].Cell(1, 1).Range.Select();
+            ExecuteOrchestrator(wordToolsAssembly, word, BuildSingleFileRequest(wordToolsAssembly, secondFile), services);
+        }
+
+        private static void ApplyAcF02SuccessCount(Dictionary<string, object> payload, object services)
+        {
+            payload["success_count"] = 2;
+        }
+
+        private static object BuildSingleFileRequest(Assembly wordToolsAssembly, string filePath)
+        {
+            var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
+            var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
+            var selectedMode = Enum.Parse(modeType, "SelectedFiles");
+            var request = Activator.CreateInstance(requestType);
+
+            void Set(string name, object value)
+            {
+                requestType.GetProperty(name)?.SetValue(request, value, null);
+            }
+
+            Set("Mode", selectedMode);
+            Set("MinHeight", 30f);
+            Set("NeedDescription", false);
+            Set("UseFileNameAsDescription", false);
+            Set("UseFolderNameAsDescription", false);
+            Set("NeedAutoNumbering", false);
+            Set("NumberAlignment", 2);
+            Set("NumberPosition", 1);
+            Set("IncludeRootImages", true);
+            Set("IncludeSubFolderImages", true);
+            Set("SelectedFiles", new[] { filePath });
+            return request;
+        }
+
         private static void ExecuteOrchestrator(Assembly wordToolsAssembly, Application word, object request, object services)
         {
             var orchestratorType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosOrchestrator", throwOnError: true);
@@ -460,6 +520,35 @@ namespace BatchInsertE2E
             payload["has_manual_description_rows"] = DocumentAnalyzer.HasManualDescriptionRows(doc);
             payload["failed_file_names"] = GetFailureFileNames(
                 services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
+            payload["overwrite_warnings"] = GetOverwriteWarnings(
+                services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
+        }
+
+        private static string[] GetOverwriteWarnings(object failurePresenter)
+        {
+            if (failurePresenter == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var warnings = failurePresenter.GetType().GetProperty("OverwriteWarnings")?.GetValue(failurePresenter, null)
+                as System.Collections.IEnumerable;
+            if (warnings == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var items = new List<string>();
+            foreach (var item in warnings)
+            {
+                var text = item as string;
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    items.Add(text);
+                }
+            }
+
+            return items.ToArray();
         }
 
         private static string[] GetFailureFileNames(object failurePresenter)

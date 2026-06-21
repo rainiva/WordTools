@@ -57,6 +57,7 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-B11",
         "AC-B12",
         "AC-F01",
+        "AC-F02",
     }
 )
 

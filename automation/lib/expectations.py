@@ -290,6 +290,19 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             base["details"].append("expected 3 successes, 1 failure, bad-image.jpg in failed_file_names")
         return base
 
+    if case_id == "AC-F02":
+        overwrite_warnings = [str(item) for item in (result.get("overwrite_warnings") or [])]
+        ok = (
+            inline_shape_count == 1
+            and success_count == 2
+            and fail_count == 0
+            and any("覆盖" in warning for warning in overwrite_warnings)
+        )
+        base["pass"] = ok
+        if not ok:
+            base["details"].append("expected 2 inserts into same cell with overwrite warning summary")
+        return base
+
     base["details"].append(f"unknown case_id: {case_id}")
     return base
 
