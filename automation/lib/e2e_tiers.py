@@ -80,7 +80,9 @@ NUMBERING_STANDARD: frozenset[str] = (
     frozenset({"AC-N01"}) | NUMBERING_GUARDS | NUMBERING_PARTIAL | NUMBERING_CLEAR | NUMBERING_COM
 )
 
-RIBBON_STANDARD: frozenset[str] = frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
+RIBBON_STANDARD: frozenset[str] = frozenset(
+    {"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-R02", "AC-CFG-01"}
+)
 
 
 def _tier_marks(case_id: str, smoke: frozenset[str], standard: frozenset[str], full: frozenset[str]) -> list:

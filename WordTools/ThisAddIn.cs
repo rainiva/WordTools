@@ -175,6 +175,47 @@ namespace WordTools
             _ribbonController.OnRefreshNumberingClick(Globals.Application);
         }
 
+        /// <summary>
+        /// Ribbon 自动化：切换日志开关（与 checkbox onAction 相同路径），需 WORDTOOLS_RIBBON_AUTOMATION=1。
+        /// </summary>
+        public void Automation_ApplyLoggingSettings(bool detailedLogging, bool benchmarkLogging)
+        {
+            RibbonAutomationGate.EnsureEnabled();
+            _ribbonController.OnToggleDetailedLogging(null, detailedLogging);
+            _ribbonController.OnToggleBenchmarkLogging(null, benchmarkLogging);
+        }
+
+        /// <summary>
+        /// Ribbon 自动化：读取当前日志注册表值 JSON。
+        /// </summary>
+        public string Automation_ReadLoggingSettingsJson()
+        {
+            RibbonAutomationGate.EnsureEnabled();
+            return "{\"detailed_logging\":" + (ConfigService.GetDetailedLoggingEnabled() ? "true" : "false")
+                + ",\"benchmark_logging\":" + (ConfigService.GetBenchmarkLoggingEnabled() ? "true" : "false") + "}";
+        }
+
+        /// <summary>
+        /// Ribbon 自动化：返回关于对话框文本（不弹窗），需 WORDTOOLS_RIBBON_AUTOMATION=1。
+        /// </summary>
+        public string Automation_GetAboutMessage()
+        {
+            RibbonAutomationGate.EnsureEnabled();
+            return AppVersionInfo.AboutMessage;
+        }
+
+        /// <summary>
+        /// UI 自动化：读取当前文档上下文下 InsertPhotosForm 加载后的配置回显（不弹窗）。
+        /// </summary>
+        public string Automation_ReadInsertPhotosFormState()
+        {
+            InsertPhotosAutomationGate.EnsureEnabled();
+            using (var form = new Forms.InsertPhotosForm(Globals.Application))
+            {
+                return form.BuildAutomationStateJson();
+            }
+        }
+
         public void OnShowLoggingSettingsSummary(Office.IRibbonControl control)
         {
             _ribbonController.OnShowLoggingSettingsSummary(control);

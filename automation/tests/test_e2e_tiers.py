@@ -60,12 +60,18 @@ def test_ui_standard_includes_guard_cases():
 
 
 def test_ribbon_standard_includes_ac_ribbon_b03():
-    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
+    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-R02", "AC-CFG-01"})
 
 
 def test_numbering_smoke_includes_ac_n01():
     assert NUMBERING_SMOKE == frozenset({"AC-N01"})
     assert NUMBERING_SMOKE <= NUMBERING_STANDARD
+
+
+def test_ribbon_standard_includes_phase4_cases():
+    assert "AC-R01" in RIBBON_STANDARD
+    assert "AC-R02" in RIBBON_STANDARD
+    assert "AC-CFG-01" in RIBBON_STANDARD
 
 
 def test_numbering_standard_includes_guard_cases():

@@ -112,6 +112,30 @@ python -m pytest tests/test_ribbon_batch_insert_e2e.py -m ui_integration -q
 
 Prerequisites: **Word closed**, Release build, **registered add-in**, real ImageRoot (≥4 images).
 
+## Ribbon auxiliary (AC-R01 / AC-R02)
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-R01 | Toggle detailed/benchmark logging → registry | Yes | COM path + `HKCU\Software\WordTools` |
+| AC-R02 | About dialog shows `version.json` version | Yes | Ribbon FlaUI; text contains `v{x.y.z}` |
+
+```powershell
+cd automation
+python -m pytest tests/test_ribbon_aux_expectations.py -q
+python -m pytest tests/test_ribbon_logging_e2e.py -m ui_integration -q
+```
+
+## Insert form config echo (AC-CFG-01)
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-CFG-01 | Form reload echoes folder/options | Yes | Insert once → read form state via COM |
+
+```powershell
+cd automation
+python -m pytest tests/test_batch_insert_config_echo_e2e.py -m ui_integration -q
+```
+
 ## Ribbon numbering refresh (AC-RIBBON-N01)
 
 FlaUI clicks Ribbon「Word工具箱 → 刷新编号」after setup insert + corrupt sequence (same document assertions as AC-N01).

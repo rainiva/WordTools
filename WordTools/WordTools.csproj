@@ -114,6 +114,7 @@
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
+    <Compile Include="Services\RibbonAutomationGate.cs" />
     <Compile Include="Services\NumberingAutomationGate.cs" />
     <Compile Include="Services\InsertPhotosAutomationRequestBuilder.cs" />
     <Compile Include="Services\InsertPhotosAutomationFormPreset.cs" />
