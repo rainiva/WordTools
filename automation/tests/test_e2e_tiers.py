@@ -43,4 +43,4 @@ def test_batch_smoke_covers_root_only_and_no_description():
 
 
 def test_ribbon_standard_includes_ac_ribbon_b03():
-    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03"})
+    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})

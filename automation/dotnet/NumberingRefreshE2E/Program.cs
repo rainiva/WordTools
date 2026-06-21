@@ -4,11 +4,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using Microsoft.Office.Interop.Word;
 using Application = Microsoft.Office.Interop.Word.Application;
 
 namespace NumberingRefreshE2E
 {
+    internal enum UiEntryMode
+    {
+        Headless,
+        Ribbon,
+    }
+
     internal static class Program
     {
         private const int ExpectedNumberedImages = 4;
@@ -20,6 +27,36 @@ namespace NumberingRefreshE2E
             {
                 Console.Error.WriteLine("Usage: NumberingRefreshE2E -CaseId AC-N01 -RepoRoot <path> [-Visible false]");
                 return 2;
+            }
+
+            if (!string.Equals(options.CaseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(options.CaseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase))
+            {
+                var unsupported = new Dictionary<string, object>
+                {
+                    ["case_id"] = options.CaseId,
+                    ["pass"] = false,
+                    ["error"] = "unsupported case: " + options.CaseId,
+                };
+                WriteJson(unsupported);
+                return 1;
+            }
+
+            if (options.Entry == UiEntryMode.Ribbon
+                || string.Equals(options.CaseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase))
+            {
+                var ribbonPayload = new Dictionary<string, object>
+                {
+                    ["case_id"] = options.CaseId,
+                    ["pass"] = false,
+                };
+                var ribbonExit = 1;
+                var ribbonThread = new Thread(() => ribbonExit = RibbonN01Runner.Run(options, ribbonPayload));
+                ribbonThread.SetApartmentState(ApartmentState.STA);
+                ribbonThread.Start();
+                ribbonThread.Join(TimeSpan.FromMinutes(10));
+                WriteJson(ribbonPayload);
+                return ribbonExit;
             }
 
             Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
@@ -35,13 +72,6 @@ namespace NumberingRefreshE2E
 
             try
             {
-                if (!string.Equals(options.CaseId, "AC-N01", StringComparison.OrdinalIgnoreCase))
-                {
-                    payload["error"] = "unsupported case: " + options.CaseId;
-                    WriteJson(payload);
-                    return 1;
-                }
-
                 var assetsRoot = Path.Combine(options.RepoRoot, "automation", "assets");
                 var templatePath = Path.Combine(assetsRoot, "table-template.docx");
                 if (!File.Exists(templatePath))
@@ -175,22 +205,30 @@ namespace NumberingRefreshE2E
                 visible = !string.Equals(visibleText, "false", StringComparison.OrdinalIgnoreCase);
             }
 
+            var entry = UiEntryMode.Headless;
+            if (map.TryGetValue("Entry", out var entryText)
+                && string.Equals(entryText, "ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                entry = UiEntryMode.Ribbon;
+            }
+
             return new Options
             {
                 CaseId = caseId,
                 RepoRoot = Path.GetFullPath(repoRoot),
                 Visible = visible,
+                Entry = entry,
             };
         }
 
-        private static object BuildHeadlessServices(Assembly wordToolsAssembly)
+        internal static object BuildHeadlessServices(Assembly wordToolsAssembly)
         {
             var servicesType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosExecutionServices", throwOnError: true);
             var createHeadless = servicesType.GetMethod("CreateHeadless", BindingFlags.Public | BindingFlags.Static);
             return createHeadless.Invoke(null, new object[] { 10, 0 });
         }
 
-        private static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot)
+        internal static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot)
         {
             var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
             var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
@@ -224,7 +262,7 @@ namespace NumberingRefreshE2E
             return request;
         }
 
-        private static void ExecuteInsert(Assembly wordToolsAssembly, Application word, object request, object services)
+        internal static void ExecuteInsert(Assembly wordToolsAssembly, Application word, object request, object services)
         {
             var orchestratorType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosOrchestrator", throwOnError: true);
             var notification = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
@@ -275,11 +313,12 @@ namespace NumberingRefreshE2E
             Console.WriteLine(SimpleJson.Serialize(payload));
         }
 
-        private sealed class Options
+        internal sealed class Options
         {
             public string CaseId { get; set; }
             public string RepoRoot { get; set; }
             public bool Visible { get; set; }
+            public UiEntryMode Entry { get; set; } = UiEntryMode.Headless;
         }
     }
 }

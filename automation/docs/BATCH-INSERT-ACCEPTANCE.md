@@ -105,6 +105,23 @@ python -m pytest tests/test_ribbon_batch_insert_e2e.py -m ui_integration -q
 
 Prerequisites: **Word closed**, Release build, **registered add-in**, real ImageRoot (≥4 images).
 
+## Ribbon numbering refresh (AC-RIBBON-N01)
+
+FlaUI clicks Ribbon「Word工具箱 → 刷新编号」after setup insert + corrupt sequence (same document assertions as AC-N01).
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-RIBBON-N01 | Ribbon refresh fixes wrong sequence | Yes | `execution_mode=ribbon_flaui`, `ribbon_refresh_clicked=true` |
+
+```powershell
+cd automation
+python -m pytest tests/test_ribbon_numbering_expectations.py -q
+python -m pytest tests/test_ribbon_numbering_e2e.py -m ui_integration -q
+.\ps\Matrix.RibbonNumberingRefresh.ps1 -RepoRoot .. -CaseId AC-RIBBON-N01 -Visible true
+```
+
+Prerequisites: **Word closed**, Release build, **registered add-in**, fixtures generated.
+
 ## E2E 分级规则
 
 规则定义见 `automation/lib/e2e_tiers.py`（pytest markers: `smoke` / `standard` / `full`）。
