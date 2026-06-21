@@ -29,8 +29,7 @@ namespace NumberingRefreshE2E
                 return 2;
             }
 
-            if (!string.Equals(options.CaseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(options.CaseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase))
+            if (!IsSupportedCaseId(options.CaseId))
             {
                 var unsupported = new Dictionary<string, object>
                 {
@@ -60,6 +59,11 @@ namespace NumberingRefreshE2E
             }
 
             Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
+
+            if (IsGuardCase(options.CaseId))
+            {
+                return RunAcN01aGuard(options);
+            }
 
             var payload = new Dictionary<string, object>
             {
@@ -136,6 +140,103 @@ namespace NumberingRefreshE2E
                 payload["pass"] = sequential && (bool)payload["refresh_success_seen"];
                 WriteJson(payload);
                 return (bool)payload["pass"] ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                payload["error"] = ex.Message;
+                WriteJson(payload);
+                return 1;
+            }
+            finally
+            {
+                if (doc != null)
+                {
+                    doc.Close(false);
+                }
+
+                if (word != null)
+                {
+                    word.Quit(false);
+                    System.Runtime.InteropServices.Marshal.ReleaseComObject(word);
+                }
+            }
+        }
+
+        private static bool IsSupportedCaseId(string caseId)
+        {
+            return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase)
+                || IsGuardCase(caseId);
+        }
+
+        private static bool IsGuardCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-N01a-NODOC", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N01a-NOTABLE", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int RunAcN01aGuard(Options options)
+        {
+            var payload = new Dictionary<string, object>
+            {
+                ["case_id"] = options.CaseId,
+                ["pass"] = false,
+            };
+
+            Application word = null;
+            Document doc = null;
+
+            try
+            {
+                var wordToolsPath = Path.Combine(options.RepoRoot, "WordTools", "bin", "Release", "WordTools.dll");
+                if (!File.Exists(wordToolsPath))
+                {
+                    payload["error"] = "missing WordTools.dll; build WordTools Release first";
+                    WriteJson(payload);
+                    return 1;
+                }
+
+                var wordToolsAssembly = Assembly.LoadFrom(wordToolsPath);
+                word = new Application { Visible = options.Visible };
+                var services = BuildHeadlessServices(wordToolsAssembly);
+                var notification = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+
+                if (string.Equals(options.CaseId, "AC-N01a-NODOC", StringComparison.OrdinalIgnoreCase))
+                {
+                    while (word.Documents.Count > 0)
+                    {
+                        word.Documents[1].Close(false);
+                    }
+
+                    payload["inline_shape_count_before"] = 0;
+                }
+                else
+                {
+                    doc = word.Documents.Add();
+                    doc.Activate();
+                    var start = doc.Content.Start;
+                    word.Selection.SetRange(start, start);
+                    payload["inline_shape_count_before"] = doc.InlineShapes.Count;
+                }
+
+                ExecuteNumberingRefresh(wordToolsAssembly, word, notification);
+
+                if (doc != null)
+                {
+                    payload["inline_shape_count"] = doc.InlineShapes.Count;
+                }
+                else
+                {
+                    payload["inline_shape_count"] = 0;
+                }
+
+                payload["informations"] = GetNotificationMessages(notification, "Informations");
+                payload["warnings"] = GetNotificationMessages(notification, "Warnings");
+                payload["errors"] = GetNotificationMessages(notification, "Errors");
+                payload["refresh_success_seen"] = ContainsRefreshSuccess(payload["informations"] as string[]);
+                payload["pass"] = true;
+                WriteJson(payload);
+                return 0;
             }
             catch (Exception ex)
             {

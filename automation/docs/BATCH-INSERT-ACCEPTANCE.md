@@ -59,6 +59,8 @@ Headless E2E for Ribbon「刷新编号」via `NumberingRefreshService` (same ser
 | AC ID | Scenario | Automated | Notes |
 |-------|----------|-----------|-------|
 | AC-N01 | Refresh fixes wrong sequence | Yes | Insert 4 numbered images, change 2nd label to `9.`, refresh from row 1 → expect `1–4` + success message |
+| AC-N01a-NODOC | Refresh with no open document | Yes | Expect warning「请先打开一个 Word 文档」; document unchanged |
+| AC-N01a-NOTABLE | Refresh with cursor outside table | Yes | Expect warning「请先将光标放在需要刷新编号的表格中」; `inline_shape_count` unchanged |
 
 ```powershell
 cd automation

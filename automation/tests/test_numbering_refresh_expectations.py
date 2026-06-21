@@ -47,3 +47,48 @@ def test_evaluate_ac_n01_fails_without_refresh_success_message():
         },
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_n01a_nodoc_guard_passes():
+    result = evaluate_numbering_refresh_case(
+        "AC-N01a-NODOC",
+        {
+            "case_id": "AC-N01a-NODOC",
+            "pass": True,
+            "inline_shape_count": 0,
+            "inline_shape_count_before": 0,
+            "refresh_success_seen": False,
+            "warnings": ["请先打开一个 Word 文档"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_n01a_outside_table_guard_passes():
+    result = evaluate_numbering_refresh_case(
+        "AC-N01a-NOTABLE",
+        {
+            "case_id": "AC-N01a-NOTABLE",
+            "pass": True,
+            "inline_shape_count": 0,
+            "inline_shape_count_before": 0,
+            "refresh_success_seen": False,
+            "warnings": ["请先将光标放在需要刷新编号的表格中"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_n01a_fails_when_success_message_shown():
+    result = evaluate_numbering_refresh_case(
+        "AC-N01a-NODOC",
+        {
+            "case_id": "AC-N01a-NODOC",
+            "pass": True,
+            "inline_shape_count": 0,
+            "inline_shape_count_before": 0,
+            "refresh_success_seen": True,
+            "warnings": ["请先打开一个 Word 文档"],
+        },
+    )
+    assert result["pass"] is False

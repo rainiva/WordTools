@@ -24,13 +24,13 @@ namespace WordTools.Services
             try
             {
                 var application = _appContext.Application;
-                if (application == null || application.ActiveDocument == null)
+                if (application == null || !TryGetActiveDocument(application, out var activeDocument) || activeDocument == null)
                 {
                     _notification.ShowWarning("请先打开一个 Word 文档", "提示");
                     return;
                 }
 
-                var doc = application.ActiveDocument;
+                var doc = activeDocument;
                 var selection = application.Selection;
 
                 if (!TableService.IsSelectionInTable(selection))
@@ -81,6 +81,25 @@ namespace WordTools.Services
             catch (Exception ex)
             {
                 _notification.ShowError(string.Format("刷新编号失败: {0}", ex.Message), "错误");
+            }
+        }
+
+        private static bool TryGetActiveDocument(Microsoft.Office.Interop.Word.Application application, out Microsoft.Office.Interop.Word.Document document)
+        {
+            document = null;
+            if (application == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                document = application.ActiveDocument;
+                return document != null;
+            }
+            catch (COMException)
+            {
+                return false;
             }
         }
 

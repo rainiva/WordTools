@@ -38,14 +38,58 @@ def _evaluate_ac_n01_document_state(result: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
+def _evaluate_ac_n01a_guard(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "case_id": case_id,
+        "pass": False,
+        "details": [],
+    }
+
+    expected_warning = {
+        "AC-N01A-NODOC": "请先打开一个 Word 文档",
+        "AC-N01A-NOTABLE": "请先将光标放在需要刷新编号的表格中",
+    }.get(case_id.upper())
+
+    if expected_warning is None:
+        base["details"].append(f"unsupported guard case: {case_id}")
+        return base
+
+    if bool(result.get("refresh_success_seen")):
+        base["details"].append("expected no refresh success notification for guard case")
+        return base
+
+    warnings = [str(item) for item in (result.get("warnings") or [])]
+    if not any(expected_warning in warning for warning in warnings):
+        base["details"].append(f"expected warning containing: {expected_warning}")
+        return base
+
+    before = int(result.get("inline_shape_count_before", -1))
+    after = int(result.get("inline_shape_count", -1))
+    if before < 0 or after != before:
+        base["details"].append("expected inline_shape_count unchanged after guard refresh")
+        return base
+
+    base["pass"] = True
+    base["details"].append("guard warning shown; document unchanged")
+    return base
+
+
 def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate headless numbering refresh E2E payload (AC-N01)."""
+    """Evaluate headless numbering refresh E2E payload (AC-N01 / AC-N01a)."""
     case_id = case_id.upper()
     base: dict[str, Any] = {
         "case_id": case_id,
         "pass": False,
         "details": [],
     }
+
+    if case_id.upper() in {"AC-N01A-NODOC", "AC-N01A-NOTABLE"}:
+        if not bool(result.get("pass")):
+            base["details"].append("runner reported pass=false")
+            if result.get("error"):
+                base["details"].append(str(result["error"]))
+            return base
+        return _evaluate_ac_n01a_guard(case_id, result)
 
     if case_id != "AC-N01":
         base["details"].append(f"unsupported case: {case_id}")

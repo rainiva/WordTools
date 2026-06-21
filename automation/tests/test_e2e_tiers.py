@@ -51,3 +51,7 @@ def test_ribbon_standard_includes_ac_ribbon_b03():
 def test_numbering_smoke_includes_ac_n01():
     assert NUMBERING_SMOKE == frozenset({"AC-N01"})
     assert NUMBERING_SMOKE <= NUMBERING_STANDARD
+
+
+def test_numbering_standard_includes_guard_cases():
+    assert {"AC-N01a-NODOC", "AC-N01a-NOTABLE"} <= NUMBERING_STANDARD

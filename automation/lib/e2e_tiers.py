@@ -63,7 +63,9 @@ BATCH_FULL: frozenset[str] = BATCH_STANDARD
 
 NUMBERING_SMOKE: frozenset[str] = frozenset({"AC-N01"})
 
-NUMBERING_STANDARD: frozenset[str] = frozenset({"AC-N01"})
+NUMBERING_GUARDS = frozenset({"AC-N01a-NODOC", "AC-N01a-NOTABLE"})
+
+NUMBERING_STANDARD: frozenset[str] = frozenset({"AC-N01"}) | NUMBERING_GUARDS
 
 RIBBON_STANDARD: frozenset[str] = frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
 
