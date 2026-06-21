@@ -25,6 +25,7 @@ namespace WordTools.Tests
             Assert.NotNull(method);
             Assert.NotNull(addInType.GetMethod("Automation_ShowInsertPhotosForm"));
             Assert.NotNull(addInType.GetMethod("Automation_ExecuteFromConfig"));
+            Assert.NotNull(addInType.GetMethod("Automation_RefreshNumbering"));
 
             var instance = Activator.CreateInstance(addInType);
             var automationObject = method.Invoke(instance, null);

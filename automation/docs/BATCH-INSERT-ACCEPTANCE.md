@@ -52,6 +52,23 @@ python -m pytest tests/test_fixtures.py tests/test_batch_insert_expectations.py
 
 Report layer: `automation/reports/word64_batch_insert_e2e/matrix-report.json` → `batch_insert`.
 
+## Numbering refresh (AC-N01)
+
+Headless E2E for Ribbon「刷新编号」via `NumberingRefreshService` (same service path as `Automation_RefreshNumbering`).
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-N01 | Refresh fixes wrong sequence | Yes | Insert 4 numbered images, change 2nd label to `9.`, refresh from row 1 → expect `1–4` + success message |
+
+```powershell
+cd automation
+python -m pytest tests/test_numbering_refresh_expectations.py -q
+python -m pytest tests/test_numbering_refresh_e2e.py -m integration -q
+.\ps\Matrix.NumberingRefresh.ps1 -RepoRoot .. -CaseId AC-N01 -Visible false
+```
+
+Prerequisites: Release build, fixtures, **Word closed**. Runner sets `WORDTOOLS_NUMBERING_AUTOMATION=1`.
+
 ## E2E 分级规则
 
 规则定义见 `automation/lib/e2e_tiers.py`（pytest markers: `smoke` / `standard` / `full`）。

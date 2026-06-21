@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using Microsoft.Office.Interop.Word;
+
+namespace NumberingRefreshE2E
+{
+    internal sealed class NumberedCell
+    {
+        public int Row { get; set; }
+        public int Col { get; set; }
+        public int Number { get; set; }
+        public string Text { get; set; }
+    }
+
+    internal static class DocumentAnalyzer
+    {
+        private static readonly Regex LeadingNumberPattern = new Regex(@"^(\d+)\.", RegexOptions.Compiled);
+
+        public static bool HasSequentialNumberedDescriptions(Document doc, int expectedCount)
+        {
+            var numbers = CollectLeadingNumbers(doc);
+            if (numbers.Count < expectedCount)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < expectedCount; i++)
+            {
+                if (numbers[i] != i + 1)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public static bool HasGapInSequence(Document doc, int expectedCount)
+        {
+            return !HasSequentialNumberedDescriptions(doc, expectedCount);
+        }
+
+        public static bool TryCorruptSecondNumberedCell(Document doc, out int corruptedRow, out int corruptedCol)
+        {
+            corruptedRow = 0;
+            corruptedCol = 0;
+            var cells = CollectNumberedCells(doc);
+            if (cells.Count < 2)
+            {
+                return false;
+            }
+
+            var target = cells[1];
+            corruptedRow = target.Row;
+            corruptedCol = target.Col;
+            var table = doc.Tables[1];
+            var wrongNumberText = LeadingNumberPattern.Replace(target.Text, "9.");
+            table.Cell(target.Row, target.Col).Range.Text = wrongNumberText;
+            return true;
+        }
+
+        public static List<int> CollectLeadingNumbers(Document doc)
+        {
+            var numbers = new List<int>();
+            foreach (var cell in CollectNumberedCells(doc))
+            {
+                numbers.Add(cell.Number);
+            }
+
+            return numbers;
+        }
+
+        private static List<NumberedCell> CollectNumberedCells(Document doc)
+        {
+            var cells = new List<NumberedCell>();
+            if (doc.Tables.Count == 0)
+            {
+                return cells;
+            }
+
+            var table = doc.Tables[1];
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                for (var col = 1; col <= 2; col++)
+                {
+                    try
+                    {
+                        var text = NormalizeCellText(table.Cell(row, col).Range.Text);
+                        var match = LeadingNumberPattern.Match(text);
+                        if (!match.Success)
+                        {
+                            continue;
+                        }
+
+                        cells.Add(new NumberedCell
+                        {
+                            Row = row,
+                            Col = col,
+                            Number = int.Parse(match.Groups[1].Value),
+                            Text = text,
+                        });
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            return cells;
+        }
+
+        private static string NormalizeCellText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            return text.Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\a", string.Empty)
+                .Replace("\x01", string.Empty)
+                .Trim();
+        }
+    }
+}

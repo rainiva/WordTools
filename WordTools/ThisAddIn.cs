@@ -166,6 +166,15 @@ namespace WordTools
             new InsertPhotosOrchestrator(Globals.Application).ShowFormAndExecuteIfConfirmed();
         }
 
+        /// <summary>
+        /// 编号自动化入口：等价于 Ribbon「刷新编号」，需 WORDTOOLS_NUMBERING_AUTOMATION=1。
+        /// </summary>
+        public void Automation_RefreshNumbering()
+        {
+            NumberingAutomationGate.EnsureEnabled();
+            _ribbonController.OnRefreshNumberingClick(Globals.Application);
+        }
+
         public void OnShowLoggingSettingsSummary(Office.IRibbonControl control)
         {
             _ribbonController.OnShowLoggingSettingsSummary(control);

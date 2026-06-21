@@ -384,7 +384,8 @@ namespace BatchInsertE2E
         private static void ExecuteOrchestrator(Assembly wordToolsAssembly, Application word, object request, object services)
         {
             var orchestratorType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosOrchestrator", throwOnError: true);
-            var orchestrator = Activator.CreateInstance(orchestratorType, word);
+            var notification = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            var orchestrator = Activator.CreateInstance(orchestratorType, word, notification);
             var servicesType = services.GetType();
             var execute = orchestratorType.GetMethod("Execute", new[] { request.GetType(), servicesType });
             if (execute == null)
