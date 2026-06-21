@@ -108,6 +108,22 @@ namespace BatchInsertUIE2E
 
 
 
+                case "AC-RIBBON-B03":
+
+                    if (images.Length < 4)
+
+                    {
+
+                        throw new InvalidOperationException("AC-RIBBON-B03 requires at least 4 images.");
+
+                    }
+
+
+
+                    return BuildSelected(caseId, images.Take(4).ToArray(), 4, TimeSpan.FromMinutes(4));
+
+
+
                 case "AC-UI-B04":
 
                     return BuildFolder(caseId, imageRoot, images.Length, TimeSpan.FromMinutes(25), images.Length > 20, subfolderHints);

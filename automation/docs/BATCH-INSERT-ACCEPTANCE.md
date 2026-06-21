@@ -87,6 +87,24 @@ python run_matrix_test.py --config configs/word64_register_e2e.json
 
 Prerequisites: **Word closed**, Release build, `Installer.Core.ps1` present. **Live register** requires **elevated administrator PowerShell**; without elevation the integration test skips with a clear message.
 
+## Ribbon batch insert (AC-RIBBON-B03)
+
+FlaUI clicks Ribbon「Word工具箱 → 批量插图」on a registered add-in, then drives InsertPhotosForm with B03 preset (4 files + numbering).
+
+| AC ID | Scenario | Automated | Notes |
+|-------|----------|-----------|-------|
+| AC-RIBBON-B03 | Ribbon click → 4 images + numbering | Yes | `execution_mode=ribbon_flaui`, `ribbon_clicked=true` |
+
+```powershell
+msbuild WordTools.sln /p:Configuration=Release
+cd automation
+python -m pytest tests/test_ribbon_batch_insert_expectations.py -q
+python -m pytest tests/test_ribbon_batch_insert_e2e.py -m ui_integration -q
+.\ps\Matrix.RibbonBatchInsert.ps1 -RepoRoot .. -CaseId AC-RIBBON-B03 -ImageRoot "C:\Users\coxte\Desktop\test2"
+```
+
+Prerequisites: **Word closed**, Release build, **registered add-in**, real ImageRoot (≥4 images).
+
 ## E2E 分级规则
 
 规则定义见 `automation/lib/e2e_tiers.py`（pytest markers: `smoke` / `standard` / `full`）。

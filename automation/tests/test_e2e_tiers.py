@@ -4,6 +4,7 @@ from lib.e2e_tiers import (
     BATCH_FULL,
     BATCH_SMOKE,
     BATCH_STANDARD,
+    RIBBON_STANDARD,
     UI_FULL,
     UI_FULL_ONLY,
     UI_SMOKE,
@@ -39,3 +40,7 @@ def test_smoke_ui_case_count_cap():
 def test_batch_smoke_covers_root_only_and_no_description():
     assert "AC-B07" in BATCH_SMOKE
     assert "AC-B09" in BATCH_SMOKE
+
+
+def test_ribbon_standard_includes_ac_ribbon_b03():
+    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03"})

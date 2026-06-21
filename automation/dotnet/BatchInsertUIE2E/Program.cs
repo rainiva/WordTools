@@ -12,6 +12,13 @@ using Application = Microsoft.Office.Interop.Word.Application;
 
 namespace BatchInsertUIE2E
 {
+    internal enum UiEntryMode
+    {
+        Direct,
+        FlaUi,
+        Ribbon,
+    }
+
     internal static class Program
     {
         private const string ProgId = "WordTools.ThisAddIn";
@@ -140,9 +147,11 @@ namespace BatchInsertUIE2E
                         continue;
                     }
 
-                    var caseResult = options.UseDirect
-                        ? RunSingleCaseDirect(word, plan, templatePath, minTableRowCount, configPath)
-                        : RunSingleCaseFlaUi(word, plan, templatePath, minTableRowCount, configPath, index == 0);
+                    var caseResult = options.Entry == UiEntryMode.Ribbon
+                        ? RunSingleCaseRibbonFlaUi(word, plan, templatePath, minTableRowCount, configPath, index == 0)
+                        : options.UseDirect
+                            ? RunSingleCaseDirect(word, plan, templatePath, minTableRowCount, configPath)
+                            : RunSingleCaseFlaUi(word, plan, templatePath, minTableRowCount, configPath, index == 0);
                     sessionResult.Cases.Add(caseResult);
                     if (!(bool)caseResult["pass"])
                     {
@@ -250,6 +259,71 @@ namespace BatchInsertUIE2E
             }
 
             target.Automation_ExecuteFromConfig();
+        }
+
+        private static Dictionary<string, object> RunSingleCaseRibbonFlaUi(
+            Application word,
+            UiCasePlan plan,
+            string templatePath,
+            int? minTableRowCount,
+            string configPath,
+            bool firstCase)
+        {
+            Document doc = null;
+            Thread flaUiThread = null;
+            var payload = new Dictionary<string, object>
+            {
+                ["case_id"] = plan.CaseId,
+                ["pass"] = false,
+                ["execution_mode"] = "ribbon_flaui",
+                ["ribbon_clicked"] = false,
+                ["ui_flow_started"] = true,
+                ["form_clicked"] = false,
+                ["progress_seen"] = false,
+                ["completion_seen"] = false,
+            };
+            plan.WritePlanMetadata(payload);
+            if (minTableRowCount.HasValue)
+            {
+                payload["min_table_row_count"] = minTableRowCount.Value;
+            }
+
+            try
+            {
+                doc = word.Documents.Open(templatePath);
+                doc.Activate();
+                doc.Tables[1].Cell(1, 1).Range.Select();
+
+                plan.ApplyAutomationEnvironment();
+                plan.WriteAutomationConfigFile(configPath);
+
+                flaUiThread = new Thread(() => RunRibbonFlaUiSteps(payload, plan))
+                {
+                    IsBackground = true,
+                };
+                flaUiThread.Start();
+                Thread.Sleep(firstCase ? 1500 : 500);
+
+                WaitForUiPipelineCompletion(payload, flaUiThread, doc, plan);
+                MaybeSaveOutputDocument(doc, plan.CaseId, payload);
+                FinalizeUiPayload(payload, doc, plan);
+                return payload;
+            }
+            catch (Exception ex)
+            {
+                payload["error"] = ex.Message;
+                return payload;
+            }
+            finally
+            {
+                if (flaUiThread != null && flaUiThread.IsAlive)
+                {
+                    flaUiThread.Join(TimeSpan.FromSeconds(5));
+                }
+
+                SafeCloseDocument(doc);
+                DismissTransientDialogs();
+            }
         }
 
         private static Dictionary<string, object> RunSingleCaseFlaUi(
@@ -446,6 +520,76 @@ namespace BatchInsertUIE2E
             System.Windows.Forms.Application.DoEvents();
         }
 
+        private static void RunRibbonFlaUiSteps(Dictionary<string, object> payload, UiCasePlan plan)
+        {
+            using (var automation = new UIA3Automation())
+            {
+                var desktop = automation.GetDesktop();
+                var deadline = DateTime.UtcNow.Add(plan.CompletionTimeout);
+
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (!(bool)payload["ribbon_clicked"])
+                    {
+                        TryClickRibbonInsertPhotos(desktop, payload);
+                    }
+
+                    RunFlaUiFormSteps(desktop, payload, plan);
+
+                    if ((bool)payload["ribbon_clicked"]
+                        && (bool)payload["form_clicked"]
+                        && (bool)payload["progress_seen"]
+                        && (bool)payload["completion_seen"])
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(75);
+                }
+            }
+        }
+
+        private static bool TryClickRibbonInsertPhotos(AutomationElement desktop, Dictionary<string, object> payload)
+        {
+            try
+            {
+                var wordWindow = desktop.FindFirstDescendant(cf => cf.ByClassName("OpusApp"))
+                    ?? desktop.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Window).And(cf.ByName("Word")));
+                if (wordWindow == null)
+                {
+                    return false;
+                }
+
+                wordWindow.AsWindow()?.Focus();
+                wordWindow.AsWindow()?.SetForeground();
+
+                var tab = wordWindow.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.TabItem).And(cf.ByName("Word工具箱")))
+                    ?? desktop.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.TabItem).And(cf.ByName("Word工具箱")));
+                tab?.AsTabItem()?.Select();
+                Thread.Sleep(300);
+
+                var ribbonButton = wordWindow.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Button).And(cf.ByName("批量插图")))
+                    ?? desktop.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Button).And(cf.ByName("批量插图")));
+                if (ribbonButton == null)
+                {
+                    return false;
+                }
+
+                ribbonButton.AsButton().Invoke();
+                payload["ribbon_clicked"] = true;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void RunFlaUiSteps(Dictionary<string, object> payload, UiCasePlan plan)
         {
             using (var automation = new UIA3Automation())
@@ -455,71 +599,7 @@ namespace BatchInsertUIE2E
 
                 while (DateTime.UtcNow < deadline)
                 {
-                    var form = desktop.FindFirstDescendant(cf =>
-                        cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图工具")));
-                    if (form != null && !(bool)payload["form_clicked"])
-                    {
-                        AutomationElement actionButton = null;
-                        if (plan.FormAction == UiFormAction.InsertFromFolder)
-                        {
-                            actionButton = form.FindFirstDescendant(cf =>
-                                    cf.ByControlType(ControlType.Button).And(cf.ByName("btnInsertFromFolder")))
-                                ?? form.FindFirstDescendant(cf =>
-                                    cf.ByControlType(ControlType.Button).And(cf.ByName("插入文件夹")));
-                        }
-                        else
-                        {
-                            actionButton = form.FindFirstDescendant(cf =>
-                                    cf.ByControlType(ControlType.Button).And(cf.ByName("btnSelectFiles")))
-                                ?? form.FindFirstDescendant(cf =>
-                                    cf.ByControlType(ControlType.Button).And(cf.ByName("选择文件")));
-                        }
-
-                        if (actionButton != null)
-                        {
-                            actionButton.AsButton().Invoke();
-                            payload["form_clicked"] = true;
-                        }
-                    }
-
-                    var progress = desktop.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Window).And(cf.ByName("插入图片进度")))
-                        ?? desktop.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Window).And(cf.ByName("ProgressForm")));
-                    if (progress != null)
-                    {
-                        payload["progress_seen"] = true;
-                    }
-
-                    var batchConfirm = desktop.FindFirstDescendant(cf =>
-                        cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图")));
-                    if (batchConfirm != null)
-                    {
-                        var okConfirm = batchConfirm.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("确定")))
-                            ?? batchConfirm.FindFirstDescendant(cf =>
-                                cf.ByControlType(ControlType.Button).And(cf.ByName("OK")));
-                        okConfirm?.AsButton().Invoke();
-                    }
-
-                    var warning = desktop.FindFirstDescendant(cf =>
-                        cf.ByControlType(ControlType.Window).And(cf.ByName("提示")));
-                    if (warning != null)
-                    {
-                        var okWarning = warning.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
-                        okWarning?.AsButton().Invoke();
-                    }
-
-                    var completion = desktop.FindFirstDescendant(cf =>
-                        cf.ByControlType(ControlType.Window).And(cf.ByName("完成")));
-                    if (completion != null)
-                    {
-                        payload["completion_seen"] = true;
-                        var ok = completion.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
-                        ok?.AsButton().Invoke();
-                    }
+                    RunFlaUiFormSteps(desktop, payload, plan);
 
                     if ((bool)payload["form_clicked"] && (bool)payload["progress_seen"] && (bool)payload["completion_seen"])
                     {
@@ -528,6 +608,75 @@ namespace BatchInsertUIE2E
 
                     Thread.Sleep(75);
                 }
+            }
+        }
+
+        private static void RunFlaUiFormSteps(AutomationElement desktop, Dictionary<string, object> payload, UiCasePlan plan)
+        {
+            var form = desktop.FindFirstDescendant(cf =>
+                cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图工具")));
+            if (form != null && !(bool)payload["form_clicked"])
+            {
+                AutomationElement actionButton = null;
+                if (plan.FormAction == UiFormAction.InsertFromFolder)
+                {
+                    actionButton = form.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("btnInsertFromFolder")))
+                        ?? form.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("插入文件夹")));
+                }
+                else
+                {
+                    actionButton = form.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("btnSelectFiles")))
+                        ?? form.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("选择文件")));
+                }
+
+                if (actionButton != null)
+                {
+                    actionButton.AsButton().Invoke();
+                    payload["form_clicked"] = true;
+                }
+            }
+
+            var progress = desktop.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Window).And(cf.ByName("插入图片进度")))
+                ?? desktop.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Window).And(cf.ByName("ProgressForm")));
+            if (progress != null)
+            {
+                payload["progress_seen"] = true;
+            }
+
+            var batchConfirm = desktop.FindFirstDescendant(cf =>
+                cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图")));
+            if (batchConfirm != null)
+            {
+                var okConfirm = batchConfirm.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("确定")))
+                    ?? batchConfirm.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Button).And(cf.ByName("OK")));
+                okConfirm?.AsButton().Invoke();
+            }
+
+            var warning = desktop.FindFirstDescendant(cf =>
+                cf.ByControlType(ControlType.Window).And(cf.ByName("提示")));
+            if (warning != null)
+            {
+                var okWarning = warning.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
+                okWarning?.AsButton().Invoke();
+            }
+
+            var completion = desktop.FindFirstDescendant(cf =>
+                cf.ByControlType(ControlType.Window).And(cf.ByName("完成")));
+            if (completion != null)
+            {
+                payload["completion_seen"] = true;
+                var ok = completion.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
+                ok?.AsButton().Invoke();
             }
         }
 
@@ -552,6 +701,13 @@ namespace BatchInsertUIE2E
             payload["has_manual_description_rows"] = DocumentAnalyzer.HasManualDescriptionRows(doc);
 
             var shapeCount = GetInlineShapeCount(doc);
+            if (string.Equals(payload["execution_mode"] as string, "ribbon_flaui", StringComparison.OrdinalIgnoreCase)
+                && !(bool)payload["ribbon_clicked"])
+            {
+                payload["pass"] = false;
+                return;
+            }
+
             if (plan.ExpectZeroImages)
             {
                 payload["pass"] = (bool)payload["form_clicked"] && shapeCount == 0;
@@ -700,6 +856,25 @@ namespace BatchInsertUIE2E
                 useDirect = !string.Equals(directText, "false", StringComparison.OrdinalIgnoreCase);
             }
 
+            var entry = UiEntryMode.Direct;
+            if (map.TryGetValue("Entry", out var entryText))
+            {
+                if (string.Equals(entryText, "ribbon", StringComparison.OrdinalIgnoreCase))
+                {
+                    entry = UiEntryMode.Ribbon;
+                    useDirect = false;
+                }
+                else if (string.Equals(entryText, "flaui", StringComparison.OrdinalIgnoreCase))
+                {
+                    entry = UiEntryMode.FlaUi;
+                    useDirect = false;
+                }
+            }
+            else if (!useDirect)
+            {
+                entry = UiEntryMode.FlaUi;
+            }
+
             return new Options
             {
                 CaseId = caseId,
@@ -707,6 +882,7 @@ namespace BatchInsertUIE2E
                 RepoRoot = Path.GetFullPath(repoRoot),
                 ImageRoot = Path.GetFullPath(imageRoot),
                 UseDirect = useDirect,
+                Entry = entry,
             };
         }
 
@@ -761,6 +937,7 @@ namespace BatchInsertUIE2E
             public string RepoRoot { get; set; }
             public string ImageRoot { get; set; }
             public bool UseDirect { get; set; } = true;
+            public UiEntryMode Entry { get; set; } = UiEntryMode.Direct;
 
             public string[] ResolveCaseIds()
             {

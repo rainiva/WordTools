@@ -63,6 +63,8 @@ BATCH_FULL: frozenset[str] = BATCH_STANDARD
 
 NUMBERING_STANDARD: frozenset[str] = frozenset({"AC-N01"})
 
+RIBBON_STANDARD: frozenset[str] = frozenset({"AC-RIBBON-B03"})
+
 
 def _tier_marks(case_id: str, smoke: frozenset[str], standard: frozenset[str], full: frozenset[str]) -> list:
     marks: list = []
