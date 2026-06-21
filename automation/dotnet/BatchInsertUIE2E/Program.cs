@@ -207,7 +207,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                doc.Tables[1].Cell(1, 1).Range.Select();
+                PrepareSelection(doc, plan.CaseId);
 
                 plan.WriteAutomationConfigFile(configPath);
                 InvokeAutomationDirectExecute(word);
@@ -292,7 +292,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                doc.Tables[1].Cell(1, 1).Range.Select();
+                PrepareSelection(doc, plan.CaseId);
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
@@ -356,7 +356,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                doc.Tables[1].Cell(1, 1).Range.Select();
+                PrepareSelection(doc, plan.CaseId);
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
@@ -664,6 +664,7 @@ namespace BatchInsertUIE2E
                 cf.ByControlType(ControlType.Window).And(cf.ByName("提示")));
             if (warning != null)
             {
+                CaptureWarningDialogText(payload, warning);
                 var okWarning = warning.FindFirstDescendant(cf =>
                     cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
                 okWarning?.AsButton().Invoke();
@@ -677,6 +678,76 @@ namespace BatchInsertUIE2E
                 var ok = completion.FindFirstDescendant(cf =>
                     cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
                 ok?.AsButton().Invoke();
+            }
+        }
+
+        private static void CaptureWarningDialogText(Dictionary<string, object> payload, AutomationElement warning)
+        {
+            var texts = new List<string>();
+            foreach (var element in warning.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)))
+            {
+                var name = element.Name;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    texts.Add(name);
+                }
+            }
+
+            if (texts.Count == 0)
+            {
+                var staticText = warning.FindFirstDescendant(cf => cf.ByControlType(ControlType.Text));
+                if (!string.IsNullOrWhiteSpace(staticText?.Name))
+                {
+                    texts.Add(staticText.Name);
+                }
+            }
+
+            if (texts.Count == 0)
+            {
+                return;
+            }
+
+            payload["warning_dialog_text"] = string.Join(" ", texts);
+            if (!(payload.TryGetValue("warnings", out var existing) && existing is List<string> warnings))
+            {
+                warnings = new List<string>();
+                payload["warnings"] = warnings;
+            }
+            else
+            {
+                warnings = (List<string>)existing;
+            }
+
+            foreach (var text in texts)
+            {
+                if (!warnings.Contains(text))
+                {
+                    warnings.Add(text);
+                }
+            }
+        }
+
+        private static void PrepareSelection(Document doc, string caseId)
+        {
+            if (doc.Tables.Count == 0)
+            {
+                return;
+            }
+
+            var table = doc.Tables[1];
+            switch (caseId.ToUpperInvariant())
+            {
+                case "AC-UI-B01":
+                    var outsideTable = doc.Content;
+                    outsideTable.Collapse(WdCollapseDirection.wdCollapseEnd);
+                    outsideTable.Select();
+                    return;
+                case "AC-UI-B02":
+                    table.Cell(1, 2).Range.Select();
+                    return;
+                default:
+                    table.Cell(1, 1).Range.Select();
+                    return;
             }
         }
 

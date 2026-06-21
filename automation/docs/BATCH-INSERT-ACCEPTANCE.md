@@ -198,6 +198,8 @@ Phase A (full WinForms UI) uses real images from a local folder (default `C:\Use
 
 | AC ID | Scenario | Automated | Notes |
 |-------|----------|-----------|-------|
+| AC-UI-B01 | 光标不在表 → 警告 | Yes | FlaUI 路径；`inline_shape_count=0`；警告含「请先选中一个表格」 |
+| AC-UI-B02 | 光标在第 2 列 → 警告 | Yes | FlaUI 路径；`inline_shape_count=0`；警告含「请将光标置于表格左侧单元格」 |
 | AC-UI-B03 | 选择文件 → 4 张 + 编号 | Yes | 真实 ImageRoot |
 | AC-UI-B04 | 插入文件夹 → 全部 | Yes | 大批量，>20 张需确认框 |
 | AC-UI-B05 | 单张 + 无编号 | Yes | |

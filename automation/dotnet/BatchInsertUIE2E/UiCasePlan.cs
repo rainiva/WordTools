@@ -92,6 +92,15 @@ namespace BatchInsertUIE2E
 
             {
 
+                case "AC-UI-B01":
+                case "AC-UI-B02":
+                    if (images.Length < 1)
+                    {
+                        throw new InvalidOperationException(caseId + " requires at least 1 image.");
+                    }
+
+                    return BuildSelected(caseId, new[] { images[0] }, 0, TimeSpan.FromMinutes(2), expectZeroImages: true);
+
                 case "AC-UI-B03":
 
                     if (images.Length < 4)
@@ -226,7 +235,7 @@ namespace BatchInsertUIE2E
 
 
 
-        private static UiCasePlan BuildSelected(string caseId, string[] selectedFiles, int expectedCount, TimeSpan timeout)
+        private static UiCasePlan BuildSelected(string caseId, string[] selectedFiles, int expectedCount, TimeSpan timeout, bool expectZeroImages = false)
 
         {
 
@@ -241,6 +250,8 @@ namespace BatchInsertUIE2E
                 ExpectedImageCount = expectedCount,
 
                 CompletionTimeout = timeout,
+
+                ExpectZeroImages = expectZeroImages,
 
                 _selectedFiles = selectedFiles,
 

@@ -123,3 +123,41 @@ def test_evaluate_ac_ui_b14_number_before_left_passes():
         ),
     )
     assert result["pass"] is True
+
+
+def _guard_payload(**overrides):
+    base = {
+        "pass": True,
+        "ui_flow_started": True,
+        "form_clicked": True,
+        "progress_seen": False,
+        "inline_shape_count": 0,
+        "expected_image_count": 0,
+        "expect_zero_images": True,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_evaluate_ac_ui_b01_guard_not_in_table_passes():
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-B01",
+        _guard_payload(warnings=["请先选中一个表格！"]),
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_ui_b02_guard_not_first_column_passes():
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-B02",
+        _guard_payload(warnings=["请将光标置于表格左侧单元格！"]),
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_ui_b01_guard_fails_without_warning():
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-B01",
+        _guard_payload(warnings=[]),
+    )
+    assert result["pass"] is False

@@ -332,6 +332,20 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
             base["details"].append("expected zero images for root-only scope on ImageRoot")
         return base
 
+    if case_id == "AC-UI-B01":
+        ok = _eval_ui_guard(result, ui_flow_ok, inline_shape_count, "请先选中一个表格")
+        base["pass"] = ok
+        if not ok:
+            base["details"].append("expected no shapes and table-selection warning")
+        return base
+
+    if case_id == "AC-UI-B02":
+        ok = _eval_ui_guard(result, ui_flow_ok, inline_shape_count, "请将光标置于表格左侧单元格")
+        base["pass"] = ok
+        if not ok:
+            base["details"].append("expected no shapes and first-column warning")
+        return base
+
     ui_flow_ok = ui_flow_ok and bool(result.get("progress_seen"))
 
     handlers = {
@@ -364,6 +378,20 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
             f"expected UI flow + inline_shape_count={expected_count}, got {inline_shape_count}"
         )
     return base
+
+
+def _eval_ui_guard(
+    result: dict[str, Any], ui_flow_ok: bool, inline_shape_count: int, expected_warning: str
+) -> bool:
+    warnings = [str(item) for item in (result.get("warnings") or [])]
+    dialog_text = str(result.get("warning_dialog_text", "")).strip()
+    if dialog_text:
+        warnings.append(dialog_text)
+    return (
+        ui_flow_ok
+        and inline_shape_count == 0
+        and any(expected_warning in warning for warning in warnings)
+    )
 
 
 def _eval_ui_b03(result: dict[str, Any], ui_flow_ok: bool, inline_shape_count: int, expected_count: int) -> bool:
