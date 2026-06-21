@@ -148,7 +148,7 @@ E2E 按**测什么**选用不同图片源，不是全部用 test2 真实图，�
 
 | 级别 | 何时跑 | UI 用例 | 最多插入（test2） | Headless |
 |------|--------|---------|-------------------|----------|
-| **smoke** | 改插图代码后 | B05, B07（COM 直连） | ~5 张 | B01–B03,B05,B07,B09 |
+| **smoke** | 改插图代码后 | B05, B07（COM 直连） | ~5 张 | B01–B03,B05,B07,B09 + **AC-N01** |
 
 **性能：** `--e2e-tier smoke` 时 UI 走 **COM 直连**（无 FlaUI），同层用例单次 Word 会话；目标 **2–3 分钟**。standard 额外跑 1 条 FlaUI（B05）。调试单用例加 `--e2e-per-case`。
 | **standard** | 合并前 / 每日 | smoke + B03,B10,B12,B14,B15 | ≤4 张/用例 | B01–B12 全参数 |
@@ -158,6 +158,7 @@ E2E 按**测什么**选用不同图片源，不是全部用 test2 真实图，�
 cd automation
 # 冒烟（推荐日常）
 .\ps\Run-BatchInsertE2E-Smoke.ps1 -ImageRoot "C:\Users\coxte\Desktop\test2"
+# 三条 leg：headless 插图 + UI 插图 + AC-N01 编号刷新（fixture）
 # 或等价 pytest：
 py -m pytest tests/test_batch_insert_e2e.py --e2e-tier smoke -m "integration and smoke" -v
 $env:WORDTOOLS_UI_IMAGE_ROOT = "C:\Users\coxte\Desktop\test2"

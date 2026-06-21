@@ -61,6 +61,8 @@ BATCH_STANDARD: frozenset[str] = frozenset(
 
 BATCH_FULL: frozenset[str] = BATCH_STANDARD
 
+NUMBERING_SMOKE: frozenset[str] = frozenset({"AC-N01"})
+
 NUMBERING_STANDARD: frozenset[str] = frozenset({"AC-N01"})
 
 RIBBON_STANDARD: frozenset[str] = frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
@@ -103,6 +105,10 @@ def ui_case_tier_marks(case_id: str) -> list:
 
 def batch_case_tier_marks(case_id: str) -> list:
     return _tier_marks(case_id, BATCH_SMOKE, BATCH_STANDARD, BATCH_FULL)
+
+
+def numbering_case_tier_marks(case_id: str) -> list:
+    return _tier_marks(case_id, NUMBERING_SMOKE, NUMBERING_STANDARD, NUMBERING_STANDARD)
 
 
 def max_images_for_ui_case(case_id: str, root_count_all: int, root_count_root: int, root_count_sub: int) -> int | None:

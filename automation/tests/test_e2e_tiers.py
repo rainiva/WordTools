@@ -4,6 +4,8 @@ from lib.e2e_tiers import (
     BATCH_FULL,
     BATCH_SMOKE,
     BATCH_STANDARD,
+    NUMBERING_SMOKE,
+    NUMBERING_STANDARD,
     RIBBON_STANDARD,
     UI_FULL,
     UI_FULL_ONLY,
@@ -44,3 +46,8 @@ def test_batch_smoke_covers_root_only_and_no_description():
 
 def test_ribbon_standard_includes_ac_ribbon_b03():
     assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01"})
+
+
+def test_numbering_smoke_includes_ac_n01():
+    assert NUMBERING_SMOKE == frozenset({"AC-N01"})
+    assert NUMBERING_SMOKE <= NUMBERING_STANDARD

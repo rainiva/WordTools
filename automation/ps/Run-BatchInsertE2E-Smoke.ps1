@@ -6,6 +6,7 @@
 .DESCRIPTION
   UI smoke: AC-UI-B05 (1) + B07 (root only) via COM direct => ~5 images
   Headless smoke: AC-B01, B02, B03, B05 (fixtures, no real folder)
+  Numbering smoke: AC-N01 (fixtures, headless refresh)
 
   With --e2e-tier, pytest runs one Word session per leg (batch mode).
   Use --e2e-per-case to force legacy one-Word-per-case runs.
@@ -17,7 +18,8 @@ param(
     [string]$RepoRoot = "",
     [string]$ImageRoot = $env:WORDTOOLS_UI_IMAGE_ROOT,
     [switch]$UiOnly,
-    [switch]$HeadlessOnly
+    [switch]$HeadlessOnly,
+    [switch]$NumberingOnly
 )
 
 Set-StrictMode -Version Latest
@@ -61,16 +63,22 @@ function Invoke-SmokePytest {
     return $LASTEXITCODE
 }
 
-if (-not $UiOnly) {
+if (-not $UiOnly -and -not $NumberingOnly) {
     Write-Host "== Headless smoke (fixtures) ==" -ForegroundColor Cyan
     $code = Invoke-SmokePytest -TestPath (Join-Path $automationRoot "tests\test_batch_insert_e2e.py") -MarkerExpr "integration and smoke"
     if ($code -ne 0) { exit $code }
 }
 
-if (-not $HeadlessOnly) {
+if (-not $HeadlessOnly -and -not $NumberingOnly) {
     Write-Host "== UI smoke (real images: $ImageRoot) ==" -ForegroundColor Cyan
     $env:WORDTOOLS_UI_IMAGE_ROOT = $ImageRoot
     $code = Invoke-SmokePytest -TestPath (Join-Path $automationRoot "tests\test_batch_insert_ui_e2e.py") -MarkerExpr "ui_integration and smoke"
+    if ($code -ne 0) { exit $code }
+}
+
+if (-not $UiOnly -and -not $HeadlessOnly) {
+    Write-Host "== Numbering smoke (fixtures) ==" -ForegroundColor Cyan
+    $code = Invoke-SmokePytest -TestPath (Join-Path $automationRoot "tests\test_numbering_refresh_e2e.py") -MarkerExpr "integration and smoke"
     if ($code -ne 0) { exit $code }
 }
 

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lib.e2e_tiers import numbering_case_tier_marks
 from lib.numbering_expectations import evaluate_numbering_refresh_case
 from lib.powershell import invoke_matrix_script
 
@@ -18,8 +19,17 @@ def _ensure_fixtures(repo_root: Path) -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.standard
-def test_numbering_refresh_ac_n01_headless():
+@pytest.mark.parametrize(
+    "case_id",
+    [
+        pytest.param(
+            "AC-N01",
+            marks=numbering_case_tier_marks("AC-N01"),
+            id="AC-N01",
+        )
+    ],
+)
+def test_numbering_refresh_ac_n01_headless(case_id: str):
     repo_root = _repo_root()
     _ensure_fixtures(repo_root)
 
