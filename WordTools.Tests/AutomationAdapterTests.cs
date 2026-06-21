@@ -61,13 +61,28 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void InsertPhotosExecutionServices_CreateHeadless_UsesCapturingNotificationService()
+        public void CapturingFailureDetailsPresenter_ShowDetails_RecordsFailures()
+        {
+            var presenter = new CapturingFailureDetailsPresenter();
+            var failures = new List<(string fileName, string errorReason)>
+            {
+                ("bad-image.jpg", "文件大小为0字节"),
+            };
+
+            presenter.ShowDetails("summary", failures, null, null);
+
+            Assert.Single(presenter.Failures);
+            Assert.Equal("bad-image.jpg", presenter.Failures[0].fileName);
+        }
+
+        [Fact]
+        public void InsertPhotosExecutionServices_CreateHeadless_UsesCapturingFailureDetailsPresenter()
         {
             var services = InsertPhotosExecutionServices.CreateHeadless(4);
 
             Assert.IsType<HeadlessProgressReporter>(services.ProgressReporter);
             Assert.IsType<CapturingNotificationService>(services.NotificationService);
-            Assert.IsType<NullFailureDetailsPresenter>(services.FailureDetailsPresenter);
+            Assert.IsType<CapturingFailureDetailsPresenter>(services.FailureDetailsPresenter);
         }
     }
 }

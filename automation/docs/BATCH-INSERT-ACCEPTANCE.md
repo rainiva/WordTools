@@ -16,6 +16,7 @@ Phase B covers orchestrated batch insert via `InsertPhotosOrchestrator.Execute` 
 | AC-B10 | Number after + center | Yes | Selected 4; `desc-N` suffix; center alignment |
 | AC-B11 | Folder name description | Yes | Folder mode; UseFolderNameAsDescription |
 | AC-B12 | Manual description + numbering | Yes | Empty description rows with `1.` style numbering |
+| AC-F01 | Partial failure with bad image | Yes | 4 selected files incl. empty `bad-image.jpg` → `success_count=3`, `fail_count=1`, `failed_file_names` contains `bad-image.jpg` |
 
 ### Parameter coverage matrix (Phase B)
 

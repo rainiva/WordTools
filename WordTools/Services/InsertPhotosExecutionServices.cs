@@ -18,7 +18,7 @@ namespace WordTools.Services
             {
                 ProgressReporter = new HeadlessProgressReporter { CancelAfterUpdateCount = cancelAfterUpdateCount },
                 NotificationService = new CapturingNotificationService(),
-                FailureDetailsPresenter = new NullFailureDetailsPresenter()
+                FailureDetailsPresenter = new CapturingFailureDetailsPresenter()
             };
         }
     }

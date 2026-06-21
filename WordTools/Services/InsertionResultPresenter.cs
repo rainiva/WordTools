@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows.Forms;
 using WordTools.Services.Abstractions;
+using WordTools.Services.Adapters;
 
 namespace WordTools.Services
 {
@@ -42,6 +43,11 @@ namespace WordTools.Services
                 mergedCellRows,
                 overwriteWarnings,
                 previewCount);
+
+            if (failCount > 0 && _failureDetailsPresenter is CapturingFailureDetailsPresenter capturingPresenter)
+            {
+                capturingPresenter.ShowDetails(summaryText, failedFiles, mergedCellRows, overwriteWarnings);
+            }
 
             bool showDetails = InsertionSummaryFormatter.HasMoreDetails(
                 previewCount,

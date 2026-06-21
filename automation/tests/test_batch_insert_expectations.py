@@ -147,3 +147,31 @@ def test_evaluate_ac_b12_manual_description_numbered_passes():
         },
     )
     assert result["pass"] is True
+
+
+def test_evaluate_ac_f01_partial_failure_passes():
+    result = evaluate_batch_insert_case(
+        "AC-F01",
+        {
+            "pass": True,
+            "inline_shape_count": 3,
+            "success_count": 3,
+            "fail_count": 1,
+            "failed_file_names": ["bad-image.jpg"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_f01_fails_without_failed_file_name():
+    result = evaluate_batch_insert_case(
+        "AC-F01",
+        {
+            "pass": True,
+            "inline_shape_count": 3,
+            "success_count": 3,
+            "fail_count": 1,
+            "failed_file_names": [],
+        },
+    )
+    assert result["pass"] is False

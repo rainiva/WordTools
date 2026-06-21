@@ -277,6 +277,19 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             base["details"].append("expected manual description rows with numbering")
         return base
 
+    if case_id == "AC-F01":
+        failed_names = [str(name) for name in (result.get("failed_file_names") or [])]
+        ok = (
+            inline_shape_count == 3
+            and success_count == 3
+            and fail_count == 1
+            and any("bad-image.jpg" in name for name in failed_names)
+        )
+        base["pass"] = ok
+        if not ok:
+            base["details"].append("expected 3 successes, 1 failure, bad-image.jpg in failed_file_names")
+        return base
+
     base["details"].append(f"unknown case_id: {case_id}")
     return base
 

@@ -313,6 +313,16 @@ namespace BatchInsertE2E
                     Set("NumberPosition", 1);
                     break;
 
+                case "AC-F01":
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", true);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    break;
+
                 default:
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
@@ -325,6 +335,18 @@ namespace BatchInsertE2E
             }
 
             var folder = Path.Combine(assetsRoot, "images", "selected-4");
+            if (string.Equals(profileCaseId, "AC-F01", StringComparison.OrdinalIgnoreCase))
+            {
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                    Path.Combine(assetsRoot, "images", "invalid", "bad-image.jpg"),
+                    Path.Combine(folder, "04.jpg"),
+                });
+                return;
+            }
+
             Set("SelectedFiles", new[]
             {
                 Path.Combine(folder, "01.jpg"),
@@ -436,6 +458,44 @@ namespace BatchInsertE2E
             payload["has_center_aligned_numbered_description"] = DocumentAnalyzer.HasCenterAlignedNumberedDescription(doc);
             payload["has_folder_name_description"] = DocumentAnalyzer.HasFolderNameDescription(doc);
             payload["has_manual_description_rows"] = DocumentAnalyzer.HasManualDescriptionRows(doc);
+            payload["failed_file_names"] = GetFailureFileNames(
+                services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
+        }
+
+        private static string[] GetFailureFileNames(object failurePresenter)
+        {
+            if (failurePresenter == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var fileNamesProperty = failurePresenter.GetType().GetProperty("FailureFileNames");
+            if (fileNamesProperty?.GetValue(failurePresenter, null) is string[] fileNames)
+            {
+                return fileNames;
+            }
+
+            var failures = failurePresenter.GetType().GetProperty("Failures")?.GetValue(failurePresenter, null)
+                as System.Collections.IEnumerable;
+            if (failures == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var names = new List<string>();
+            foreach (var item in failures)
+            {
+                var itemType = item?.GetType();
+                var fileName = itemType?.GetProperty("Item1")?.GetValue(item, null) as string
+                    ?? itemType?.GetProperty("fileName")?.GetValue(item, null) as string;
+
+                if (!string.IsNullOrWhiteSpace(fileName))
+                {
+                    names.Add(fileName);
+                }
+            }
+
+            return names.ToArray();
         }
 
         private static int GetIntProperty(object target, string propertyName)

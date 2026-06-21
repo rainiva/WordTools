@@ -110,6 +110,7 @@
     <Compile Include="Services\Adapters\MessageBoxNotificationService.cs" />
     <Compile Include="Services\Adapters\HeadlessProgressReporter.cs" />
     <Compile Include="Services\Adapters\CapturingNotificationService.cs" />
+    <Compile Include="Services\Adapters\CapturingFailureDetailsPresenter.cs" />
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
