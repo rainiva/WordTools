@@ -48,6 +48,8 @@ namespace BatchInsertUIE2E
 
         public bool ExpectZeroImages { get; private set; }
 
+        public bool ClickProgressCancel { get; private set; }
+
         public bool RequiresLargeBatchConfirm { get; private set; }
 
         public string[] SubfolderTitleHints { get; private set; } = Array.Empty<string>();
@@ -100,6 +102,19 @@ namespace BatchInsertUIE2E
                     }
 
                     return BuildSelected(caseId, new[] { images[0] }, 0, TimeSpan.FromMinutes(2), expectZeroImages: true);
+
+                case "AC-UI-CANCEL":
+                    if (images.Length < 4)
+                    {
+                        throw new InvalidOperationException("AC-UI-CANCEL requires at least 4 images.");
+                    }
+
+                    return BuildSelected(
+                        caseId,
+                        images.Take(4).ToArray(),
+                        4,
+                        TimeSpan.FromMinutes(4),
+                        clickProgressCancel: true);
 
                 case "AC-UI-B03":
 
@@ -235,7 +250,13 @@ namespace BatchInsertUIE2E
 
 
 
-        private static UiCasePlan BuildSelected(string caseId, string[] selectedFiles, int expectedCount, TimeSpan timeout, bool expectZeroImages = false)
+        private static UiCasePlan BuildSelected(
+            string caseId,
+            string[] selectedFiles,
+            int expectedCount,
+            TimeSpan timeout,
+            bool expectZeroImages = false,
+            bool clickProgressCancel = false)
 
         {
 
@@ -252,6 +273,8 @@ namespace BatchInsertUIE2E
                 CompletionTimeout = timeout,
 
                 ExpectZeroImages = expectZeroImages,
+
+                ClickProgressCancel = clickProgressCancel,
 
                 _selectedFiles = selectedFiles,
 
@@ -442,6 +465,8 @@ namespace BatchInsertUIE2E
             payload["image_root"] = _folderPath ?? Path.GetDirectoryName(_selectedFiles?[0]);
 
             payload["expect_zero_images"] = ExpectZeroImages;
+
+            payload["click_progress_cancel"] = ClickProgressCancel;
 
             payload["requires_large_batch_confirm"] = RequiresLargeBatchConfirm;
 

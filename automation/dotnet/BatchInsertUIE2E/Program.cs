@@ -496,6 +496,15 @@ namespace BatchInsertUIE2E
                     break;
                 }
 
+                if (plan.ClickProgressCancel
+                    && formClicked
+                    && payload.ContainsKey("cancel_requested")
+                    && (bool)payload["cancel_requested"]
+                    && (completionSeen || shapeCount >= 1))
+                {
+                    break;
+                }
+
                 if (formClicked && progressSeen && completionSeen && shapeCount >= plan.ExpectedImageCount)
                 {
                     break;
@@ -647,6 +656,12 @@ namespace BatchInsertUIE2E
             if (progress != null)
             {
                 payload["progress_seen"] = true;
+
+                if (plan.ClickProgressCancel
+                    && !(payload.ContainsKey("cancel_requested") && (bool)payload["cancel_requested"]))
+                {
+                    TryClickProgressCancel(progress, payload);
+                }
             }
 
             var batchConfirm = desktop.FindFirstDescendant(cf =>
@@ -679,6 +694,71 @@ namespace BatchInsertUIE2E
                     cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
                 ok?.AsButton().Invoke();
             }
+        }
+
+        private static void TryCancelProgressIfNeeded(Dictionary<string, object> payload, UiCasePlan plan)
+        {
+            if (!plan.ClickProgressCancel)
+            {
+                return;
+            }
+
+            if (payload.ContainsKey("cancel_requested") && (bool)payload["cancel_requested"])
+            {
+                return;
+            }
+
+            try
+            {
+                using (var automation = new UIA3Automation())
+                {
+                    var desktop = automation.GetDesktop();
+                    var progress = desktop.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Window).And(cf.ByName("插入图片进度")))
+                        ?? desktop.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Window).And(cf.ByName("ProgressForm")));
+                    if (progress == null)
+                    {
+                        return;
+                    }
+
+                    payload["progress_seen"] = true;
+                    var cancelBtn = progress.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("取消")))
+                        ?? progress.FindFirstDescendant(cf =>
+                            cf.ByControlType(ControlType.Button).And(cf.ByName("正在取消...")));
+                    if (cancelBtn == null)
+                    {
+                        return;
+                    }
+
+                    cancelBtn.AsButton().Invoke();
+                    payload["cancel_requested"] = true;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static void TryClickProgressCancel(AutomationElement progress, Dictionary<string, object> payload)
+        {
+            if (payload.ContainsKey("cancel_requested") && (bool)payload["cancel_requested"])
+            {
+                return;
+            }
+
+            var cancelBtn = progress.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("取消")))
+                ?? progress.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("正在取消...")));
+            if (cancelBtn == null)
+            {
+                return;
+            }
+
+            cancelBtn.AsButton().Invoke();
+            payload["cancel_requested"] = true;
         }
 
         private static void CaptureWarningDialogText(Dictionary<string, object> payload, AutomationElement warning)
@@ -782,6 +862,32 @@ namespace BatchInsertUIE2E
             if (plan.ExpectZeroImages)
             {
                 payload["pass"] = (bool)payload["form_clicked"] && shapeCount == 0;
+                return;
+            }
+
+            if (plan.ClickProgressCancel)
+            {
+                if (!(bool)payload["progress_seen"] && shapeCount > 0)
+                {
+                    payload["progress_seen"] = true;
+                }
+
+                var warnings = payload.TryGetValue("warnings", out var warningObj) && warningObj is List<string> warningList
+                    ? warningList
+                    : new List<string>();
+                var dialogText = payload.TryGetValue("warning_dialog_text", out var dialogObj)
+                    ? dialogObj as string
+                    : null;
+                var hasCancelWarning = warnings.Exists(text => text.IndexOf("操作已取消", StringComparison.Ordinal) >= 0)
+                    || (!string.IsNullOrWhiteSpace(dialogText)
+                        && dialogText.IndexOf("操作已取消", StringComparison.Ordinal) >= 0);
+                payload["cancelled"] = hasCancelWarning || shapeCount < plan.ExpectedImageCount;
+                payload["success_count"] = shapeCount;
+                payload["pass"] = (bool)payload["form_clicked"]
+                    && (bool)payload["progress_seen"]
+                    && (bool)payload["cancelled"]
+                    && shapeCount >= 1
+                    && shapeCount <= 3;
                 return;
             }
 

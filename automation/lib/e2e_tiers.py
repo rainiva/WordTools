@@ -24,6 +24,7 @@ UI_STANDARD: frozenset[str] = UI_SMOKE | frozenset(
     {
         "AC-UI-B01",  # guard: cursor not in table
         "AC-UI-B02",  # guard: cursor not in first column
+        "AC-UI-CANCEL",  # FlaUI cancel mid-progress (standard only)
         "AC-UI-B03",  # 文件名 + 编号
         "AC-UI-B09",  # 无说明（headless AC-B09 亦覆盖 smoke）
         "AC-UI-B10",  # 编号在后 + 居中
@@ -131,6 +132,7 @@ def max_images_for_ui_case(case_id: str, root_count_all: int, root_count_root: i
     caps = {
         "AC-UI-B01": 0,
         "AC-UI-B02": 0,
+        "AC-UI-CANCEL": 4,
         "AC-UI-B03": 4,
         "AC-UI-B05": 1,
         "AC-UI-B07": root_count_root,

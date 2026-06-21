@@ -346,6 +346,13 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
             base["details"].append("expected no shapes and first-column warning")
         return base
 
+    if case_id == "AC-UI-CANCEL":
+        ok = _eval_ui_cancel(result, ui_flow_ok, inline_shape_count)
+        base["pass"] = ok
+        if not ok:
+            base["details"].append("expected cancelled mid-batch with success_count between 1 and 3")
+        return base
+
     ui_flow_ok = ui_flow_ok and bool(result.get("progress_seen"))
 
     handlers = {
@@ -378,6 +385,27 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
             f"expected UI flow + inline_shape_count={expected_count}, got {inline_shape_count}"
         )
     return base
+
+
+def _eval_ui_cancel(result: dict[str, Any], ui_flow_ok: bool, inline_shape_count: int) -> bool:
+    progress_seen = bool(result.get("progress_seen")) or inline_shape_count > 0
+    if not ui_flow_ok or not progress_seen:
+        return False
+    if not bool(result.get("cancelled")):
+        return False
+
+    success_count = result.get("success_count")
+    if success_count is None:
+        success_count = inline_shape_count
+    success_count = int(success_count)
+    if success_count < 1 or success_count > 3:
+        return False
+
+    warnings = [str(item) for item in (result.get("warnings") or [])]
+    dialog_text = str(result.get("warning_dialog_text", "")).strip()
+    if dialog_text:
+        warnings.append(dialog_text)
+    return any("操作已取消" in warning for warning in warnings)
 
 
 def _eval_ui_guard(

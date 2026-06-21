@@ -55,6 +55,8 @@ def test_batch_standard_includes_ac_f02():
 def test_ui_standard_includes_guard_cases():
     assert "AC-UI-B01" in UI_STANDARD
     assert "AC-UI-B02" in UI_STANDARD
+    assert "AC-UI-CANCEL" in UI_STANDARD
+    assert "AC-UI-CANCEL" not in UI_SMOKE
 
 
 def test_ribbon_standard_includes_ac_ribbon_b03():

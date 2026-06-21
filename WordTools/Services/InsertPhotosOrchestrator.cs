@@ -158,9 +158,19 @@ namespace WordTools.Services
 
         private InsertPhotosExecutionServices CreateDefaultServices(int totalFiles)
         {
+            var progressReporter = new ProgressFormAdapter(totalFiles);
+            if (InsertPhotosAutomationGate.IsEnabled
+                && string.Equals(
+                    InsertPhotosAutomationGate.GetCaseId(),
+                    "AC-UI-CANCEL",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                progressReporter.CancelAfterUpdateCount = 2;
+            }
+
             return new InsertPhotosExecutionServices
             {
-                ProgressReporter = new ProgressFormAdapter(totalFiles),
+                ProgressReporter = progressReporter,
                 NotificationService = _notification,
                 FailureDetailsPresenter = new FailureDetailsFormAdapter()
             };

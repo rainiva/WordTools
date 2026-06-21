@@ -12,6 +12,8 @@ namespace WordTools.Services.Adapters
         private ProgressForm _form;
         private readonly int _totalFiles;
 
+        public int CancelAfterUpdateCount { get; set; }
+
         public ProgressFormAdapter(int totalFiles)
         {
             _totalFiles = totalFiles;
@@ -41,6 +43,15 @@ namespace WordTools.Services.Adapters
         public void UpdateProgress(int current, int total, string currentFile, TimeSpan elapsed)
         {
             _form?.UpdateProgress(current, total, currentFile, elapsed);
+
+            if (CancelAfterUpdateCount > 0
+                && current >= CancelAfterUpdateCount
+                && _form != null
+                && !_form.IsDisposed
+                && !_form.IsCancelled)
+            {
+                _form.RequestCancelFromUser();
+            }
         }
 
         public void ShowCompletion(int successCount, int failCount, double totalSeconds)

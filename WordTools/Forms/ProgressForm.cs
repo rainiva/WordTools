@@ -191,6 +191,11 @@ namespace WordTools.Forms
 
         private void btnCancel_Click(object sender, EventArgs e)
         {
+            RequestCancelFromUser();
+        }
+
+        internal void RequestCancelFromUser()
+        {
             var action = _stateController.HandleButtonClick();
             if (action == ProgressButtonAction.CancelRequested)
             {

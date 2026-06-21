@@ -161,3 +161,31 @@ def test_evaluate_ac_ui_b01_guard_fails_without_warning():
         _guard_payload(warnings=[]),
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_ui_cancel_passes():
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-CANCEL",
+        _ui_payload(
+            inline_shape_count=2,
+            expected_image_count=4,
+            progress_seen=True,
+            cancelled=True,
+            success_count=2,
+            warnings=["操作已取消。已插入 2 张图片"],
+        ),
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_ui_cancel_fails_when_not_cancelled():
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-CANCEL",
+        _ui_payload(
+            inline_shape_count=4,
+            expected_image_count=4,
+            cancelled=False,
+            success_count=4,
+        ),
+    )
+    assert result["pass"] is False
