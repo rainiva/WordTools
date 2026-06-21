@@ -1072,6 +1072,12 @@ namespace WordTools.Services
                 Range r = cell.Range;
                 r.SetRange(r.Start, r.End - 1);
                 string text = (r.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
+                if (!Regex.IsMatch(text, @"^\d+\."))
+                {
+                    SetCellNumber(cell, number, WdParagraphAlignment.wdAlignParagraphCenter);
+                    return;
+                }
+
                 // 只替换开头的数字
                 string newText = Regex.Replace(text, @"^\d+", number.ToString());
                 if (newText != text)

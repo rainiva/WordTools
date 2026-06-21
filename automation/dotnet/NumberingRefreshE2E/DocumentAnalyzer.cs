@@ -89,6 +89,75 @@ namespace NumberingRefreshE2E
             return TrySelectInlineShapeRow(doc, zeroBasedIndex, out selectedRow);
         }
 
+        public static bool TryClearNumberedCellAt(Document doc, int zeroBasedIndex, out int clearedRow, out int clearedCol)
+        {
+            clearedRow = 0;
+            clearedCol = 0;
+            var cells = CollectNumberedCells(doc);
+            if (zeroBasedIndex < 0 || zeroBasedIndex >= cells.Count)
+            {
+                return false;
+            }
+
+            var target = cells[zeroBasedIndex];
+            clearedRow = target.Row;
+            clearedCol = target.Col;
+            return TryClearNumberedCell(doc, target.Row, target.Col);
+        }
+
+        public static bool TryClearSecondNumberedCell(Document doc, out int clearedRow, out int clearedCol)
+        {
+            clearedCol = 0;
+            if (!TryClearSecondDescriptionRowNumbers(doc, out clearedRow))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        public static bool TryClearSecondDescriptionRowNumbers(Document doc, out int clearedRow)
+        {
+            clearedRow = 0;
+            var cells = CollectNumberedCells(doc);
+            if (cells.Count < 2)
+            {
+                return false;
+            }
+
+            clearedRow = cells[0].Row;
+            for (var col = 1; col <= 2; col++)
+            {
+                if (!TryClearNumberedCell(doc, clearedRow, col))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool TryClearNumberedCell(Document doc, int row, int col)
+        {
+            try
+            {
+                var table = doc.Tables[1];
+                var text = NormalizeCellText(table.Cell(row, col).Range.Text);
+                if (!LeadingNumberPattern.IsMatch(text))
+                {
+                    return true;
+                }
+
+                var clearedText = LeadingNumberPattern.Replace(text, string.Empty).Trim();
+                table.Cell(row, col).Range.Text = string.IsNullOrEmpty(clearedText) ? " " : clearedText;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static bool TrySelectInlineShapeRow(Document doc, int zeroBasedShapeIndex, out int selectedRow)
         {
             selectedRow = 0;

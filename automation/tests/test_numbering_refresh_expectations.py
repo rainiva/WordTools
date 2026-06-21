@@ -132,3 +132,38 @@ def test_evaluate_ac_n01b_fails_when_first_number_changes():
         },
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_n02_clear_and_refresh_passes():
+    result = evaluate_numbering_refresh_case(
+        "AC-N02",
+        {
+            "case_id": "AC-N02",
+            "pass": True,
+            "inline_shape_count": 4,
+            "cleared_second_number": True,
+            "had_gap_before_refresh": True,
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "leading_numbers_after_refresh": [1, 2, 3, 4],
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_n02_fails_without_cleared_flag():
+    result = evaluate_numbering_refresh_case(
+        "AC-N02",
+        {
+            "case_id": "AC-N02",
+            "pass": True,
+            "inline_shape_count": 4,
+            "cleared_second_number": False,
+            "had_gap_before_refresh": True,
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is False

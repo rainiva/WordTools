@@ -113,6 +113,7 @@ namespace NumberingRefreshE2E
                 }
 
                 var isPartialRefresh = string.Equals(options.CaseId, "AC-N01b", StringComparison.OrdinalIgnoreCase);
+                var isClearRefresh = string.Equals(options.CaseId, "AC-N02", StringComparison.OrdinalIgnoreCase);
                 if (isPartialRefresh)
                 {
                     if (!DocumentAnalyzer.TryCorruptNumberedCellsAt(doc, 1, 2))
@@ -132,6 +133,20 @@ namespace NumberingRefreshE2E
 
                     payload["refresh_from_row"] = refreshFromRow;
                 }
+                else if (isClearRefresh)
+                {
+                    if (!DocumentAnalyzer.TryClearNumberedCellAt(doc, 1, out var clearedRow, out var clearedCol))
+                    {
+                        payload["error"] = "unable to clear second numbered description cell";
+                        WriteJson(payload);
+                        return 1;
+                    }
+
+                    payload["cleared_second_number"] = true;
+                    payload["cleared_row"] = clearedRow;
+                    payload["cleared_col"] = clearedCol;
+                    doc.Tables[1].Cell(1, 1).Range.Select();
+                }
                 else if (!DocumentAnalyzer.TryCorruptSecondNumberedCell(doc, out var corruptedRow, out var corruptedCol))
                 {
                     payload["error"] = "unable to corrupt second numbered description cell";
@@ -145,7 +160,7 @@ namespace NumberingRefreshE2E
                     doc.Tables[1].Cell(1, 1).Range.Select();
                 }
 
-                payload["corrupted"] = true;
+                payload["corrupted"] = !isClearRefresh;
                 payload["had_gap_before_refresh"] = DocumentAnalyzer.HasGapInSequence(doc, ExpectedNumberedImages);
                 payload["leading_numbers_before_refresh"] = DocumentAnalyzer.CollectLeadingNumbers(doc).ToArray();
 
@@ -195,6 +210,7 @@ namespace NumberingRefreshE2E
         {
             return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N02", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase)
                 || IsGuardCase(caseId);
         }

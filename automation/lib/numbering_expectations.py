@@ -12,8 +12,8 @@ def _evaluate_ac_n01_document_state(result: dict[str, Any]) -> dict[str, Any]:
         base["details"].append("expected 4 inline shapes after setup insert")
         return base
 
-    if not bool(result.get("corrupted")):
-        base["details"].append("expected corrupted=true after stripping a number")
+    if not bool(result.get("corrupted")) and not bool(result.get("cleared_second_number")):
+        base["details"].append("expected corrupted=true or cleared_second_number=true before refresh")
         return base
 
     if not bool(result.get("had_gap_before_refresh")):
@@ -102,6 +102,19 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
         after = int(result.get("first_number_after_refresh", -1))
         if before < 0 or after != before:
             base["details"].append("expected first numbered row unchanged after partial refresh")
+            return base
+
+        state = _evaluate_ac_n01_document_state(result)
+        base["pass"] = state["pass"]
+        if not state["pass"]:
+            base["details"] = list(state.get("details") or [])
+        return base
+
+    if case_id == "AC-N02":
+        if not bool(result.get("pass")):
+            base["details"].append("runner reported pass=false")
+            if result.get("error"):
+                base["details"].append(str(result["error"]))
             return base
 
         state = _evaluate_ac_n01_document_state(result)
