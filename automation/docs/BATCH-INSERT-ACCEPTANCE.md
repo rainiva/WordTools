@@ -122,6 +122,26 @@ python -m pytest tests/test_ribbon_numbering_e2e.py -m ui_integration -q
 
 Prerequisites: **Word closed**, Release build, **registered add-in**, fixtures generated.
 
+## 图片来源分工
+
+E2E 按**测什么**选用不同图片源，不是全部用 test2 真实图，也不是全部用仓库 fixture。组合起来覆盖用户两条 Ribbon 能力（插图 / 刷新编号）。
+
+| 类别 | 用例 | 图片来源 | 路径 / 变量 | 为何这样分 |
+|------|------|----------|-------------|------------|
+| **Headless 插图** | AC-B01～B12 | 仓库 fixture | `automation/assets/images/`（如 `selected-4/`） | 小图、确定性高、秒级；测编排与文档断言，不测磁盘上的真实文件夹 |
+| **Headless 编号** | AC-N01 | 同上 fixture | `automation/assets/images/selected-4/` | 前置只需「表内 4 张图 + 编号行」；测 `NumberingRefreshService`，与图片来自哪无关 |
+| **UI / Ribbon 插图** | AC-UI-B*、**AC-RIBBON-B03** | **真实图片** | `ImageRoot` / `WORDTOOLS_UI_IMAGE_ROOT`（默认 `Desktop\test2`） | 测选文件、文件夹范围、窗体与 Ribbon 真路径；需 ≥4 张（B03 类） |
+| **Ribbon 编号** | **AC-RIBBON-N01** | **仓库 fixture**（前置插入） | `selected-4/` + FlaUI 点 Ribbon「刷新编号」 | 本用例断言的是**刷新路径与序号修复**，不是选图；真实选图由 AC-RIBBON-B03 负责 |
+
+**等效用户路径（拆分两条用例，非单会话）：**
+
+```text
+真实选图 + Ribbon 插图  →  AC-RIBBON-B03（真实 ImageRoot）
+改乱序号 + Ribbon 刷新  →  AC-RIBBON-N01（fixture 前置 + Ribbon 点击）
+```
+
+**何时才需要把 AC-RIBBON-N01 改成真实图？** 仅当验收标准要求「test2 + B03 配置下，同文档连续 Ribbon 刷新必须通过」，或线上出现过「只有真实插图后的表格形态才触发编号 bug」。当前 Phase 1 **不改**；若将来做 full tier 一体化长会话，再单独开 task。
+
 ## E2E 分级规则
 
 规则定义见 `automation/lib/e2e_tiers.py`（pytest markers: `smoke` / `standard` / `full`）。
