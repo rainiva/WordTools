@@ -136,6 +136,42 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
     return _evaluate_ac_n01_document_state(result)
 
 
+def evaluate_com_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate registered add-in COM numbering refresh E2E payload (AC-COM-N01)."""
+    case_id = case_id.upper()
+    base: dict[str, Any] = {
+        "case_id": case_id,
+        "pass": False,
+        "details": [],
+        "execution_path": str(result.get("execution_path", "")),
+        "com_refresh_invoked": bool(result.get("com_refresh_invoked", False)),
+    }
+
+    if case_id != "AC-COM-N01":
+        base["details"].append(f"unsupported case: {case_id}")
+        return base
+
+    if not base["com_refresh_invoked"]:
+        base["details"].append("com_refresh_invoked=false")
+        return base
+
+    if base["execution_path"] != "com_automation_refresh":
+        base["details"].append("expected execution_path=com_automation_refresh")
+        return base
+
+    if not bool(result.get("pass")):
+        base["details"].append("runner reported pass=false")
+        if result.get("error"):
+            base["details"].append(str(result["error"]))
+        return base
+
+    state = _evaluate_ac_n01_document_state(result)
+    base["pass"] = state["pass"]
+    if not state["pass"]:
+        base["details"] = list(state.get("details") or [])
+    return base
+
+
 def evaluate_ribbon_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
     """Evaluate Ribbon FlaUI numbering refresh E2E payload (AC-RIBBON-N01)."""
     case_id = case_id.upper()

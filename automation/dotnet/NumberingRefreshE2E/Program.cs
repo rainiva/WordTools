@@ -58,6 +58,22 @@ namespace NumberingRefreshE2E
                 return ribbonExit;
             }
 
+            if (string.Equals(options.CaseId, "AC-COM-N01", StringComparison.OrdinalIgnoreCase))
+            {
+                var comPayload = new Dictionary<string, object>
+                {
+                    ["case_id"] = options.CaseId,
+                    ["pass"] = false,
+                };
+                var comExit = 1;
+                var comThread = new Thread(() => comExit = ComN01Runner.Run(options, comPayload));
+                comThread.SetApartmentState(ApartmentState.STA);
+                comThread.Start();
+                comThread.Join(TimeSpan.FromMinutes(10));
+                WriteJson(comPayload);
+                return comExit;
+            }
+
             Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
 
             if (IsGuardCase(options.CaseId))
@@ -211,6 +227,7 @@ namespace NumberingRefreshE2E
             return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N02", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COM-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase)
                 || IsGuardCase(caseId);
         }
