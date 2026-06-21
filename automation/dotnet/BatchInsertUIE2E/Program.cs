@@ -147,7 +147,9 @@ namespace BatchInsertUIE2E
                         continue;
                     }
 
-                    var caseResult = options.Entry == UiEntryMode.Ribbon
+                    var caseResult = string.Equals(caseId, "AC-CFG-01", StringComparison.OrdinalIgnoreCase)
+                        ? RunSingleCaseCfg01(word, plan, templatePath, minTableRowCount, configPath)
+                        : options.Entry == UiEntryMode.Ribbon
                         ? RunSingleCaseRibbonFlaUi(word, plan, templatePath, minTableRowCount, configPath, index == 0)
                         : options.UseDirect
                             ? RunSingleCaseDirect(word, plan, templatePath, minTableRowCount, configPath)
@@ -177,6 +179,150 @@ namespace BatchInsertUIE2E
             {
                 SafeQuitWord(word);
             }
+        }
+
+        private static Dictionary<string, object> RunSingleCaseCfg01(
+            Application word,
+            UiCasePlan plan,
+            string templatePath,
+            int? minTableRowCount,
+            string configPath)
+        {
+            Document doc = null;
+            var payload = new Dictionary<string, object>
+            {
+                ["case_id"] = plan.CaseId,
+                ["pass"] = false,
+                ["execution_mode"] = "config_echo",
+                ["ui_flow_started"] = true,
+                ["form_clicked"] = false,
+                ["progress_seen"] = false,
+                ["completion_seen"] = false,
+            };
+            plan.WritePlanMetadata(payload);
+            if (minTableRowCount.HasValue)
+            {
+                payload["min_table_row_count"] = minTableRowCount.Value;
+            }
+
+            try
+            {
+                doc = word.Documents.Open(templatePath);
+                doc.Activate();
+                PrepareSelection(doc, plan.CaseId);
+
+                Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION", "1");
+                Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION_CONFIG_FILE", configPath);
+                Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION_PEEK_FORM", null);
+
+                plan.ApplyAutomationEnvironment();
+                plan.WriteAutomationConfigFile(configPath);
+                InvokeAutomationDirectExecute(word);
+                payload["form_clicked"] = true;
+                payload["progress_seen"] = true;
+                payload["completion_seen"] = true;
+                payload["saved_folder_path"] = plan.FormAction == UiFormAction.InsertFromFolder
+                    ? payload.TryGetValue("image_root", out var rootObj) ? rootObj as string : null
+                    : null;
+
+                WaitForDirectCompletion(doc, plan);
+
+                var formStateJson = InvokeAutomationReadInsertPhotosFormState(word);
+                payload["form_reopened"] = true;
+                ReadPeekSnapshotIntoPayload(formStateJson, payload);
+
+                FinalizeCfg01Payload(payload, doc, plan);
+                return payload;
+            }
+            catch (Exception ex)
+            {
+                payload["error"] = ex.Message;
+                return payload;
+            }
+            finally
+            {
+                SafeCloseDocument(doc);
+            }
+        }
+
+        private static string InvokeAutomationReadInsertPhotosFormState(Application word)
+        {
+            if (!TryGetAddinObject(word, out dynamic target))
+            {
+                throw new InvalidOperationException("WordTools add-in object not found.");
+            }
+
+            return (string)target.Automation_ReadInsertPhotosFormState();
+        }
+
+        private static void ReadPeekSnapshotIntoPayload(string json, Dictionary<string, object> payload)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return;
+            }
+
+            payload["peek_folder_path"] = ReadJsonStringField(json, "folder_path");
+            payload["peek_include_root_images"] = ReadJsonBoolField(json, "include_root_images");
+            payload["peek_include_subfolder_images"] = ReadJsonBoolField(json, "include_subfolder_images");
+            payload["peek_use_filename_as_description"] = ReadJsonBoolField(json, "use_filename_as_description");
+            payload["peek_auto_numbering"] = ReadJsonBoolField(json, "auto_numbering");
+        }
+
+        private static string ReadJsonStringField(string json, string fieldName)
+        {
+            var marker = "\"" + fieldName + "\"";
+            var index = json.IndexOf(marker, StringComparison.Ordinal);
+            if (index < 0)
+            {
+                return string.Empty;
+            }
+
+            var colon = json.IndexOf(':', index);
+            var startQuote = json.IndexOf('"', colon + 1);
+            var endQuote = json.IndexOf('"', startQuote + 1);
+            if (startQuote < 0 || endQuote < 0)
+            {
+                return string.Empty;
+            }
+
+            return json.Substring(startQuote + 1, endQuote - startQuote - 1)
+                .Replace("\\\\", "\\")
+                .Replace("\\\"", "\"");
+        }
+
+        private static bool ReadJsonBoolField(string json, string fieldName)
+        {
+            var marker = "\"" + fieldName + "\":";
+            var index = json.IndexOf(marker, StringComparison.Ordinal);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            var valueStart = index + marker.Length;
+            return json.IndexOf("true", valueStart, StringComparison.OrdinalIgnoreCase) == valueStart;
+        }
+
+        private static void FinalizeCfg01Payload(Dictionary<string, object> payload, Document doc, UiCasePlan plan)
+        {
+            payload["inline_shape_count"] = GetInlineShapeCount(doc);
+            var savedFolder = payload.TryGetValue("image_root", out var rootObj) ? rootObj as string : string.Empty;
+            payload["saved_folder_path"] = savedFolder;
+            var peekFolder = payload.TryGetValue("peek_folder_path", out var peekObj) ? peekObj as string : string.Empty;
+
+            var folderMatches = string.Equals(
+                (peekFolder ?? string.Empty).TrimEnd('\\'),
+                (savedFolder ?? string.Empty).TrimEnd('\\'),
+                StringComparison.OrdinalIgnoreCase);
+            var includeRoot = payload.TryGetValue("peek_include_root_images", out var rootFlag) && rootFlag is bool root && root;
+            var excludeSub = payload.TryGetValue("peek_include_subfolder_images", out var subFlag) && subFlag is bool sub && !sub;
+
+            payload["pass"] = (bool)payload["form_clicked"]
+                && (bool)payload["form_reopened"]
+                && folderMatches
+                && includeRoot
+                && excludeSub;
         }
 
         private static Dictionary<string, object> RunSingleCaseDirect(

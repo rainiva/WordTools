@@ -62,6 +62,60 @@ namespace WordTools.Forms
             _notificationService = notificationService ?? new MessageBoxNotificationService();
             InitializeComponent();
             LoadConfiguration();
+            if (InsertPhotosAutomationGate.ShouldPeekFormState)
+            {
+                InsertPhotosAutomationGate.WriteFormPeekSnapshot(CaptureAutomationPeekSnapshot());
+                Load += OnPeekFormLoad;
+            }
+        }
+
+        private void OnPeekFormLoad(object sender, EventArgs e)
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        }
+
+        internal System.Collections.Generic.Dictionary<string, object> CaptureAutomationPeekSnapshot()
+        {
+            return new System.Collections.Generic.Dictionary<string, object>
+            {
+                ["folder_path"] = txtFolderPath.Text.Trim(),
+                ["image_height_cm"] = txtImageHeight.Text.Trim(),
+                ["need_description"] = optNeedDescription.Checked,
+                ["use_filename_as_description"] = optUseFilename.Checked,
+                ["use_folder_name_as_description"] = optUseFolderName.Checked,
+                ["include_root_images"] = chkIncludeRoot.Checked,
+                ["include_subfolder_images"] = chkIncludeSubFolder.Checked,
+                ["auto_numbering"] = chkAutoNumbering.Checked,
+                ["number_alignment_center"] = optAlignCenter.Checked,
+                ["number_after_description"] = optNumberAfterDesc.Checked,
+            };
+        }
+
+        internal string BuildAutomationStateJson()
+        {
+            var snapshot = CaptureAutomationPeekSnapshot();
+            var parts = new System.Collections.Generic.List<string>();
+            foreach (var entry in snapshot)
+            {
+                if (entry.Value is bool boolValue)
+                {
+                    parts.Add("\"" + entry.Key + "\":" + (boolValue ? "true" : "false"));
+                }
+                else
+                {
+                    parts.Add("\"" + entry.Key + "\":\"" + EscapeJsonValue(Convert.ToString(entry.Value)) + "\"");
+                }
+            }
+
+            return "{" + string.Join(",", parts) + "}";
+        }
+
+        private static string EscapeJsonValue(string value)
+        {
+            return (value ?? string.Empty)
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"");
         }
 
         private void InitializeComponent()

@@ -79,6 +79,10 @@ namespace WordTools.Services
 
                     return FilenamePreset(includeRootImages: true, includeSubFolderImages: false);
 
+                case "AC-CFG-01":
+
+                    return FilenamePreset(includeRootImages: true, includeSubFolderImages: false);
+
                 case "AC-UI-B08":
 
                     return FilenamePreset(includeRootImages: false, includeSubFolderImages: true);

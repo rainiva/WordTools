@@ -116,6 +116,16 @@ namespace BatchInsertUIE2E
                         TimeSpan.FromMinutes(4),
                         clickProgressCancel: true);
 
+                case "AC-CFG-01":
+                    return BuildFolder(
+                        caseId,
+                        imageRoot,
+                        rootImages.Length,
+                        TimeSpan.FromMinutes(3),
+                        false,
+                        subfolderHints,
+                        expectZeroImages: false);
+
                 case "AC-UI-B03":
 
                     if (images.Length < 4)

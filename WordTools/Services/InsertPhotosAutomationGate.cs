@@ -72,6 +72,51 @@ namespace WordTools.Services
             return !string.IsNullOrWhiteSpace(folderPath) && Directory.Exists(folderPath);
         }
 
+        public const string PeekFormEnvVar = "WORDTOOLS_UI_AUTOMATION_PEEK_FORM";
+
+        public static bool ShouldPeekFormState =>
+            IsEnabled
+            && string.Equals(
+                Environment.GetEnvironmentVariable(PeekFormEnvVar),
+                "1",
+                StringComparison.Ordinal);
+
+        public static void WriteFormPeekSnapshot(System.Collections.Generic.IDictionary<string, object> snapshot)
+        {
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            var configPath = Environment.GetEnvironmentVariable(ConfigFileEnvVar);
+            if (string.IsNullOrWhiteSpace(configPath))
+            {
+                return;
+            }
+
+            var parts = new System.Collections.Generic.List<string>();
+            foreach (var entry in snapshot)
+            {
+                if (entry.Value is bool boolValue)
+                {
+                    parts.Add("\"" + entry.Key + "\":" + (boolValue ? "true" : "false"));
+                }
+                else
+                {
+                    parts.Add("\"" + entry.Key + "\":\"" + EscapeJson(Convert.ToString(entry.Value)) + "\"");
+                }
+            }
+
+            File.WriteAllText(configPath, "{" + string.Join(",", parts) + "}");
+        }
+
+        private static string EscapeJson(string value)
+        {
+            return (value ?? string.Empty)
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"");
+        }
+
         internal static string ReadConfigField(string fieldName)
         {
             var configPath = Environment.GetEnvironmentVariable(ConfigFileEnvVar);
