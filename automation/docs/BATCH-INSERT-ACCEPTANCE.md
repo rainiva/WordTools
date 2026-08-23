@@ -2,6 +2,40 @@
 
 Phase B covers orchestrated batch insert via `InsertPhotosOrchestrator.Execute` with headless adapters and real Word COM document assertions.
 
+## Release gate（fail-closed）
+
+发布前必须同时保留编译证据、无 Word 期望层证据和真实 Word result JSON；任一层缺失都不能宣称批量插入通过。
+
+### Compile evidence
+
+```powershell
+msbuild WordTools\WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU
+dotnet build automation\dotnet\BatchInsertE2E\BatchInsertE2E.csproj -c Release --no-incremental
+dotnet build automation\dotnet\BatchInsertUIE2E\BatchInsertUIE2E.csproj -c Release --no-incremental
+```
+
+每个命令必须退出码为 0、输出为 0 errors；发布收据必须记录 `WordTools.dll` 与对应 E2E EXE 的 SHA-256/UTC。旧 `bin` 文件存在不能替代当前源码重建。
+
+### Real Word cases
+
+在隔离的 `word-e2e` Windows runner 上运行，执行前确认没有已有 `WINWORD.exe`；Matrix 默认重建，只有明确诊断时才允许传 `-SkipBuild`。
+
+```powershell
+.\automation\ps\Matrix.BatchInsert.ps1 -RepoRoot . -CaseId AC-B03 -Visible false
+.\automation\ps\Matrix.BatchInsert.ps1 -RepoRoot . -CaseId AC-PREFLIGHT-EMPTY -Visible false
+.\automation\ps\Matrix.BatchInsert.ps1 -RepoRoot . -CaseId AC-PREFLIGHT-DECLINE -Visible false
+```
+
+- AC-B03：4 张图片插入成功，编号描述正确，result JSON `pass=true`。
+- AC-PREFLIGHT-EMPTY：空文件夹在第一次 Word 写入前被阻断；前后 snapshot hash 相同、`document_unchanged=true`，并出现“未找到任何图片文件”警告。
+- AC-PREFLIGHT-DECLINE：超过 20 张的批量插入被拒绝；前后 snapshot hash 相同、`document_unchanged=true`、`question_seen=true`。
+
+### Receipt contract
+
+- result JSON 必须存在、可解析、标明 `case_id`、`pass=true`、当前 Release DLL/E2E EXE SHA-256/UTC 和 `git_status_clean=true`。
+- Word 缺失、已有 Word 进程、构建失败、payload 缺失/损坏、hash 缺失或与当前构建不符、child exit code 非零、零测试或全部 skipped，均 fail-closed。
+- 单元测试、headless expectation 或单一 AC 的通过不能替代完整的真实 Word 矩阵。
+
 | AC ID | Scenario | Automated | Notes |
 |-------|----------|-----------|-------|
 | AC-B01 | Cursor not in table | Yes | Expect warning「请先选中一个表格！」; InlineShapes unchanged |
