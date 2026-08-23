@@ -1485,6 +1485,16 @@ internal sealed class BatchInsertRequest
 
 **Gate W3:** 结构拆分没有改变业务结果、COM 调用 count 或性能阈值；所有提交可独立 revert。
 
+### Task 3.3 execution record（2026-08-23）
+
+- 结构结果：`ProgressService.cs` 76 行；`BatchInsertExecutor.cs` 411 行；新增 `BatchInsertRunCoordinator` 统一两种入口的生命周期。文件夹入口保留根目录/子目录分组和标题行，选中文件入口生成单组；每次运行只创建一次 `ImageInsertionBatchContext`，`BatchInsertExecutor.Execute` 只调用一次，`_perfController.Exit` 仍在 `finally`。
+- 提交：`19a7134`（统一生命周期）、`07a66f7`（保持旧路径的 COM 文档访问次数、选中文件 `t3` 计时和分组引用释放）。
+- 构建与测试：生产 Release MSBuild 0 错误；四个 E2E 项目非增量 Release 构建均 0 warning/0 error；`WordTools.Tests` 147/147；默认 Python 回归 150 passed、52 deselected。
+- 真实 Word headless 收据：AC-B01～B12、AC-F01/F02、AC-PREFLIGHT-EMPTY、AC-PREFLIGHT-DECLINE 全部 `pass=true`，收据 `git_commit=07a66f7`、`git_status_clean=true`。预检两例 before/after 语义快照 SHA-256 相同；取消例成功插入 3 张并显示取消警告。
+- 真实 Word FlaUI 收据：AC-UI-CANCEL `pass=true`，`execution_mode=flaui`，`inline_shape_count=3`、`success_count=3`、`cancelled=true`，收据 `git_commit=07a66f7`、`git_status_clean=true`。此前未显式传 `-Direct false` 的结果属于 direct automation，不计入该门禁。
+- Word 环境事实：用户桌面 PowerShell 的 `New-Object -ComObject Word.Application` 返回 `COM_OK`；沙箱中的 `0x80070520` 是执行令牌无法启动交互式 Word 的环境限制，不是“机器未安装 Word”。
+- **阻塞项（仅此项）：** 可执行脚本实际位于 `scripts/compare-benchmark.ps1` 与 `scripts/capture-benchmark-baseline.ps1`，且 `scripts/compare-benchmark.ps1 -SelfTest` 已通过；但 `docs/superpowers/plans/perf-baseline-2026-06-21.csv` 仍只有表头（771 bytes）。因此 PERF-01/02 的“基线 ≤105% 且调用 count 不增加”仍没有有效锁定基线，不能把 Task 3.3 或 Gate W3 标记为完整通过；不得用上述功能/E2E 结果替代性能门禁。
+
 ---
 
 ## 3. 完整验收矩阵
