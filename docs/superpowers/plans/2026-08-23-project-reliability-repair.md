@@ -337,7 +337,7 @@ namespace WordTools.Services.Numbering
 
 Expected: 3/3 PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add WordTools/Services/Numbering/NumberingSequenceCursor.cs `
