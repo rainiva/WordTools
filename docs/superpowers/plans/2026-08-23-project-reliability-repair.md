@@ -252,7 +252,7 @@ git commit -m "test: prove Word native list semantics"
 - Produces: `internal sealed class NumberingSequenceCursor`
 - Produces: `int TakeNext()`，第一次返回构造函数传入值
 
-- [ ] **Step 1: 写 RED 测试**
+- [x] **Step 1: 写 RED 测试**
 
 ```csharp
 using WordTools.Services.Numbering;
@@ -292,7 +292,7 @@ namespace WordTools.Tests
 }
 ```
 
-- [ ] **Step 2: 运行 RED**
+- [x] **Step 2: 运行 RED**
 
 ```powershell
 dotnet test WordTools.Tests --no-restore `
@@ -302,7 +302,7 @@ dotnet test WordTools.Tests --no-restore `
 
 Expected: FAIL，类型不存在。
 
-- [ ] **Step 3: 写最小实现**
+- [x] **Step 3: 写最小实现**
 
 ```csharp
 using System;
@@ -333,7 +333,7 @@ namespace WordTools.Services.Numbering
 }
 ```
 
-- [ ] **Step 4: 运行 GREEN**
+- [x] **Step 4: 运行 GREEN**
 
 Expected: 3/3 PASS。
 

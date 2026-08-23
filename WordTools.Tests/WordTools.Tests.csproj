@@ -32,6 +32,7 @@
     <Compile Include="..\WordTools\Services\Abstractions\IUndoRecordContext.cs" Link="Services\Abstractions\IUndoRecordContext.cs" />
     <Compile Include="..\WordTools\Services\WordUndoScope.cs" Link="Services\WordUndoScope.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingTextParser.cs" Link="Services\Numbering\NumberingTextParser.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingSequenceCursor.cs" Link="Services\Numbering\NumberingSequenceCursor.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormat.cs" Link="Services\Numbering\NumberingFormat.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormatSignals.cs" Link="Services\Numbering\NumberingFormatSignals.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormatClassifier.cs" Link="Services\Numbering\NumberingFormatClassifier.cs" />
