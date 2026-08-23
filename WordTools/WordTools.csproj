@@ -109,6 +109,9 @@
     <Compile Include="Services\Adapters\CapturingFailureDetailsPresenter.cs" />
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertRequest.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
     <Compile Include="Services\RibbonAutomationGate.cs" />
     <Compile Include="Services\NumberingAutomationGate.cs" />
