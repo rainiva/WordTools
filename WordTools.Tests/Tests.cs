@@ -398,7 +398,7 @@ namespace WordTools.Tests
         {
             string adaptersDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "WordTools", "Services", "Adapters");
             string adapterPath = Path.GetFullPath(Path.Combine(adaptersDir, "ConfigServiceAdapter.cs"));
-            Assert.False(File.Exists(adapterPath), "IConfigService adapter is not part of this convergence pass.");
+            Assert.False(File.Exists(adapterPath), "ConfigService adapter is not part of this convergence pass.");
         }
 
         [Fact]
