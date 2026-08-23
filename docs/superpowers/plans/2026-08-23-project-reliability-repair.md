@@ -1229,7 +1229,7 @@ receipt 脚本必须在 child exit 非零、XML 缺失/损坏、tests=0、skippe
 - Receipt 验证：正常计数 `pass=true`；child 非零、缺失/损坏 XML、零测试、跳过、失败、错误、缺计数字段均 `exit 1`；定向测试 `9 passed`，与 NuGet 门禁合计 `17 passed`；YAML `YAML_OK`。
 - 未确认事实：本地无法代表 GitHub `word-e2e` self-hosted runner 执行 workflow；该运行时合同仍需在 CI 注册 runner 后实跑，不能用本地 pytest 代替。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add .github/workflows/integration.yml `
