@@ -717,7 +717,7 @@ Expected: 两场景均 PASS，前后文档状态完全相同。
 - 编译与测试：生产 MSBuild 0 错误，BatchInsertE2E 0 警告/错误，WordTools.Tests `133/133`，契约/分级测试 `31 passed`；`compare-benchmark.ps1 -SelfTest` PASS。
 - 暂无法确认：锁定基线 CSV 当前只有 header，且 PERF-01/02 需要按 runbook 在开启性能日志的真实 Ribbon 流程各跑 3 次；因此未把性能比例门禁伪称为 PASS。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```powershell
 git add WordTools/Services/ProgressService.cs `
