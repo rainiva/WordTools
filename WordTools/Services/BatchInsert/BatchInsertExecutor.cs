@@ -1357,5 +1357,3 @@ namespace WordTools.Services
 
     }
 }
-
-
