@@ -1077,6 +1077,7 @@ $dllItem = Get-Item -LiteralPath $wordToolsDll
 - PID：入口启动前已有 WINWORD 即 fail-closed；最终只对“执行后新增且仍存在”的 PID 调用 `Stop-Process`。测试证明基线 PID `[101,102]` 与之后 `[101,102,103]` 的待清理集合仅为 `[103]`。
 - 验证：PowerShell 7 个脚本解析全部通过；helper/凭据/构建退出码测试 `4 passed`；默认 pytest 非集成集合 `132 passed, 52 deselected`；NumberingRefreshE2E 重建 `0 warning/0 error`。
 - 真实入口：默认重建后的 `Matrix.NumberingRefresh.ps1 -CaseId AC-N04` 与 `Matrix.BatchInsert.ps1 -CaseId AC-B03` 均 `pass=true`，结果包含 DLL/各自 E2E SHA-256、UTC、commit 和 `git_status_clean=false`（因为提交前仍有本次变更）。执行后未残留 WINWORD 进程。
+- 提交 `b98cb64` 后再次以 `-SkipBuild` 运行 AC-N04：`pass=true`、`build_required=false`、`git_status_clean=true`，且 Undo/Redo 断言仍通过。
 
 - [x] **Step 5: Commit**
 
