@@ -1147,7 +1147,7 @@ git commit -m "ci: compile all E2E boundaries and audit dependencies"
 - Create: `automation/ps/Test-PytestJUnitReceipt.ps1`
 - Create: `automation/tests/test_pytest_junit_receipt.py`
 
-- [ ] **Step 1: 改用专用 runner**
+- [x] **Step 1: 改用专用 runner**
 
 ```yaml
 jobs:
@@ -1160,7 +1160,7 @@ runner 合同：`word-e2e` 必须是隔离的专用 Windows x64 VM，已激活 W
 
 删除 `workflow_dispatch.inputs.marker`；真实 Word 发布门禁必须运行固定集合，不能由手工输入缩小 marker。
 
-- [ ] **Step 2: 缺 Word 时失败**
+- [x] **Step 2: 缺 Word 时失败**
 
 ```yaml
 - name: Require Word
@@ -1175,7 +1175,7 @@ runner 合同：`word-e2e` 必须是隔离的专用 Windows x64 VM，已激活 W
 
 删除 `Word not available` 的 `exit 0` 分支。
 
-- [ ] **Step 3: 固定工具链并拒绝已有 Word 进程**
+- [x] **Step 3: 固定工具链并拒绝已有 Word 进程**
 
 ```yaml
 - uses: actions/setup-dotnet@v4
@@ -1194,7 +1194,7 @@ runner 合同：`word-e2e` 必须是隔离的专用 Windows x64 VM，已激活 W
 
 删除 workflow 中无条件 `Stop-Process -Force`；Matrix runner 自己拒绝既有 Word，并只清理由本 case 启动的宿主。不能通过杀死未知用户 Word 进程制造“干净环境”。
 
-- [ ] **Step 4: 固定必跑集合**
+- [x] **Step 4: 固定必跑集合**
 
 ```yaml
 - name: Run standard Word integration
@@ -1220,6 +1220,14 @@ runner 合同：`word-e2e` 必须是隔离的专用 Windows x64 VM，已激活 W
 ```
 
 receipt 脚本必须在 child exit 非零、XML 缺失/损坏、tests=0、skipped>0、failures>0 或 errors>0 时 exit 1；正常结果输出结构化计数。pytest fixture 覆盖全部失败分支，避免“命令返回 0 但全部 skip”继续绿灯。
+
+**执行记录（2026-08-23）：PASS（代码已验证，真实 GitHub self-hosted runner 未在本地复现）。**
+
+- RED：JUnit receipt 测试先因 `Test-PytestJUnitReceipt.ps1` 不存在而全部失败。
+- GREEN：integration workflow 改为 `[self-hosted, Windows, X64, word-e2e]`、45 分钟超时，删除 marker 输入和缺 Word `exit 0` 分支；固定检查 Word 路径、既有 WINWORD、dotnet/MSBuild 工具链，并删除无条件杀进程。
+- 固定集合分别运行 `integration and standard` 与 `ui_integration and standard`，各自产生 JUnit XML，经 receipt 校验 child exit、tests、skipped、failures、errors 后才允许通过，并上传收据。
+- Receipt 验证：正常计数 `pass=true`；child 非零、缺失/损坏 XML、零测试、跳过、失败、错误、缺计数字段均 `exit 1`；定向测试 `9 passed`，与 NuGet 门禁合计 `17 passed`；YAML `YAML_OK`。
+- 未确认事实：本地无法代表 GitHub `word-e2e` self-hosted runner 执行 workflow；该运行时合同仍需在 CI 注册 runner 后实跑，不能用本地 pytest 代替。
 
 - [ ] **Step 5: Commit**
 
