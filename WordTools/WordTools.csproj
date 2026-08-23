@@ -112,6 +112,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertExecutor.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
     <Compile Include="Services\RibbonAutomationGate.cs" />
     <Compile Include="Services\NumberingAutomationGate.cs" />
