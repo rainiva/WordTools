@@ -1308,7 +1308,7 @@ git commit -m "chore: update and lock test dependencies"
 - Modify: `docs/superpowers/plans/RELEASE-E2E-CHECKLIST.md`
 - Modify: `automation/docs/BATCH-INSERT-ACCEPTANCE.md`
 
-- [ ] 清单必须新增：
+- [x] 清单必须新增：
 
 ```markdown
 ## L0 — Compile gate
@@ -1331,7 +1331,14 @@ git commit -m "chore: update and lock test dependencies"
   corrupt payload, or non-zero child exit code all fail the gate.
 ```
 
-- [ ] Commit:
+**执行记录（2026-08-23）：PASS（文档门禁已落库；本 Task 不宣称重新执行真实 Word runner）。**
+
+- `docs/superpowers/plans/RELEASE-E2E-CHECKLIST.md` 已新增 L0 Compile gate，固定编译生产 DLL 与四个 E2E 边界，并要求 0 errors、当前构建 SHA-256/UTC。
+- 同一清单已把 AC-N03、AC-N04、AC-PREFLIGHT-EMPTY、AC-PREFLIGHT-DECLINE 的真实 Word 断言写成发布条件：原生编号、一次 Undo/Redo、空目录不变更、拒绝大批量不变更。
+- `automation/docs/BATCH-INSERT-ACCEPTANCE.md` 已补充编译证据、隔离 `word-e2e` runner、Matrix result JSON 字段和 fail-closed 条款；静态 expectation/局部 pytest 绿灯不再被描述为完整验收。
+- `git diff --check` 通过；真实 Word runner 的当前可用性和本次文档修改后的现场 E2E 结果仍以专用 runner 收据为准，未在沙箱中伪造验证。
+
+- [x] Commit:
 
 ```powershell
 git add docs/superpowers/plans/RELEASE-E2E-CHECKLIST.md `
