@@ -1131,7 +1131,7 @@ git commit -m "test: fail closed on stale E2E binaries"
 - 门禁 fail-closed：空输入、损坏 JSON、缺字段、未知 schema、空 projects、未知 severity 退出 1；High/Critical 同样退出 1；Low/Moderate 和无漏洞通过；同时遍历所有 project/framework 的 top-level/transitive packages。
 - 验证：PowerShell 语法解析 `PARSE_OK`；CI YAML `YAML_OK`；漏洞门禁 fixture `8 passed`。当前本地 `dotnet list package` 因还原失败返回非零并输出 `problems` JSON，CI 会在门禁前按合同阻断，不会把它当作无漏洞通过。
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add .github/workflows/ci.yml `
