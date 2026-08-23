@@ -1368,7 +1368,7 @@ git commit -m "docs: define fail-closed Word release gates"
 - Modify: `WordTools/WordTools.csproj`
 - Modify: `WordTools.Tests/WordTools.Tests.csproj`
 
-- [ ] **Step 1: 实时证明无消费者**
+- [x] **Step 1: 实时证明无消费者**
 
 ```powershell
 codegraph explore "Show definitions, implementations, constructors and every consumer of IConfigService, ITableService, ITableNumberingService, IFileService and IBenchmarkLogService"
@@ -1379,13 +1379,22 @@ rg -n "IConfigService|ITableService|ITableNumberingService|IFileService|IBenchma
 
 Expected: 先用仓库已有 `.codegraph` 证明调用关系，再用 `rg` 补查配置、字符串和未索引文件。只出现接口定义、csproj 注册和规划文档时才可删除；若出现真实构造/注入/实现，保留对应接口。
 
-- [ ] **Step 2: 精确删除确认无消费者的接口及注册项**
+实时证据：CodeGraph 对五个接口只返回定义；`rg` 初始命中仅为五个接口定义、两份 csproj 注册和测试中的说明字符串，没有实现、构造/注入、注册或反射消费者。运行时对应路径是 `ConfigService`、`TableService`、`TableNumberingService`、`FileService`、`BenchmarkLogService` 的 static 类。
 
-- [ ] **Step 3: 全构建和测试**
+- [x] **Step 2: 精确删除确认无消费者的接口及注册项**
+
+- [x] **Step 3: 全构建和测试**
 
 Expected: 行为和二进制入口不变。
 
-- [ ] **Step 4: Commit**
+**执行记录（2026-08-23）：PASS（保留构建工具链边界）。**
+
+- 删除 `IConfigService`、`ITableService`、`ITableNumberingService`、`IFileService`、`IBenchmarkLogService`，同步移除生产/测试 csproj 编译项；测试中的过时说明字符串改为 `ConfigService adapter`，删除后 `rg` 无任何旧接口标识符命中。
+- 生产 Release 使用 `D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe` 重建，结果 `0 errors`；四个 E2E Release 项目（NumberingRefresh、BatchInsert、BatchInsertUI、RibbonAux）各为 `0 warnings/0 errors`。
+- `dotnet test WordTools.Tests -c Release --no-restore`：`145 passed, 0 skipped, 0 failed`；`python -m pytest automation\tests -q -p no:cacheprovider`：`150 passed, 52 deselected`。
+- 直接 `dotnet build WordTools.sln` 的首次尝试因 Core MSBuild 不解析 legacy COM 项目的 PIA HintPath 而失败（Extensibility/Office/Word/stdole 未解析）；这不是接口删除引入的错误。使用机器上已有程序集建立临时引用目录后完成完整 MSBuild，临时目录已删除且未入库。该环境边界应继续由 CI 的 `setup-msbuild`/专用 runner 合同承担，不能把 Word COM `COM_OK` 等同于本地开发 PIA 可编译。
+
+- [x] **Step 4: Commit**
 
 ```powershell
 git add WordTools/Services/Abstractions WordTools/WordTools.csproj `
