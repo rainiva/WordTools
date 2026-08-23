@@ -29,6 +29,37 @@ jobs:
         shell: pwsh
         run: msbuild WordTools\WordTools.csproj /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
 
+      - name: Build numbering E2E
+        run: dotnet build automation/dotnet/NumberingRefreshE2E/NumberingRefreshE2E.csproj -c Release --no-incremental
+
+      - name: Build batch insert E2E
+        run: dotnet build automation/dotnet/BatchInsertE2E/BatchInsertE2E.csproj -c Release --no-incremental
+
+      - name: Build batch insert UI E2E
+        run: dotnet build automation/dotnet/BatchInsertUIE2E/BatchInsertUIE2E.csproj -c Release --no-incremental
+
+      - name: Build ribbon auxiliary E2E
+        run: dotnet build automation/dotnet/RibbonAuxE2E/RibbonAuxE2E.csproj -c Release --no-incremental
+
+      - name: Audit NuGet dependencies
+        shell: pwsh
+        run: |
+          $json = dotnet list WordTools.Tests/WordTools.Tests.csproj package `
+            --vulnerable --include-transitive --format json --output-version 1
+          if ($LASTEXITCODE -ne 0) { throw "dotnet vulnerability query failed." }
+          $receiptPath = Join-Path $env:RUNNER_TEMP "wordtools-nuget-vulnerability.json"
+          [System.IO.File]::WriteAllText(
+            $receiptPath,
+            ($json -join [Environment]::NewLine),
+            (New-Object System.Text.UTF8Encoding($false)))
+          try {
+            & automation/ps/Test-NuGetVulnerabilityGate.ps1 -InputPath $receiptPath
+            if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability gate failed." }
+          }
+          finally {
+            Remove-Item -LiteralPath $receiptPath -Force -ErrorAction SilentlyContinue
+          }
+
       - name: dotnet test
         run: dotnet test WordTools.Tests --verbosity normal
 

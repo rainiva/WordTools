@@ -1093,7 +1093,7 @@ git commit -m "test: fail closed on stale E2E binaries"
 - Create: `automation/ps/Test-NuGetVulnerabilityGate.ps1`
 - Create: `automation/tests/test_nuget_vulnerability_gate.py`
 
-- [ ] **Step 1: 在 dotnet-tests job 增加构建**
+- [x] **Step 1: 在 dotnet-tests job 增加构建**
 
 ```yaml
 - name: Build numbering E2E
@@ -1109,7 +1109,7 @@ git commit -m "test: fail closed on stale E2E binaries"
   run: dotnet build automation/dotnet/RibbonAuxE2E/RibbonAuxE2E.csproj -c Release
 ```
 
-- [ ] **Step 2: 增加漏洞门禁**
+- [x] **Step 2: 增加漏洞门禁**
 
 ```yaml
 - name: Audit NuGet dependencies
@@ -1123,6 +1123,13 @@ git commit -m "test: fail closed on stale E2E binaries"
 ```
 
 门禁脚本必须要求 output schema version 1，并解析 JSON 中全部 project/framework 的 top-level 与 transitive package vulnerabilities；High/Critical、空输出、非 JSON、未知 schema 或子进程非零退出码都必须 exit 1。pytest 使用最小 JSON fixture 覆盖：无漏洞 PASS、High FAIL、Critical FAIL、Low/Moderate PASS、损坏 JSON FAIL、缺字段 FAIL。不得依赖英文或本地化控制台文本匹配。
+
+**执行记录（2026-08-23）：PASS（代码已验证，Commit 步骤待提交）。**
+
+- RED：门禁测试先因 `automation/ps/Test-NuGetVulnerabilityGate.ps1` 不存在而全部失败；实现后又修正 PowerShell 5 对单元素 JSON 数组的解包行为，并用显式 UTF-8 临时收据接入 CI，避免管道绑定丢失输入。
+- GREEN：`dotnet-tests` 新增 NumberingRefreshE2E、BatchInsertE2E、BatchInsertUIE2E、RibbonAuxE2E 四个 Release `--no-incremental` 构建；NuGet 查询先检查子进程退出码，再把 JSON 写入 runner 临时目录交给门禁，最后清理收据。
+- 门禁 fail-closed：空输入、损坏 JSON、缺字段、未知 schema、空 projects、未知 severity 退出 1；High/Critical 同样退出 1；Low/Moderate 和无漏洞通过；同时遍历所有 project/framework 的 top-level/transitive packages。
+- 验证：PowerShell 语法解析 `PARSE_OK`；CI YAML `YAML_OK`；漏洞门禁 fixture `8 passed`。当前本地 `dotnet list package` 因还原失败返回非零并输出 `problems` JSON，CI 会在门禁前按合同阻断，不会把它当作无漏洞通过。
 
 - [ ] **Step 3: Commit**
 
