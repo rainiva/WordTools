@@ -154,6 +154,29 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
     success_count = int(result.get("success_count", -1))
     fail_count = int(result.get("fail_count", 0))
 
+    if case_id in {"AC-PREFLIGHT-EMPTY", "AC-PREFLIGHT-DECLINE"}:
+        before_hash = str(result.get("before_snapshot_sha256", ""))
+        after_hash = str(result.get("after_snapshot_sha256", ""))
+        unchanged = result.get("document_unchanged") is True
+        cancelled_before_mutation = result.get("cancelled_before_mutation") is True
+        if not before_hash or not after_hash or before_hash != after_hash or not unchanged:
+            base["details"].append("preflight snapshot changed or is missing")
+            return base
+        if not cancelled_before_mutation:
+            base["details"].append("operation was not blocked before the first Word mutation")
+            return base
+
+        if case_id == "AC-PREFLIGHT-EMPTY":
+            ok = any("未找到任何图片文件" in warning for warning in warnings)
+            if not ok:
+                base["details"].append("expected empty-folder warning")
+        else:
+            ok = result.get("question_seen") is True
+            if not ok:
+                base["details"].append("expected large-batch confirmation question")
+        base["pass"] = ok
+        return base
+
     if case_id == "AC-B01":
         ok = inline_shape_count == 0 and any("请先选中一个表格" in w for w in warnings)
         base["pass"] = ok

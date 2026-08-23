@@ -61,6 +61,8 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-B12",
         "AC-F01",
         "AC-F02",
+        "AC-PREFLIGHT-EMPTY",
+        "AC-PREFLIGHT-DECLINE",
     }
 )
 

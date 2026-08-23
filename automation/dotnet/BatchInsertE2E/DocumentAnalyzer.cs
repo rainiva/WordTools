@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Office.Interop.Word;
 
@@ -7,6 +9,171 @@ namespace BatchInsertE2E
 {
     internal static class DocumentAnalyzer
     {
+        public static string CaptureSemanticSnapshot(Document doc)
+        {
+            var snapshot = new StringBuilder();
+            if (doc == null)
+            {
+                return "DOCUMENT|null";
+            }
+
+            AppendValue(snapshot, "DOCUMENT_TABLES", SafeValue(() => doc.Tables.Count));
+            AppendValue(snapshot, "DOCUMENT_INLINE_SHAPES", SafeValue(() => doc.InlineShapes.Count));
+            AppendValue(snapshot, "DOCUMENT_SHAPES", SafeValue(() => doc.Shapes.Count));
+
+            for (var tableIndex = 1; tableIndex <= SafeInt(() => doc.Tables.Count); tableIndex++)
+            {
+                Table table = null;
+                try
+                {
+                    table = doc.Tables[tableIndex];
+                    AppendValue(snapshot, $"TABLE_{tableIndex}_ROWS", SafeValue(() => table.Rows.Count));
+                    AppendValue(snapshot, $"TABLE_{tableIndex}_COLUMNS", SafeValue(() => table.Columns.Count));
+                    AppendValue(snapshot, $"TABLE_{tableIndex}_AUTOFIT", SafeValue(() => table.AllowAutoFit));
+
+                    for (var column = 1; column <= SafeInt(() => table.Columns.Count); column++)
+                    {
+                        try
+                        {
+                            var tableColumn = table.Columns[column];
+                            AppendValue(snapshot, $"TABLE_{tableIndex}_COLUMN_{column}_WIDTH", SafeValue(() => tableColumn.Width));
+                            AppendValue(snapshot, $"TABLE_{tableIndex}_COLUMN_{column}_PREFERRED_WIDTH", SafeValue(() => tableColumn.PreferredWidth));
+                        }
+                        catch (Exception ex)
+                        {
+                            AppendValue(snapshot, $"TABLE_{tableIndex}_COLUMN_{column}_ERROR", ex.GetType().FullName);
+                        }
+                    }
+
+                    for (var row = 1; row <= SafeInt(() => table.Rows.Count); row++)
+                    {
+                        for (var column = 1; column <= SafeInt(() => table.Columns.Count); column++)
+                        {
+                            var prefix = $"TABLE_{tableIndex}_CELL_{row}_{column}";
+                            try
+                            {
+                                var cell = table.Cell(row, column);
+                                var range = cell.Range;
+                                AppendValue(snapshot, prefix + "_TEXT", NormalizeCellText(range.Text));
+                                AppendValue(snapshot, prefix + "_LIST_TYPE", SafeValue(() => range.ListFormat.ListType));
+                                AppendValue(snapshot, prefix + "_LIST_VALUE", SafeValue(() => range.ListFormat.ListValue));
+                                AppendValue(snapshot, prefix + "_INLINE_SHAPES", SafeValue(() => range.InlineShapes.Count));
+                                AppendValue(snapshot, prefix + "_FIELDS", SafeValue(() => range.Fields.Count));
+                                for (var fieldIndex = 1; fieldIndex <= SafeInt(() => range.Fields.Count); fieldIndex++)
+                                {
+                                    try
+                                    {
+                                        var field = range.Fields[fieldIndex];
+                                        AppendValue(snapshot, prefix + $"_FIELD_{fieldIndex}_TYPE", SafeValue(() => field.Type));
+                                        AppendValue(snapshot, prefix + $"_FIELD_{fieldIndex}_CODE", SafeValue(() => field.Code.Text));
+                                        AppendValue(snapshot, prefix + $"_FIELD_{fieldIndex}_RESULT", SafeValue(() => field.Result.Text));
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        AppendValue(snapshot, prefix + $"_FIELD_{fieldIndex}_ERROR", ex.GetType().FullName);
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                AppendValue(snapshot, prefix + "_ERROR", ex.GetType().FullName);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppendValue(snapshot, $"TABLE_{tableIndex}_ERROR", ex.GetType().FullName);
+                }
+            }
+
+            return snapshot.ToString();
+        }
+
+        public static string ComputeSha256(string value)
+        {
+            using (var sha256 = SHA256.Create())
+            {
+                var bytes = Encoding.UTF8.GetBytes(value ?? string.Empty);
+                var hash = sha256.ComputeHash(bytes);
+                return BitConverter.ToString(hash).Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        public static void AddNumberingSentinel(Document doc, string imagePath)
+        {
+            if (doc == null || doc.Tables.Count == 0 || string.IsNullOrWhiteSpace(imagePath))
+            {
+                throw new ArgumentException("Preflight sentinel requires a table and an image.");
+            }
+
+            var cell = doc.Tables[1].Cell(1, 1);
+            var range = cell.Range;
+            range.SetRange(range.Start, range.End - 1);
+            range.Text = "PREFLIGHT 999 sentinel";
+
+            range = cell.Range;
+            range.SetRange(range.Start, range.End - 1);
+            range.Collapse(WdCollapseDirection.wdCollapseStart);
+            range.InlineShapes.AddPicture(imagePath, false, true, range);
+
+            range = cell.Range;
+            range.SetRange(range.Start, range.End - 1);
+            object outlineNumbered = false;
+            object templateName = "WordToolsPreflight_" + Guid.NewGuid().ToString("N");
+            var template = doc.ListTemplates.Add(ref outlineNumbered, ref templateName);
+            var level = template.ListLevels[1];
+            level.NumberStyle = WdListNumberStyle.wdListNumberStyleArabic;
+            level.NumberFormat = "%1.";
+            level.StartAt = 999;
+            level.TrailingCharacter = WdTrailingCharacter.wdTrailingSpace;
+            object continuePrevious = false;
+            object applyTo = WdListApplyTo.wdListApplyToSelection;
+            object defaultListBehavior = WdDefaultListBehavior.wdWord10ListBehavior;
+            object applyLevel = 1;
+            range.ListFormat.ApplyListTemplateWithLevel(
+                template,
+                ref continuePrevious,
+                ref applyTo,
+                ref defaultListBehavior,
+                ref applyLevel);
+        }
+
+        private static int SafeInt(Func<int> getter)
+        {
+            try
+            {
+                return getter();
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static object SafeValue<T>(Func<T> getter)
+        {
+            try
+            {
+                var value = getter();
+                return value is IFormattable formattable
+                    ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                    : value;
+            }
+            catch (Exception ex)
+            {
+                return "ERROR:" + ex.GetType().FullName;
+            }
+        }
+
+        private static void AppendValue(StringBuilder builder, string key, object value)
+        {
+            builder.Append(key)
+                .Append('=')
+                .Append(value == null ? "<null>" : value.ToString().Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n"))
+                .Append('\n');
+        }
+
         public static bool HasNumberedDescription(Document doc)
         {
             if (doc.Tables.Count == 0)

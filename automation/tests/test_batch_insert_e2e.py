@@ -10,6 +10,7 @@ from lib.ui_batch_runner import batch_cases_for_tier, evaluate_headless_batch_ru
 BATCH_CASE_IDS = [
     "AC-B01", "AC-B02", "AC-B03", "AC-B04", "AC-B05", "AC-B06",
     "AC-B07", "AC-B08", "AC-B09", "AC-B10", "AC-B11", "AC-B12",
+    "AC-PREFLIGHT-EMPTY", "AC-PREFLIGHT-DECLINE",
 ]
 
 

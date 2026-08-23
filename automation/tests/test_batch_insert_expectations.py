@@ -69,6 +69,51 @@ def test_evaluate_ac_b06_cancel_passes():
     assert result["pass"] is True
 
 
+def test_evaluate_preflight_empty_requires_unchanged_snapshot():
+    result = evaluate_batch_insert_case(
+        "AC-PREFLIGHT-EMPTY",
+        {
+            "pass": True,
+            "before_snapshot_sha256": "abc",
+            "after_snapshot_sha256": "abc",
+            "document_unchanged": True,
+            "cancelled_before_mutation": True,
+            "warnings": ["未找到任何图片文件！"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_preflight_decline_requires_question_and_unchanged_snapshot():
+    result = evaluate_batch_insert_case(
+        "AC-PREFLIGHT-DECLINE",
+        {
+            "pass": True,
+            "before_snapshot_sha256": "abc",
+            "after_snapshot_sha256": "abc",
+            "document_unchanged": True,
+            "question_seen": True,
+            "cancelled_before_mutation": True,
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_preflight_fails_when_snapshot_hashes_differ():
+    result = evaluate_batch_insert_case(
+        "AC-PREFLIGHT-EMPTY",
+        {
+            "pass": True,
+            "before_snapshot_sha256": "abc",
+            "after_snapshot_sha256": "def",
+            "document_unchanged": False,
+            "cancelled_before_mutation": False,
+            "warnings": ["未找到任何图片文件！"],
+        },
+    )
+    assert result["pass"] is False
+
+
 def test_evaluate_ac_b07_folder_root_only_passes():
     result = evaluate_batch_insert_case(
         "AC-B07",

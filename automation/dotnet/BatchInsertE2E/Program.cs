@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using Microsoft.Office.Interop.Word;
+using System.Windows.Forms;
 using Application = Microsoft.Office.Interop.Word.Application;
 
 namespace BatchInsertE2E
@@ -49,6 +50,8 @@ namespace BatchInsertE2E
                 foreach (var caseId in caseIds)
                 {
                     Document doc = null;
+                    string preflightDirectory = null;
+                    string preflightBeforeSnapshot = null;
                     var payload = new Dictionary<string, object>
                     {
                         ["case_id"] = caseId,
@@ -61,7 +64,20 @@ namespace BatchInsertE2E
                         doc.Activate();
                         PrepareSelection(doc, caseId);
 
+                        if (IsPreflightCase(caseId))
+                        {
+                            preflightDirectory = CreatePreflightDirectory(caseId, assetsRoot);
+                            DocumentAnalyzer.AddNumberingSentinel(
+                                doc,
+                                Path.Combine(assetsRoot, "images", "selected-4", "01.jpg"));
+                            preflightBeforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                        }
+
                         var services = BuildServices(wordToolsAssembly, caseId);
+                        if (string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            SetQuestionResult(services, DialogResult.Cancel);
+                        }
                         if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
                         {
                             RunAcF02Overwrite(wordToolsAssembly, word, doc, assetsRoot, services);
@@ -69,16 +85,29 @@ namespace BatchInsertE2E
                         else
                         {
                             var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+                            if (IsPreflightCase(caseId))
+                            {
+                                SetRequestProperty(request, "FolderPath", preflightDirectory);
+                                SetRequestProperty(request, "IncludeRootImages", true);
+                                SetRequestProperty(request, "IncludeSubFolderImages", false);
+                            }
                             ExecuteOrchestrator(wordToolsAssembly, word, request, services);
                         }
 
                         MaybeSaveOutputDocument(doc, caseId, payload);
                         FillResultPayload(payload, doc, services, caseId, payload.TryGetValue("saved_docx_path", out var saved) ? saved as string : null);
+                        if (IsPreflightCase(caseId))
+                        {
+                            FillPreflightPayload(payload, doc, services, caseId, preflightBeforeSnapshot);
+                        }
                         if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
                         {
                             ApplyAcF02SuccessCount(payload, services);
                         }
-                        payload["pass"] = true;
+                        if (!IsPreflightCase(caseId))
+                        {
+                            payload["pass"] = true;
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -91,6 +120,8 @@ namespace BatchInsertE2E
                         {
                             doc.Close(false);
                         }
+
+                        DeletePreflightDirectory(preflightDirectory);
                     }
 
                     if (!(bool)payload["pass"])
@@ -226,6 +257,59 @@ namespace BatchInsertE2E
             }
         }
 
+        private static bool IsPreflightCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-PREFLIGHT-EMPTY", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string CreatePreflightDirectory(string caseId, string assetsRoot)
+        {
+            var directory = Path.Combine(
+                Path.GetTempPath(),
+                "wordtools-preflight-" + caseId.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+
+            if (string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase))
+            {
+                var source = Path.Combine(assetsRoot, "images", "selected-4", "01.jpg");
+                for (var index = 1; index <= 21; index++)
+                {
+                    File.Copy(source, Path.Combine(directory, string.Format("preflight-{0:D2}.jpg", index)));
+                }
+            }
+
+            return directory;
+        }
+
+        private static void DeletePreflightDirectory(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Delete(directory, true);
+            }
+            catch
+            {
+                // The payload remains useful even if Word still holds a temporary file handle.
+            }
+        }
+
+        private static void SetRequestProperty(object request, string propertyName, object value)
+        {
+            request?.GetType().GetProperty(propertyName)?.SetValue(request, value, null);
+        }
+
+        private static void SetQuestionResult(object services, DialogResult result)
+        {
+            var notification = services?.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            notification?.GetType().GetProperty("QuestionResult")?.SetValue(notification, result, null);
+        }
+
         private static object BuildServices(Assembly wordToolsAssembly, string caseId)
         {
             var servicesType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosExecutionServices", throwOnError: true);
@@ -254,6 +338,8 @@ namespace BatchInsertE2E
                 case "AC-B07":
                 case "AC-B08":
                 case "AC-B11":
+                case "AC-PREFLIGHT-EMPTY":
+                case "AC-PREFLIGHT-DECLINE":
                     ConfigureFolderRequest(request, requestType, folderMode, assetsRoot, caseId);
                     break;
                 case "AC-B05":
@@ -524,6 +610,29 @@ namespace BatchInsertE2E
                 services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
         }
 
+        private static void FillPreflightPayload(
+            Dictionary<string, object> payload,
+            Document doc,
+            object services,
+            string caseId,
+            string beforeSnapshot)
+        {
+            var afterSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var beforeHash = DocumentAnalyzer.ComputeSha256(beforeSnapshot);
+            var afterHash = DocumentAnalyzer.ComputeSha256(afterSnapshot);
+            var unchanged = string.Equals(beforeHash, afterHash, StringComparison.Ordinal);
+            var notificationService = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            var questionSeen = GetNotificationCount(notificationService, "Questions") > 0;
+            var isDecline = string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase);
+
+            payload["before_snapshot_sha256"] = beforeHash;
+            payload["after_snapshot_sha256"] = afterHash;
+            payload["document_unchanged"] = unchanged;
+            payload["question_seen"] = questionSeen;
+            payload["cancelled_before_mutation"] = unchanged && (!isDecline || questionSeen);
+            payload["pass"] = unchanged && (!isDecline || questionSeen);
+        }
+
         private static string[] GetOverwriteWarnings(object failurePresenter)
         {
             if (failurePresenter == null)
@@ -633,6 +742,18 @@ namespace BatchInsertE2E
             }
 
             return messages.ToArray();
+        }
+
+        private static int GetNotificationCount(object notificationService, string listPropertyName)
+        {
+            if (notificationService == null)
+            {
+                return 0;
+            }
+
+            var list = notificationService.GetType().GetProperty(listPropertyName)?.GetValue(notificationService, null)
+                as System.Collections.ICollection;
+            return list?.Count ?? 0;
         }
 
         private static void WriteJson(Dictionary<string, object> payload)

@@ -121,12 +121,6 @@ namespace WordTools.Services
 
             try
             {
-                if (needAutoNumbering)
-                {
-                    numberingUndoSession = new NumberingUndoSession(
-                        new WordUndoRecordContext(_appContext.Application));
-                }
-
                 // 验证表格
                 var selection = _appContext.Application.Selection;
                 if (!TableService.IsSelectionInTable(selection))
@@ -142,57 +136,8 @@ namespace WordTools.Services
                 }
 
                 tbl = TableService.GetCurrentTable(selection);
-                TableService.AdjustTableColumns(tbl, 2);
                 int rowIndex = selection.Cells[1].RowIndex;
                 startRow = rowIndex;
-
-                // 设置固定列宽
-                if (!TableService.IsTableFixedColumnWidth(tbl))
-                {
-                    TableService.SetTableFixedColumnWidth(tbl);
-                }
-
-                t0 = sw.ElapsedMilliseconds;
-
-                // 清除 startRow 之后的编号（增量模式，不影响前面已有的编号）
-                // 只在 startRow 位于现有内容范围内且后续存在实际内容时才清理
-                int currentRowCount = tbl.Rows.Count;
-                bool needClearNumbering = false;
-                if (startRow <= currentRowCount)
-                {
-                    // 轻量检查：仅检查起始行第一列的文本内容
-                    try
-                    {
-                        Range checkRange = tbl.Cell(startRow, 1).Range;
-                        checkRange.SetRange(checkRange.Start, checkRange.End - 1);
-                        string text = (checkRange.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
-                        // 检查文本是否已有编号或包含图片标记
-                        bool hasContent = !string.IsNullOrEmpty(text);
-                        bool hasPictureMarker = text.IndexOf('\x01') >= 0; // 图片在 Range.Text 中表示为 \x01
-                        
-                        // 只有起始行已有内容时才需要清理编号
-                        if (hasContent || hasPictureMarker)
-                        {
-                            needClearNumbering = true;
-                        }
-                    }
-                    catch (Exception ex) { SafeIgnore(ex, "检测起始行内容失败，保守清理编号"); needClearNumbering = true; } // 出错时保守处理，执行清理
-                }
-                
-                if (needClearNumbering)
-                {
-                    if (needAutoNumbering)
-                    {
-                        numberingUndoSession?.BeforeNumberingWrite();
-                    }
-
-                    TableNumberingService.ClearTableNumbering(tbl, startRow);
-                }
-                else
-                {
-                    skippedClear = true;
-                }
-                t1 = sw.ElapsedMilliseconds;
 
                 // 一次遍历获取图片文件列表和总数，避免重复扫描目录
                 var imageFiles = FileService.GetImageFiles(folderPath, includeRootImages, includeSubFolderImages);
@@ -219,6 +164,63 @@ namespace WordTools.Services
                         return;
                     }
                 }
+
+                // 从此处开始才允许修改 Word 文档：前面的表格、路径和数量检查均为只读预检。
+                if (needAutoNumbering)
+                {
+                    numberingUndoSession = new NumberingUndoSession(
+                        new WordUndoRecordContext(_appContext.Application));
+                }
+
+                TableService.AdjustTableColumns(tbl, 2);
+
+                // 设置固定列宽
+                if (!TableService.IsTableFixedColumnWidth(tbl))
+                {
+                    TableService.SetTableFixedColumnWidth(tbl);
+                }
+
+                t0 = sw.ElapsedMilliseconds;
+
+                // 清除 startRow 之后的编号（增量模式，不影响前面已有的编号）
+                // 只在 startRow 位于现有内容范围内且后续存在实际内容时才清理
+                int currentRowCount = tbl.Rows.Count;
+                bool needClearNumbering = false;
+                if (startRow <= currentRowCount)
+                {
+                    // 轻量检查：仅检查起始行第一列的文本内容
+                    try
+                    {
+                        Range checkRange = tbl.Cell(startRow, 1).Range;
+                        checkRange.SetRange(checkRange.Start, checkRange.End - 1);
+                        string text = (checkRange.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
+                        // 检查文本是否已有编号或包含图片标记
+                        bool hasContent = !string.IsNullOrEmpty(text);
+                        bool hasPictureMarker = text.IndexOf('\x01') >= 0; // 图片在 Range.Text 中表示为 \x01
+
+                        // 只有起始行已有内容时才需要清理编号
+                        if (hasContent || hasPictureMarker)
+                        {
+                            needClearNumbering = true;
+                        }
+                    }
+                    catch (Exception ex) { SafeIgnore(ex, "检测起始行内容失败，保守清理编号"); needClearNumbering = true; } // 出错时保守处理，执行清理
+                }
+
+                if (needClearNumbering)
+                {
+                    if (needAutoNumbering)
+                    {
+                        numberingUndoSession?.BeforeNumberingWrite();
+                    }
+
+                    TableNumberingService.ClearTableNumbering(tbl, startRow);
+                }
+                else
+                {
+                    skippedClear = true;
+                }
+                t1 = sw.ElapsedMilliseconds;
 
                 // 设置优化参数
                 _refreshInterval = _perfController.GetOptimizedRefreshInterval(totalFiles);
@@ -462,6 +464,12 @@ namespace WordTools.Services
             bool needDescription, bool useFileNameAsDescription, bool useFolderNameAsDescription,
             bool needAutoNumbering, bool useNativeNumbering = false, int numberAlignment = 2, int numberPosition = 1)
         {
+            if (files == null || files.Length == 0)
+            {
+                _notificationService?.ShowWarning("未选择任何图片文件！", "提示");
+                return;
+            }
+
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             long t0 = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0;
@@ -488,12 +496,6 @@ namespace WordTools.Services
 
             try
             {
-                if (needAutoNumbering)
-                {
-                    numberingUndoSession = new NumberingUndoSession(
-                        new WordUndoRecordContext(_appContext.Application));
-                }
-
                 // 验证表格
                 var selection = _appContext.Application.Selection;
                 if (!TableService.IsSelectionInTable(selection))
@@ -509,17 +511,40 @@ namespace WordTools.Services
                 }
 
                 tbl = TableService.GetCurrentTable(selection);
+                int rowIndex = selection.Cells[1].RowIndex;
+                startRow = rowIndex;
+
+                int totalFiles = files.Length;
+                if (totalFiles > 20)
+                {
+                    var confirmResult = _notificationService?.ShowQuestion(
+                        string.Format("开始插入图片...\n\n提示：插入过程中可以按 ESC 键随时取消操作。\n\n共找到 {0} 张图片。", totalFiles),
+                        "批量插图",
+                        MessageBoxButtons.OKCancel,
+                        MessageBoxIcon.Information) ?? DialogResult.OK;
+
+                    if (confirmResult != DialogResult.OK)
+                    {
+                        _escapeMonitor.Cancel();
+                        return;
+                    }
+                }
+
+                // 从此处开始才允许修改 Word 文档：前面的请求、表格和数量检查均为只读预检。
+                if (needAutoNumbering)
+                {
+                    numberingUndoSession = new NumberingUndoSession(
+                        new WordUndoRecordContext(_appContext.Application));
+                }
+
                 if (!TableService.IsTableFixedColumnWidth(tbl))
                 {
                     TableService.SetTableFixedColumnWidth(tbl);
                 }
 
                 TableService.AdjustTableColumns(tbl, 2);
-                int rowIndex = selection.Cells[1].RowIndex;
-                startRow = rowIndex;
                 t0 = sw.ElapsedMilliseconds;
 
-                int totalFiles = files.Length;
                 _refreshInterval = _perfController.GetOptimizedRefreshInterval(totalFiles);
                 _statusBarUpdateInterval = _perfController.GetStatusBarUpdateInterval(totalFiles);
                 // 注意：ProcessFileBatch 内部会做批量预检，totalFiles 保持原始值用于进度显示

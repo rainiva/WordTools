@@ -613,7 +613,7 @@ git commit -m "test: execute native numbering Word E2E"
 3. 用户确认后才执行 `AdjustTableColumns`、`SetTableFixedColumnWidth`、`ClearTableNumbering`、预分配行或任何其他 COM 写入。
 4. 保留“覆盖已有描述区域时清除旧编号”的既有语义；本 Task 只修调用时序。
 
-- [ ] **Step 1: 在现有 BatchInsertE2E 链增加两个 RED case**
+- [x] **Step 1: 在现有 BatchInsertE2E 链增加两个 RED case**
 
 新增 `AC-PREFLIGHT-EMPTY` 和 `AC-PREFLIGHT-DECLINE`，纳入现有 `BATCH_CASE_IDS`、`BATCH_STANDARD`、`BuildRequest`、`evaluate_batch_insert_case`，不得创建平行 fixture/runner。
 
@@ -641,7 +641,7 @@ git commit -m "test: execute native numbering Word E2E"
 
 EMPTY 不要求 `question_seen`；DECLINE 必须要求。`expectations.py` 独立重算这些条件，不能只信任 host 的 `pass`。
 
-- [ ] **Step 2: 运行 RED**
+- [x] **Step 2: 运行 RED**
 
 ```powershell
 dotnet build automation\dotnet\BatchInsertE2E\BatchInsertE2E.csproj `
@@ -652,7 +652,7 @@ python -m pytest tests/test_batch_insert_e2e.py -m integration -k PREFLIGHT -v
 
 Expected: 修复前至少 EMPTY 的 snapshot hash 不同；若 RED 未出现，先核对 sentinel 是否真正触发当前 `ClearTableNumbering`，不得直接接受无效测试。
 
-- [ ] **Step 3: 调整流程顺序**
+- [x] **Step 3: 调整流程顺序**
 
 目标结构：
 
@@ -689,7 +689,7 @@ if (files == null || files.Length == 0)
 }
 ```
 
-- [ ] **Step 4: 运行 GREEN**
+- [x] **Step 4: 运行 GREEN**
 
 ```powershell
 dotnet build automation\dotnet\BatchInsertE2E\BatchInsertE2E.csproj `
@@ -707,6 +707,15 @@ Expected: 两场景均 PASS，前后文档状态完全相同。
 ```
 
 随后按 `PERF-BASELINE-RUNBOOK.md` 跑 PERF-01/02；核心指标不得超过基线 105%，COM 调用 count 不增加。
+
+**执行记录（2026-08-23）：功能 RED/GREEN PASS；性能门禁待真实基线数据。**
+
+- RED：修复前 `AC-PREFLIGHT-EMPTY` 与 `AC-PREFLIGHT-DECLINE` 的前后语义快照哈希均从 `6953d4...` 变为 `c83361...`；空目录警告和大批量确认框虽出现，但发生在文档已被提前改写之后。
+- GREEN：将文件夹扫描、空目录早退和大批量确认移到所有 Word 写入前；选中文件入口增加空数组早退及大批量确认；确认后才创建撤销会话、调整列、固定列宽和清理编号。
+- 新增快照包含表格尺寸、可访问单元格文本/ListType/ListValue、InlineShapes/Shapes、列宽/PreferredWidth 与域信息；Python evaluator 独立比较哈希，不信任 host `pass`。
+- E2E：`AC-PREFLIGHT-EMPTY`、`AC-PREFLIGHT-DECLINE` 均 PASS；既有 `AC-B03`、`AC-B04` 均 PASS。
+- 编译与测试：生产 MSBuild 0 错误，BatchInsertE2E 0 警告/错误，WordTools.Tests `133/133`，契约/分级测试 `31 passed`；`compare-benchmark.ps1 -SelfTest` PASS。
+- 暂无法确认：锁定基线 CSV 当前只有 header，且 PERF-01/02 需要按 runbook 在开启性能日志的真实 Ribbon 流程各跑 3 次；因此未把性能比例门禁伪称为 PASS。
 
 - [ ] **Step 6: Commit**
 
