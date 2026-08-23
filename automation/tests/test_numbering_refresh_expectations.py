@@ -179,8 +179,11 @@ def test_evaluate_ac_n03_native_numbering_passes():
             "has_native_list_numbering": True,
             "corrupted": True,
             "had_gap_before_refresh": True,
+            "leading_numbers_after_refresh": [1, 2, 3, 4],
             "has_sequential_numbered_descriptions": True,
             "refresh_success_seen": True,
+            "warnings": [],
+            "errors": [],
             "informations": ["表格编号已刷新完成！"],
         },
     )
@@ -199,6 +202,48 @@ def test_evaluate_ac_n03_fails_without_native_list():
             "had_gap_before_refresh": True,
             "has_sequential_numbered_descriptions": True,
             "refresh_success_seen": True,
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is False
+
+
+def test_evaluate_ac_n03_fails_when_refresh_numbers_are_not_exact():
+    result = evaluate_numbering_refresh_case(
+        "AC-N03",
+        {
+            "case_id": "AC-N03",
+            "pass": True,
+            "inline_shape_count": 4,
+            "has_native_list_numbering": True,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "leading_numbers_after_refresh": [1, 2, 4, 5],
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "warnings": [],
+            "errors": [],
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is False
+
+
+def test_evaluate_ac_n03_fails_when_host_reports_warning_or_error():
+    result = evaluate_numbering_refresh_case(
+        "AC-N03",
+        {
+            "case_id": "AC-N03",
+            "pass": True,
+            "inline_shape_count": 4,
+            "has_native_list_numbering": True,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "leading_numbers_after_refresh": [1, 2, 3, 4],
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "warnings": ["unexpected warning"],
+            "errors": [],
             "informations": ["表格编号已刷新完成！"],
         },
     )

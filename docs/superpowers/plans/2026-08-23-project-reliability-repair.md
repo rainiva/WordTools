@@ -537,7 +537,7 @@ git commit -m "fix: use supported Word list APIs for native numbering"
 - Modify: `automation/lib/e2e_tiers.py`
 - Modify: `automation/lib/numbering_expectations.py`
 
-- [ ] **Step 1: 扩展现有 AC-N03 payload**
+- [x] **Step 1: 扩展现有 AC-N03 payload**
 
 Task 0.2 已移除 E2E 的只读赋值。本步骤沿用现有 `Program.cs` 的 AC-N03 路由，补齐以下 fail-closed 字段：
 
@@ -553,7 +553,7 @@ Task 0.2 已移除 E2E 的只读赋值。本步骤沿用现有 `Program.cs` 的 
 }
 ```
 
-- [ ] **Step 2: 在现有 canonical pytest 参数表接入 AC-N03**
+- [x] **Step 2: 在现有 canonical pytest 参数表接入 AC-N03**
 
 ```python
 pytest.param(
@@ -565,7 +565,7 @@ pytest.param(
 
 把 `AC-N03` 加入 `NUMBERING_STANDARD`；`evaluate_numbering_refresh_case` 必须同时检查上述全部字段，不只信任 host 的 `pass=true`。
 
-- [ ] **Step 3: 运行新鲜源码验收**
+- [x] **Step 3: 运行新鲜源码验收**
 
 ```powershell
 & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' `
@@ -579,7 +579,14 @@ python -m pytest tests/test_numbering_refresh_e2e.py -m integration -k N03 -v
 
 Expected: Task 1.2 后 PASS，且明确断言 `[1,2,3,4]`。本缺陷的 RED 证据由 Wave 0 的生产 CS0200 和 Task 1.1 的 1..4 序列测试提供；不得伪称在测试接线晚于实现的情况下又观察到了独立行为 RED。
 
-- [ ] **Step 4: Commit**
+**执行记录（2026-08-23）：PASS。**
+
+- AC-N03 payload 已确认包含原生编号、缺口前状态、刷新后编号、成功通知、warnings/errors 和 pass 字段。
+- evaluator 已 fail-closed：刷新后不是 `[1,2,3,4]` 或 warnings/errors 非空都会失败；契约测试 4/4 通过。
+- 强制重建生产项目：0 错误；强制重建 E2E 项目：0 警告、0 错误。
+- 正常 Word 登录会话 canonical pytest：`1 passed, 2 deselected`，耗时 9.79 秒。
+
+- [x] **Step 4: Commit**
 
 ```powershell
 git add automation/dotnet/NumberingRefreshE2E/DocumentAnalyzer.cs `

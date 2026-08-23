@@ -89,6 +89,26 @@ def _evaluate_ac_n03_native_numbering(result: dict[str, Any]) -> dict[str, Any]:
         base["details"].append("expected has_native_list_numbering=true after insert")
         return base
 
+    if result.get("had_gap_before_refresh") is not True:
+        base["details"].append("expected had_gap_before_refresh=true")
+        return base
+
+    if result.get("leading_numbers_after_refresh") != [1, 2, 3, 4]:
+        base["details"].append("expected leading_numbers_after_refresh=[1, 2, 3, 4]")
+        return base
+
+    if result.get("refresh_success_seen") is not True:
+        base["details"].append("expected refresh_success_seen=true")
+        return base
+
+    if result.get("warnings") != []:
+        base["details"].append("expected warnings=[]")
+        return base
+
+    if result.get("errors") != []:
+        base["details"].append("expected errors=[]")
+        return base
+
     state = _evaluate_ac_n01_document_state(result)
     if not state["pass"]:
         base["details"] = list(state.get("details") or [])

@@ -31,6 +31,11 @@ def _ensure_fixtures(repo_root: Path) -> None:
             "AC-N01",
             marks=numbering_case_tier_marks("AC-N01"),
             id="AC-N01",
+        ),
+        pytest.param(
+            "AC-N03",
+            marks=numbering_case_tier_marks("AC-N03"),
+            id="AC-N03",
         )
     ],
 )
