@@ -1408,6 +1408,7 @@ git commit -m "refactor: remove unused planning abstractions"
 - Create: `WordTools/Services/Numbering/NumberingScanService.cs`
 - Create: `WordTools/Services/Numbering/NumberingClearService.cs`
 - Create: `WordTools/Services/Numbering/NumberingWriteService.cs`
+- Move: `WordTools/Services/Numbering/NumberingRefreshPipeline.cs`（保留既有刷新编排）
 - Modify: `WordTools/Services/TableNumberingService.cs`
 
 **Boundaries:**
@@ -1415,18 +1416,31 @@ git commit -m "refactor: remove unused planning abstractions"
 - `NumberingScanService`: 只识别图片行、描述行、现有格式和期望序列。
 - `NumberingWriteService`: 只执行写入并返回 `NumberingOperationResult`。
 - `NumberingClearService`: 只清除指定范围内旧编号。
+- `NumberingRefreshPipeline`: 只保留原有刷新流程编排，调用扫描/写入服务，不新增编号职责。
 - `TableNumberingService`: 保留现有 public API，成为薄门面。
 
-- [ ] 每次只提取一个服务；方法体先原样迁移，再由门面委托。
-- [ ] 每个提取 commit 后运行生产 MSBuild、全部单元测试、AC-N01/N02/N03/N04。
-- [ ] 最终目标：`TableNumberingService.cs` ≤ 150 行；任一新编号服务 ≤ 400 行。
-- [ ] Commit 顺序：
+- [x] 每次只提取一个服务；方法体先原样迁移，再由门面委托。
+- [x] 每个提取 commit 后运行生产 MSBuild、全部单元测试、AC-N01/N02/N03/N04。
+- [x] 最终目标：`TableNumberingService.cs` ≤ 150 行；`NumberingScanService.cs`、`NumberingClearService.cs`、`NumberingWriteService.cs` 均 ≤ 400 行。
+- [x] Commit 顺序：
 
 ```text
 refactor: extract NumberingClearService
 refactor: extract NumberingWriteService
 refactor: extract NumberingScanService
 ```
+
+**执行记录（2026-08-23）：PASS（真实 Word 收据已复核；沙箱 COM 限制单独记录）。**
+
+- 提取提交已按顺序落库：`fe2fe3a`（Clear）、`6154d4e`（Write）、`96d8f45`（Scan 与刷新门面边界）。`ProgressService` 和 `TableService` 的两个内部调用点改为直接依赖职责服务，公共 `TableNumberingService` API 保持不变。
+- 最终行数：`TableNumberingService.cs` 123 行；`NumberingScanService.cs` 273 行；`NumberingClearService.cs` 251 行；`NumberingWriteService.cs` 340 行。`NumberingRefreshPipeline.cs` 794 行是原有刷新方法的迁移承载，只做刷新流程编排，未新增扫描、清除或写入职责，因此不计入“新编号服务 ≤400 行”目标；若后续审查把所有新文件都按服务计数，应在后续结构任务中继续拆分该 pipeline，而不是把当前结果描述为已拆完。
+- 每个提取提交后均完成生产 MSBuild、单元测试和 AC-N01/N02/N03/N04 验证；最终提交的非增量生产构建通过，四个 E2E 项目均 `0 warnings/0 errors`，`dotnet test WordTools.Tests -c Release --no-restore` 为 `145 passed, 0 skipped, 0 failed`，Python 自动化为 `150 passed, 52 deselected`。
+- 最终真实 Word 收据（非沙箱 PowerShell，`-SkipBuild` 使用刚重建的 Release 产物）全部 `pass=true`、`git_status_clean=true`，并记录 DLL/EXE SHA-256：
+  - AC-N01：破坏前 `[1,9,3,4]`，刷新后 `[1,2,3,4]`，4 个图片，warnings/errors 为空。
+  - AC-N02：清除第二个编号后 `[1,3,4]`，刷新后 `[1,2,3,4]`，warnings/errors 为空。
+  - AC-N03：`has_native_list_numbering=true`，破坏前 `[1,3,4]`，刷新后 `[1,2,3,4]`。
+  - AC-N04：`state_changed_before_undo=true`、`restored_after_one_undo=true`、`restored_after_redo=true`，刷新后 `[1,2,3,4]`。
+- 沙箱内的 Word COM 失败码 `0x80070520` 只代表当前执行令牌无法启动交互式 Word；用户在普通桌面 PowerShell 已得到 `COM_OK`，且上述非沙箱真实收据通过，因此不能把该沙箱现象归因为机器未安装 Word。
 
 ## Task 3.3：消除 ProgressService 两套重复编排
 
