@@ -204,7 +204,7 @@ Expected: FAIL，`DocumentAnalyzer.cs` 两个 CS0200。
 }
 ```
 
-- [ ] **Step 3: 显式构建并运行**
+- [x] **Step 3: 显式构建并运行**
 
 ```powershell
 dotnet build automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj `
@@ -217,15 +217,15 @@ python -m pytest tests/test_numbering_refresh_e2e.py -m integration -k N00 -v
 
 Expected: 真实 Word x64 PASS。任何序列、隔离或格式保真断言失败都阻塞 Task 1.2；保持原生编号实验选项禁用，不用纯文本 mock 替代。
 
-**执行记录（2026-08-23）：BLOCKED，未进入 Task 1.2。**
+**执行记录（2026-08-23）：先 BLOCKED，后 PASS。**
 
-- 已确认：`dotnet build automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj -c Release --no-incremental --verbosity minimal` 通过，0 警告、0 错误。
-- 已确认：Matrix 脚本已进入 AC-N00 分支，但创建 Word COM 实例失败，`CLSID {000209FF-0000-0000-C000-000000000046}` 返回 `0x80070520`（指定的登录会话不存在）。
-- 已确认：直接启动 `WINWORD.EXE` 也返回同一 `0x80070520`，不是探针序列断言失败。
-- 暂时无法验证：真实 Word x64 的 `[7,8,9,10]` / `[1,2]` 列表隔离与格式保真结果。
-- 决策：不以 mock、静态编译或失败的 COM 启动替代真实 Word 证据；原生编号实现保持未开始。
+- 初次在 Codex 沙箱中运行时，Word COM 返回 `0x80070520`；用户在普通桌面 PowerShell 中验证 `COM_OK`，确认 Word 安装和 COM 注册正常，阻塞来自执行上下文。
+- `dotnet build automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj -c Release --no-incremental --verbosity minimal`：0 警告、0 错误。
+- 非沙箱 PowerShell Matrix 运行：`pass=true`，第一列表为 `[7,8,9,10]`，第二列表为 `[1,2]`，第二列表创建后第一列表保持不变，`content_preserved=true`、`alignment_preserved=true`。
+- 非沙箱 pytest 集成入口：`1 passed, 1 deselected`。
+- 决策：AC-N00 已通过，解除 Task 1.2 的语义门禁；保留原生编号实现只使用支持的 Word API。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```powershell
 git add automation/dotnet/NumberingRefreshE2E/DocumentAnalyzer.cs `
@@ -359,7 +359,7 @@ git commit -m "test: lock numbering sequence cursor semantics"
 - Rule: 一个 session 只能绑定一个 `Document`，第一次应用启动新列表，后续应用继续前一列表
 - Precondition: Task 0.2 的 AC-N00 已在正式支持的 Word x64 上通过
 
-- [ ] **Step 1: 删除非法 API 用法并建立编译 RED/GREEN 边界**
+- [x] **Step 1: 删除非法 API 用法并建立编译 RED/GREEN 边界**
 
 必须移除以下所有赋值：
 
@@ -373,7 +373,7 @@ range.ListFormat.ListValue = number;
 int observedNumber = range.ListFormat.ListValue;
 ```
 
-- [ ] **Step 2: 实现文档级模板和写入会话**
+- [x] **Step 2: 实现文档级模板和写入会话**
 
 核心实现必须等价于 AC-N00 已证明的结构，不得修改全局 `ListGalleries` 模板。若探针表明 GUID 模板会影响既有列表或丢失格式，本 Task 停止，不得把下列候选结构当成已确认事实：
 
@@ -478,7 +478,7 @@ namespace WordTools.Services.Numbering
 
 实现注意：若 PIA 对 `ApplyListTemplateWithLevel` 的参数形态与上述签名不同，以生产 PIA 编译器给出的签名为准，但必须保留 `ContinuePreviousList`、`ApplyTo`、`DefaultListBehavior`、`ApplyLevel` 五项显式值。
 
-- [ ] **Step 3: 将刷新和插入改为 session 顺序写入**
+- [x] **Step 3: 将刷新和插入改为 session 顺序写入**
 
 ```csharp
 var session = new NativeNumberingWriteSession(doc, startNumber);
@@ -502,7 +502,7 @@ int currentNum = baseNumberSlow + firstBadIdxSlow * colCount + 1;
 currentNum++;
 ```
 
-- [ ] **Step 4: 生产编译 GREEN**
+- [x] **Step 4: 生产编译 GREEN**
 
 ```powershell
 & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' `
@@ -512,7 +512,15 @@ currentNum++;
 
 Expected: 生产项目 0 errors。E2E 的非法赋值已由 Task 0.2 清除并独立验证；不得在本 Task 用 E2E 绿灯代替生产构建。
 
-- [ ] **Step 5: Commit**
+**执行记录（2026-08-23）：PASS。**
+
+- RED：生产 MSBuild 复现两处 `CS0200`，均为 `ListFormat.ListValue` 只读赋值。
+- GREEN：新增 `NativeNumberingWriteSession`，使用文档级 `ListTemplate`、`NumberingSequenceCursor`、显式 `ContinuePreviousList`/`ApplyTo`/`DefaultListBehavior`/`ApplyLevel`，并回读 `ListValue` 校验；生产 MSBuild 0 错误。
+- 全量 .NET 单元测试：`133/133` 通过。
+- 正常 Word 登录会话 AC-N03：`pass=true`，原生编号存在，缺口刷新后为 `[1,2,3,4]`，成功通知存在。
+- 静态核对：生产与 E2E 范围内不再存在 `ListValue = ...` 写入。
+
+- [x] **Step 5: Commit**
 
 ```powershell
 git add WordTools/Services/Numbering/NativeNumberingWriteSession.cs `

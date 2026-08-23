@@ -179,7 +179,16 @@ namespace WordTools.Services
                                 if (rowNumbers.ContainsKey(row) && rowNumbers[row].ContainsKey(col) && 
                                     rowNumbers[row][col] == currentNum)
                                     continue;
-                                try { UpdateCellNumber(tbl.Cell(row, col), currentNum); }
+                                try
+                                {
+                                    string updateError;
+                                    if (!UpdateCellNumber(tbl.Cell(row, col), currentNum, null, out updateError))
+                                    {
+                                        SafeIgnore(
+                                            new InvalidOperationException(updateError ?? "编号更新失败"),
+                                            "表格操作失败");
+                                    }
+                                }
                                 catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
                                 cellsUpdated++;
                             }
@@ -210,6 +219,7 @@ namespace WordTools.Services
                 var numbersByRowCol = new Dictionary<int, Dictionary<int, int>>(); // row -> (col -> number)
                 var descriptionRows = new HashSet<int>(); // 所有描述行行号
                 var numbersByRow = new Dictionary<int, int>(); // 第1列的快速查找缓存
+                bool nativeNumberingDetected = false;
                         
                 // 先扫描 InlineShapes 确定图片行位置
                 var imageRows = new HashSet<int>();
@@ -243,7 +253,14 @@ namespace WordTools.Services
                         {
                             try
                             {
-                                int? num = ExtractNumberFromCell(tbl.Cell(descRow, col));
+                                Cell descriptionCell = tbl.Cell(descRow, col);
+                                if (NumberingFormatClassifier.Classify(CollectFormatSignals(descriptionCell))
+                                    == NumberingFormat.Native)
+                                {
+                                    nativeNumberingDetected = true;
+                                }
+
+                                int? num = ExtractNumberFromCell(descriptionCell);
                                 if (num.HasValue)
                                     colNumbers[col] = num.Value;
                             }
@@ -355,10 +372,23 @@ namespace WordTools.Services
                     int totalCellsToUpdate = totalDescRowsToUpdate * colCount;
                     int cellsUpdated = 0;
                             
-                    // 计算起始编号值
-                    // firstBadIdx 是相对于 sortedRows（scanStart之后）的索引
-                    // 所以正确的起始编号应该是 baseNumber + firstBadIdx * colCount + 1
+                    // 计算起始编号值。游标从第一个需要处理的全局编号开始，避免先递增造成偏移。
                     int currentNum = baseNumberSlow + firstBadIdxSlow * colCount + 1;
+                    NativeNumberingWriteSession nativeSession = null;
+                    if (nativeNumberingDetected)
+                    {
+                        try
+                        {
+                            nativeSession = new NativeNumberingWriteSession(doc, currentNum);
+                        }
+                        catch (Exception ex)
+                        {
+                            progressCallback?.Invoke("编号刷新失败: " + ex.Message);
+                            return;
+                        }
+                    }
+                    bool writeFailed = false;
+                    string writeError = null;
                             
                     // 在更新循环之前切换ScreenUpdating显示进度
                     try { if (app != null) app.ScreenUpdating = true; } catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
@@ -374,16 +404,42 @@ namespace WordTools.Services
                         // 为每个列设置递增的编号
                         for (int col = 1; col <= colCount; col++)
                         {
-                            currentNum++;
                             // 优化3：利用缓存检查，如果单元格当前值已正确，跳过写入
-                            if (numbersByRowCol.ContainsKey(row) && 
+                            bool alreadyCorrect = numbersByRowCol.ContainsKey(row) &&
                                 numbersByRowCol[row].ContainsKey(col) && 
-                                numbersByRowCol[row][col] == currentNum)
+                                numbersByRowCol[row][col] == currentNum;
+                            if (nativeSession == null && alreadyCorrect)
+                            {
+                                currentNum++;
                                 continue; // 跳过，节省COM调用
-                                    
-                            try { UpdateCellNumber(tbl.Cell(row, col), currentNum); }
-                            catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+                            }
+
+                            try
+                            {
+                                if (!UpdateCellNumber(
+                                    tbl.Cell(row, col),
+                                    currentNum,
+                                    nativeSession,
+                                    out writeError))
+                                {
+                                    writeFailed = true;
+                                    break;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                writeError = ex.Message;
+                                writeFailed = true;
+                                break;
+                            }
+
                             cellsUpdated++;
+                            currentNum++;
+                        }
+
+                        if (writeFailed)
+                        {
+                            break;
                         }
                                 
                         // 只做 DoEvents 保持 UI 响应，不切换 ScreenUpdating
@@ -391,6 +447,12 @@ namespace WordTools.Services
                             System.Windows.Forms.Application.DoEvents();
                     }
                             
+                    if (writeFailed)
+                    {
+                        progressCallback?.Invoke("编号刷新失败: " + (writeError ?? "未知写入错误"));
+                        return;
+                    }
+
                     progressCallback?.Invoke(string.Format("编号刷新完成！(更新{0}个编号, 耗时{1:F2}s)",
                         totalCellsToUpdate, (DateTime.Now - startTime).TotalSeconds));
                     return;
@@ -553,6 +615,9 @@ namespace WordTools.Services
                         }
                         
                         int cellsProcessed = 0;
+                        NativeNumberingWriteSession nativeSession = null;
+                        bool writeFailed = false;
+                        string writeError = null;
                         for (int row = 1; row <= totalRows; row++)
                         {
                             bool hasImage = imageRows.Contains(row);
@@ -568,9 +633,45 @@ namespace WordTools.Services
                                     for (int col = 1; col <= colCount; col++)
                                     {
                                         currentNum++;
+                                        if (nativeNumberingDetected && nativeSession == null)
+                                        {
+                                            try
+                                            {
+                                                nativeSession = new NativeNumberingWriteSession(doc, currentNum);
+                                            }
+                                            catch (Exception ex)
+                                            {
+                                                writeError = ex.Message;
+                                                writeFailed = true;
+                                                break;
+                                            }
+                                        }
+
                                         cellsProcessed++;
-                                        try { SetCellNumber(tbl.Cell(row, col), currentNum, wdAlignment); }
-                                        catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+                                        try
+                                        {
+                                            if (!SetCellNumber(
+                                                tbl.Cell(row, col),
+                                                currentNum,
+                                                wdAlignment,
+                                                nativeSession,
+                                                out writeError))
+                                            {
+                                                writeFailed = true;
+                                                break;
+                                            }
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            writeError = ex.Message;
+                                            writeFailed = true;
+                                            break;
+                                        }
+                                    }
+
+                                    if (writeFailed)
+                                    {
+                                        break;
                                     }
                                     
                                     // 每50个单元格做一次DoEvents，不切换ScreenUpdating
@@ -588,6 +689,17 @@ namespace WordTools.Services
                                     }
                                 }
                             }
+
+                            if (writeFailed)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (writeFailed)
+                        {
+                            progressCallback?.Invoke("编号刷新失败: " + (writeError ?? "未知写入错误"));
+                            return;
                         }
                         
                         // 更新完成后让出UI线程
@@ -1134,15 +1246,31 @@ namespace WordTools.Services
         /// 轻量级编号更新：仅替换文本中的数字前缀
         /// 适用于已确认是纯文本编号格式的单元格（快速路径使用）
         /// </summary>
-        private static void UpdateCellNumber(Cell cell, int number)
+        private static bool UpdateCellNumber(
+            Cell cell,
+            int number,
+            NativeNumberingWriteSession nativeSession,
+            out string error)
         {
+            error = null;
             try
             {
                 var format = NumberingFormatClassifier.Classify(CollectFormatSignals(cell));
+                if (nativeSession != null)
+                {
+                    Range nativeRange = cell.Range;
+                    nativeRange.SetRange(nativeRange.Start, nativeRange.End - 1);
+                    return SetNativeCellNumber(
+                        cell,
+                        number,
+                        nativeRange.ParagraphFormat.Alignment,
+                        nativeSession,
+                        out error);
+                }
+
                 if (format == NumberingFormat.Native)
                 {
-                    UpdateNativeCellNumber(cell, number);
-                    return;
+                    return UpdateNativeCellNumber(cell, number, null, out error);
                 }
 
                 Range r = cell.Range;
@@ -1150,8 +1278,12 @@ namespace WordTools.Services
                 string text = (r.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
                 if (!Regex.IsMatch(text, @"^\d+\."))
                 {
-                    SetCellNumber(cell, number, WdParagraphAlignment.wdAlignParagraphCenter);
-                    return;
+                    return SetCellNumber(
+                        cell,
+                        number,
+                        WdParagraphAlignment.wdAlignParagraphCenter,
+                        null,
+                        out error);
                 }
 
                 // 只替换开头的数字
@@ -1160,43 +1292,68 @@ namespace WordTools.Services
                 {
                     r.Text = newText;
                 }
+
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "表格操作失败");
+                return false;
+            }
         }
 
-        private static void UpdateNativeCellNumber(Cell cell, int number)
+        private static bool UpdateNativeCellNumber(
+            Cell cell,
+            int number,
+            NativeNumberingWriteSession nativeSession,
+            out string error)
         {
+            error = null;
             try
             {
                 Range range = cell.Range;
                 range.SetRange(range.Start, range.End - 1);
-                if (range.ListFormat.ListType == WdListType.wdListNoNumbering)
+                if (nativeSession != null
+                    || range.ListFormat.ListType == WdListType.wdListNoNumbering
+                    || range.ListFormat.ListValue != number)
                 {
-                    SetNativeCellNumber(cell, number, range.ParagraphFormat.Alignment);
-                    return;
+                    return SetNativeCellNumber(
+                        cell,
+                        number,
+                        range.ParagraphFormat.Alignment,
+                        nativeSession,
+                        out error);
                 }
 
-                if (range.ListFormat.ListValue != number)
-                {
-                    range.ListFormat.ListValue = number;
-                }
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "更新原生列表编号失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "更新原生列表编号失败");
+                return false;
+            }
         }
 
         /// <summary>
         /// 将单元格编号设为指定值（纯文本方式）
         /// 如果有旧版SEQ域则先删除，然后写入 "N. 原文" 格式
         /// </summary>
-        private static void SetCellNumber(Cell cell, int number, WdParagraphAlignment alignment)
+        private static bool SetCellNumber(
+            Cell cell,
+            int number,
+            WdParagraphAlignment alignment,
+            NativeNumberingWriteSession nativeSession,
+            out string error)
         {
+            error = null;
             try
             {
                 var format = NumberingFormatClassifier.Classify(CollectFormatSignals(cell));
-                if (format == NumberingFormat.Native)
+                if (nativeSession != null || format == NumberingFormat.Native)
                 {
-                    SetNativeCellNumber(cell, number, alignment);
-                    return;
+                    return SetNativeCellNumber(cell, number, alignment, nativeSession, out error);
                 }
 
                 Range r = cell.Range;
@@ -1229,54 +1386,55 @@ namespace WordTools.Services
                 r = cell.Range;
                 r.SetRange(r.Start, r.End - 1);
                 r.ParagraphFormat.Alignment = alignment;
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "表格操作失败");
+                return false;
+            }
         }
 
-        private static void SetNativeCellNumber(Cell cell, int number, WdParagraphAlignment alignment)
+        private static bool SetNativeCellNumber(
+            Cell cell,
+            int number,
+            WdParagraphAlignment alignment,
+            NativeNumberingWriteSession nativeSession,
+            out string error)
         {
+            error = null;
             try
             {
-                Range range = cell.Range;
-                range.SetRange(range.Start, range.End - 1);
-
-                string existingText = (range.Text ?? string.Empty)
-                    .Replace("\r", string.Empty)
-                    .Replace("\n", string.Empty)
-                    .Replace("\a", string.Empty)
-                    .Trim();
-                existingText = NumberingTextParser.PrepareCellTextForNativeNumbering(existingText);
-
-                try { range.ListFormat.RemoveNumbers(); } catch (Exception ex) { SafeIgnore(ex, "清除原生列表编号失败"); }
-
-                for (int i = range.Fields.Count; i >= 1; i--)
+                if (nativeSession == null)
                 {
-                    try
-                    {
-                        if (range.Fields[i].Type == WdFieldType.wdFieldSequence)
-                        {
-                            range.Fields[i].Delete();
-                        }
-                    }
-                    catch (Exception ex) { SafeIgnore(ex, "删除 SEQ 域失败"); }
+                    Range range = cell.Range;
+                    range.SetRange(range.Start, range.End - 1);
+                    nativeSession = new NativeNumberingWriteSession(range.Document, number);
                 }
 
-                range = cell.Range;
-                range.SetRange(range.Start, range.End - 1);
-                range.Text = existingText;
+                if (!nativeSession.TryApply(cell, alignment, out int expected, out error))
+                {
+                    return false;
+                }
 
-                range = cell.Range;
-                range.SetRange(range.Start, range.End - 1);
+                if (expected != number)
+                {
+                    error = string.Format(
+                        "原生编号游标不一致：期望 {0}，实际 {1}",
+                        number,
+                        expected);
+                    return false;
+                }
 
-                Document doc = range.Document;
-                Application app = doc.Application;
-                ListTemplate template = app.ListGalleries[WdListGalleryType.wdNumberGallery].ListTemplates[1];
-                range.ListFormat.ApplyListTemplate(template, false);
-                range.ListFormat.ListLevelNumber = 1;
-                range.ListFormat.ListValue = number;
-                range.ParagraphFormat.Alignment = alignment;
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "设置原生列表编号失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "设置原生列表编号失败");
+                return false;
+            }
         }
 
         /// <summary>
@@ -1293,7 +1451,13 @@ namespace WordTools.Services
             try
             {
                 Cell cell = tbl.Cell(row, col);
-                SetNativeCellNumber(cell, number, alignment);
+                string error;
+                if (!SetNativeCellNumber(cell, number, alignment, null, out error))
+                {
+                    SafeIgnore(
+                        new InvalidOperationException(error ?? "原生编号写入失败"),
+                        "设置原生列表编号失败");
+                }
             }
             catch (Exception ex) { SafeIgnore(ex, "插入原生列表编号失败"); }
         }
