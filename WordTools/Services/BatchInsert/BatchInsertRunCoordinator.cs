@@ -270,17 +270,17 @@ namespace WordTools.Services
                         2,
                         request.NeedDescription,
                         _appContext.Application);
+                    t3 = sw.ElapsedMilliseconds;
                 }
-                t3 = sw.ElapsedMilliseconds;
-
-                Document batchDocument = null;
-                try { batchDocument = tbl.Range.Document; }
-                catch (Exception ex) { SafeIgnore(ex, "获取表格文档失败"); }
+                else
+                {
+                    t3 = t2;
+                }
 
                 executionContext = new BatchInsertContext(
                     request,
                     tbl,
-                    batchDocument,
+                    null,
                     runMode,
                     sourcePath,
                     totalFiles,

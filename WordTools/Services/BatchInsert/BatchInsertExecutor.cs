@@ -75,6 +75,7 @@ namespace WordTools.Services
                     ref currentNumber, context.FailedFiles, context.MergedCellRows,
                     context.OverwriteWarnings, context.BatchContext, context.NumberingUndoSession,
                     context.NumberingResult);
+                group.Files = null;
             }
 
             context.RowIndex = rowIndex;
