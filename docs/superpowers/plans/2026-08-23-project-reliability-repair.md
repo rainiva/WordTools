@@ -1129,7 +1129,8 @@ git commit -m "test: fail closed on stale E2E binaries"
 - RED：门禁测试先因 `automation/ps/Test-NuGetVulnerabilityGate.ps1` 不存在而全部失败；实现后又修正 PowerShell 5 对单元素 JSON 数组的解包行为，并用显式 UTF-8 临时收据接入 CI，避免管道绑定丢失输入。
 - GREEN：`dotnet-tests` 新增 NumberingRefreshE2E、BatchInsertE2E、BatchInsertUIE2E、RibbonAuxE2E 四个 Release `--no-incremental` 构建；NuGet 查询先检查子进程退出码，再把 JSON 写入 runner 临时目录交给门禁，最后清理收据。
 - 门禁 fail-closed：空输入、损坏 JSON、缺字段、未知 schema、空 projects、未知 severity 退出 1；High/Critical 同样退出 1；Low/Moderate 和无漏洞通过；同时遍历所有 project/framework 的 top-level/transitive packages。
-- 验证：PowerShell 语法解析 `PARSE_OK`；CI YAML `YAML_OK`；漏洞门禁 fixture `8 passed`。当前本地 `dotnet list package` 因还原失败返回非零并输出 `problems` JSON，CI 会在门禁前按合同阻断，不会把它当作无漏洞通过。
+- 验证：PowerShell 语法解析 `PARSE_OK`；CI YAML `YAML_OK`；漏洞门禁 fixture 初始 `8 passed`。首次在未完成还原的本地环境中，`dotnet list package` 返回非零并输出 `problems` JSON，CI 会在门禁前按合同阻断，不会把它当作无漏洞通过。
+- 还原成功后的真实无漏洞输出只有 project `path`，没有 `frameworks` 数组；这是 `dotnet list package --vulnerable --include-transitive --format json --output-version 1` 的合法无发现形态。门禁已增加“仅含 path 的项目通过”分支，并新增 fixture；定向测试为 `9 passed`，补充修复已提交 `2287237`。
 
 - [x] **Step 3: Commit**
 
@@ -1244,7 +1245,7 @@ git commit -m "ci: require a real Word runner for integration"
 - Modify: `WordTools.Tests/WordTools.Tests.csproj`
 - Modify: `automation/requirements.txt`
 
-- [ ] **Step 1: NuGet 单独升级**
+- [x] **Step 1: NuGet 单独升级**
 
 目标版本：
 
@@ -1259,7 +1260,7 @@ git commit -m "ci: require a real Word runner for integration"
 
 先只修改测试项目，不碰生产源码。
 
-- [ ] **Step 2: 运行门禁**
+- [x] **Step 2: 运行门禁**
 
 ```powershell
 dotnet restore WordTools.Tests\WordTools.Tests.csproj
@@ -1273,7 +1274,7 @@ Expected:
 - 不再报告 High/Critical 漏洞。
 - 测试发现数必须不低于升级前记录的 130 个；若 runner 4.0.0 无法发现或执行全部 xUnit 2 测试，本 Task 立即停止并回退，不在同一提交内临时猜测其他版本。另开依赖兼容性调查 Task，依据 xUnit 官方兼容矩阵确定精确版本后再执行；不得以“0 tests, exit 0”通过。
 
-- [ ] **Step 3: 锁定 Python**
+- [x] **Step 3: 锁定 Python**
 
 ```text
 pytest==9.0.3
@@ -1285,9 +1286,16 @@ cd automation
 python -m pytest tests -q
 ```
 
-Expected: 121 个既有默认测试及新增测试全部通过。
+Expected: 既有默认测试及新增测试全部通过；本次实际为 `150 passed, 52 deselected`。
 
-- [ ] **Step 4: Commit**
+**执行记录（2026-08-23）：PASS。**
+
+- 依赖版本已按目标锁定：Microsoft.NET.Test.Sdk `18.9.0`、xunit `2.9.3`、xunit.runner.visualstudio `4.0.0`，未修改生产源码。
+- `dotnet restore WordTools.Tests\WordTools.Tests.csproj` 退出码 `0`；`dotnet test WordTools.Tests --logger "console;verbosity=minimal" --no-restore` 为 `145 passed, 0 skipped, 0 failed`，runner 4.0.0 能发现并执行全部测试，超过 130 的发现下限。
+- 真实漏洞查询退出码 `0`；NuGet 门禁退出码 `0`，结构化结果为 `pass=true`、`framework_count=0`、`high_or_critical_count=0`。这证明“无漏洞”输出被正确识别，并不把空 findings 当作失败。
+- `python -m pip install -r automation\requirements.txt` 确认 `pytest==9.0.3`；全量自动化为 `150 passed, 52 deselected`。pytest 仅报告沙箱无法创建 `.pytest_cache` 的权限警告，不影响测试退出码和断言结果。
+
+- [x] **Step 4: Commit**
 
 ```powershell
 git add WordTools.Tests/WordTools.Tests.csproj automation/requirements.txt
