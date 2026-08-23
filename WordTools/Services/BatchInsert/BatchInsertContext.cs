@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Office.Interop.Word;
+using WordTools.Services.Abstractions;
+using WordTools.Services.Numbering;
+
+namespace WordTools.Services
+{
+    internal sealed class BatchInsertContext
+    {
+        public BatchInsertContext(
+            BatchInsertRequest request,
+            Table table,
+            Document document,
+            string runMode,
+            string sourcePath,
+            int totalFiles,
+            DateTime startTime,
+            ImageInsertionBatchContext batchContext,
+            NumberingUndoSession numberingUndoSession,
+            NumberingOperationResult numberingResult,
+            InsertionPerformanceDiagnostics diagnostics,
+            IWordApplicationContext appContext,
+            IProgressReporter progressReporter,
+            EscapeKeyMonitor escapeMonitor)
+        {
+            Request = request ?? throw new ArgumentNullException(nameof(request));
+            Table = table ?? throw new ArgumentNullException(nameof(table));
+            Document = document;
+            RunMode = runMode ?? string.Empty;
+            SourcePath = sourcePath ?? string.Empty;
+            TotalFiles = totalFiles;
+            StartTime = startTime;
+            BatchContext = batchContext ?? throw new ArgumentNullException(nameof(batchContext));
+            NumberingUndoSession = numberingUndoSession;
+            NumberingResult = numberingResult ?? throw new ArgumentNullException(nameof(numberingResult));
+            Diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            AppContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
+            ProgressReporter = progressReporter;
+            EscapeMonitor = escapeMonitor ?? throw new ArgumentNullException(nameof(escapeMonitor));
+            FailedFiles = new List<(string fileName, string errorReason)>();
+            MergedCellRows = new List<int>();
+            OverwriteWarnings = new List<string>();
+        }
+
+        public BatchInsertRequest Request { get; }
+        public Table Table { get; }
+        public Document Document { get; }
+        public string RunMode { get; }
+        public string SourcePath { get; }
+        public int TotalFiles { get; }
+        public DateTime StartTime { get; }
+        public ImageInsertionBatchContext BatchContext { get; }
+        public NumberingUndoSession NumberingUndoSession { get; }
+        public NumberingOperationResult NumberingResult { get; }
+        public InsertionPerformanceDiagnostics Diagnostics { get; }
+        public IWordApplicationContext AppContext { get; }
+        public IProgressReporter ProgressReporter { get; }
+        public EscapeKeyMonitor EscapeMonitor { get; }
+        public List<(string fileName, string errorReason)> FailedFiles { get; }
+        public List<int> MergedCellRows { get; }
+        public List<string> OverwriteWarnings { get; }
+        public WdParagraphAlignment NumberAlignment { get; set; }
+        public int RowIndex { get; set; }
+        public int CurrentNumber { get; set; }
+        public bool IsFirstSeqField { get; set; }
+        public int ProcessedCount { get; set; }
+        public int SuccessCount { get; set; }
+        public int FailCount { get; set; }
+        public int StatusBarUpdateInterval { get; set; } = 1;
+        public int MemoryCleanInterval { get; set; } = 50;
+        public int FullGcInterval { get; set; }
+        public bool SkippedClearNumbering { get; set; }
+    }
+}

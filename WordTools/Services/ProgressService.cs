@@ -1,13 +1,14 @@
+using System;
 using WordTools.Services.Abstractions;
 
 namespace WordTools.Services
 {
     /// <summary>
-    /// 批量插图公共门面，保持既有入口并委托给执行器。
+    /// 批量插图公共门面；具体运行生命周期由协调器统一编排。
     /// </summary>
-    public class ProgressService
+    public sealed class ProgressService
     {
-        private readonly BatchInsertExecutor _executor;
+        private readonly BatchInsertRunCoordinator _coordinator;
 
         public ProgressService(
             IWordApplicationContext appContext,
@@ -15,7 +16,7 @@ namespace WordTools.Services
             IFailureDetailsPresenter failureDetailsPresenter,
             INotificationService notificationService)
         {
-            _executor = new BatchInsertExecutor(
+            _coordinator = new BatchInsertRunCoordinator(
                 appContext,
                 progressReporter,
                 failureDetailsPresenter,
@@ -35,7 +36,7 @@ namespace WordTools.Services
             int numberAlignment = 2,
             int numberPosition = 1)
         {
-            _executor.InsertPhotosWithProgress(
+            _coordinator.RunFolder(
                 folderPath,
                 minHeight,
                 needDescription,
@@ -60,7 +61,7 @@ namespace WordTools.Services
             int numberAlignment = 2,
             int numberPosition = 1)
         {
-            _executor.InsertSelectedPhotosWithProgress(
+            _coordinator.RunSelected(
                 files,
                 minHeight,
                 needDescription,
