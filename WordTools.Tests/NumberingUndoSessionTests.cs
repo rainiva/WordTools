@@ -42,5 +42,30 @@ namespace WordTools.Tests
 
             Assert.Equal(0, fake.EndCount);
         }
+
+        [Fact]
+        public void BeforeNumberingWrite_start_failure_prevents_numbering_scope()
+        {
+            var fake = new FakeUndoRecordContext { StartShouldSucceed = false };
+            var session = new NumberingUndoSession(fake);
+
+            Assert.False(session.BeforeNumberingWrite(out var error));
+            Assert.Contains("start failed", error);
+            Assert.Equal(1, fake.StartCount);
+            Assert.Equal(0, fake.EndCount);
+        }
+
+        [Fact]
+        public void TryDispose_reports_end_failure_and_is_idempotent()
+        {
+            var fake = new FakeUndoRecordContext { EndShouldSucceed = false };
+            var session = new NumberingUndoSession(fake);
+
+            Assert.True(session.BeforeNumberingWrite(out _));
+            Assert.False(session.TryDispose(out var error));
+            Assert.Contains("end failed", error);
+            Assert.True(session.TryDispose(out _));
+            Assert.Equal(1, fake.EndCount);
+        }
     }
 }

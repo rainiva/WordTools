@@ -36,7 +36,12 @@ def _ensure_fixtures(repo_root: Path) -> None:
             "AC-N03",
             marks=numbering_case_tier_marks("AC-N03"),
             id="AC-N03",
-        )
+        ),
+        pytest.param(
+            "AC-N04",
+            marks=numbering_case_tier_marks("AC-N04"),
+            id="AC-N04",
+        ),
     ],
 )
 def test_numbering_refresh_headless(case_id: str):

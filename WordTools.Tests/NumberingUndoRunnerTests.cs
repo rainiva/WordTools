@@ -1,6 +1,7 @@
 using System;
 using WordTools.Services;
 using WordTools.Services.Abstractions;
+using WordTools.Services.Numbering;
 using Xunit;
 
 namespace WordTools.Tests
@@ -40,6 +41,48 @@ namespace WordTools.Tests
             NumberingUndoRunner.RunRefresh(fake, () => invoked = true);
 
             Assert.True(invoked);
+        }
+
+        [Fact]
+        public void RunRefresh_start_failure_does_not_invoke_action_and_is_reported()
+        {
+            var fake = new FakeUndoRecordContext { StartShouldSucceed = false };
+            var invoked = false;
+
+            var result = NumberingUndoRunner.RunRefreshWithResult(
+                fake,
+                (System.Func<NumberingOperationResult>)(() =>
+                {
+                    invoked = true;
+                    return new NumberingOperationResult();
+                }));
+
+            Assert.False(invoked);
+            Assert.False(result.IsSuccess);
+            Assert.Single(result.Failures);
+            Assert.Contains("撤销记录", result.Failures[0]);
+            Assert.Equal(0, fake.EndCount);
+        }
+
+        [Fact]
+        public void RunRefresh_end_failure_is_merged_into_result()
+        {
+            var fake = new FakeUndoRecordContext { EndShouldSucceed = false };
+
+            var result = NumberingUndoRunner.RunRefreshWithResult(
+                fake,
+                (System.Func<NumberingOperationResult>)(() =>
+                {
+                    var operation = new NumberingOperationResult();
+                    operation.RecordSuccess();
+                    return operation;
+                }));
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal(2, result.Attempted);
+            Assert.Equal(1, result.Succeeded);
+            Assert.Contains("结束撤销记录", result.Failures[0]);
+            Assert.Equal(1, fake.EndCount);
         }
     }
 }

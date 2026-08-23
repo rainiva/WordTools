@@ -79,7 +79,7 @@ NUMBERING_CLEAR = frozenset({"AC-N02"})
 NUMBERING_COM = frozenset({"AC-COM-N01"})
 
 NUMBERING_STANDARD: frozenset[str] = (
-    frozenset({"AC-N00-LIST-PROBE", "AC-N01", "AC-N03"})
+    frozenset({"AC-N00-LIST-PROBE", "AC-N01", "AC-N03", "AC-N04"})
     | NUMBERING_GUARDS
     | NUMBERING_PARTIAL
     | NUMBERING_CLEAR

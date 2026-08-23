@@ -119,6 +119,41 @@ def _evaluate_ac_n03_native_numbering(result: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
+def _evaluate_ac_n04_undo_redo(result: dict[str, Any]) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "case_id": "AC-N04",
+        "pass": False,
+        "details": [],
+    }
+
+    required_true = (
+        "has_native_list_numbering",
+        "corrupted",
+        "had_gap_before_refresh",
+        "state_changed_before_undo",
+        "restored_after_one_undo",
+        "restored_after_redo",
+        "has_sequential_numbered_descriptions",
+        "refresh_success_seen",
+    )
+    missing = [name for name in required_true if result.get(name) is not True]
+    if missing:
+        base["details"].append("expected true fields: " + ", ".join(missing))
+        return base
+
+    if result.get("warnings") != [] or result.get("errors") != []:
+        base["details"].append("expected no warning/error during undo/redo refresh")
+        return base
+
+    if result.get("leading_numbers_after_refresh") != [1, 2, 3, 4]:
+        base["details"].append("expected redo state leading_numbers_after_refresh=[1, 2, 3, 4]")
+        return base
+
+    base["pass"] = True
+    base["details"].append("one custom undo restores the corrupted state and redo restores refreshed numbering")
+    return base
+
+
 def _evaluate_ac_n00_list_probe(result: dict[str, Any]) -> dict[str, Any]:
     base: dict[str, Any] = {
         "case_id": "AC-N00-LIST-PROBE",
@@ -222,6 +257,15 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
             return base
 
         return _evaluate_ac_n03_native_numbering(result)
+
+    if case_id == "AC-N04":
+        if not bool(result.get("pass")):
+            base["details"].append("runner reported pass=false")
+            if result.get("error"):
+                base["details"].append(str(result["error"]))
+            return base
+
+        return _evaluate_ac_n04_undo_redo(result)
 
     if case_id != "AC-N01":
         base["details"].append(f"unsupported case: {case_id}")

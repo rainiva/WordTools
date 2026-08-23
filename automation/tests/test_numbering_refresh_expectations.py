@@ -248,3 +248,47 @@ def test_evaluate_ac_n03_fails_when_host_reports_warning_or_error():
         },
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_n04_undo_redo_passes():
+    result = evaluate_numbering_refresh_case(
+        "AC-N04",
+        {
+            "case_id": "AC-N04",
+            "pass": True,
+            "has_native_list_numbering": True,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "state_changed_before_undo": True,
+            "restored_after_one_undo": True,
+            "restored_after_redo": True,
+            "has_sequential_numbered_descriptions": True,
+            "leading_numbers_after_refresh": [1, 2, 3, 4],
+            "refresh_success_seen": True,
+            "warnings": [],
+            "errors": [],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_n04_fails_when_undo_does_not_restore_snapshot():
+    result = evaluate_numbering_refresh_case(
+        "AC-N04",
+        {
+            "case_id": "AC-N04",
+            "pass": True,
+            "has_native_list_numbering": True,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "state_changed_before_undo": True,
+            "restored_after_one_undo": False,
+            "restored_after_redo": True,
+            "has_sequential_numbered_descriptions": True,
+            "leading_numbers_after_refresh": [1, 2, 3, 4],
+            "refresh_success_seen": True,
+            "warnings": [],
+            "errors": [],
+        },
+    )
+    assert result["pass"] is False

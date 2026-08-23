@@ -9,23 +9,44 @@ namespace WordTools.Services
     public sealed class WordUndoScope : IDisposable
     {
         private readonly IUndoRecordContext _context;
-        private readonly bool _started;
+        private bool _started;
+        private bool _disposed;
 
         public WordUndoScope(IUndoRecordContext context, string recordName)
         {
             _context = context;
             if (_context != null && !string.IsNullOrEmpty(recordName))
             {
-                _started = _context.TryStartCustomRecord(recordName);
+                _started = _context.TryStartCustomRecord(recordName, out var error);
+                StartError = error;
             }
+        }
+
+        public bool Started => _started;
+        public string StartError { get; }
+
+        public bool TryDispose(out string error)
+        {
+            error = null;
+            if (_disposed)
+            {
+                return true;
+            }
+
+            _disposed = true;
+            if (!_started || _context == null)
+            {
+                _started = false;
+                return true;
+            }
+
+            _started = false;
+            return _context.TryEndCustomRecord(out error);
         }
 
         public void Dispose()
         {
-            if (_started && _context != null)
-            {
-                _context.EndCustomRecord();
-            }
+            TryDispose(out _);
         }
     }
 }

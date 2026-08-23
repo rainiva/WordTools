@@ -211,12 +211,18 @@ namespace WordTools.Services
 
                 if (needClearNumbering)
                 {
-                    if (needAutoNumbering)
+                    var canClearNumbering = true;
+                    if (needAutoNumbering && numberingUndoSession != null
+                        && !numberingUndoSession.BeforeNumberingWrite(out var numberingStartError))
                     {
-                        numberingUndoSession?.BeforeNumberingWrite();
+                        numberingResult.RecordFailure("无法开始编号撤销记录：" + numberingStartError);
+                        canClearNumbering = false;
                     }
 
-                    TableNumberingService.ClearTableNumbering(tbl, startRow);
+                    if (canClearNumbering)
+                    {
+                        TableNumberingService.ClearTableNumbering(tbl, startRow);
+                    }
                 }
                 else
                 {
@@ -300,6 +306,12 @@ namespace WordTools.Services
                             imageFiles.SubfolderFiles[subfolder] = null;
                         }
                     }
+                }
+
+                if (numberingUndoSession != null
+                    && !numberingUndoSession.TryDispose(out var numberingEndError))
+                {
+                    numberingResult.RecordFailure("无法结束编号撤销记录：" + numberingEndError);
                 }
 
                 // 记录 t4（图片插入完成时间）
@@ -587,12 +599,18 @@ namespace WordTools.Services
                 
                 if (needClearNumbering)
                 {
-                    if (needAutoNumbering)
+                    var canClearNumbering = true;
+                    if (needAutoNumbering && numberingUndoSession != null
+                        && !numberingUndoSession.BeforeNumberingWrite(out var numberingStartError))
                     {
-                        numberingUndoSession?.BeforeNumberingWrite();
+                        numberingResult.RecordFailure("无法开始编号撤销记录：" + numberingStartError);
+                        canClearNumbering = false;
                     }
 
-                    TableNumberingService.ClearTableNumbering(tbl, startRow);
+                    if (canClearNumbering)
+                    {
+                        TableNumberingService.ClearTableNumbering(tbl, startRow);
+                    }
                 }
                 else
                 {
@@ -629,6 +647,12 @@ namespace WordTools.Services
                 ProcessFileBatch(files, tbl, ref rowIndex, minHeight, needDescription,
                     useFileNameAsDescription, useFolderNameAsDescription, folderName, ref processedCount, ref successCount, ref failCount,
                     totalFiles, startTime, needAutoNumbering, useNativeNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext, numberingUndoSession, numberingResult);
+
+                if (numberingUndoSession != null
+                    && !numberingUndoSession.TryDispose(out var numberingEndError))
+                {
+                    numberingResult.RecordFailure("无法结束编号撤销记录：" + numberingEndError);
+                }
                 t4 = sw.ElapsedMilliseconds;
 
                 stopwatch.Stop();
@@ -961,18 +985,29 @@ namespace WordTools.Services
                                 TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths);
                                 if (needAutoNumbering)
                                 {
-                                    numberingUndoSession?.BeforeNumberingWrite();
+                                    string numberingStartError = null;
+                                    var numberingReady = numberingUndoSession != null
+                                        && numberingUndoSession.BeforeNumberingWrite(out numberingStartError);
                                     for (int col = 1; col <= 2; col++)
                                     {
-                                        string numberingError;
-                                        if (ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                                        if (!numberingReady)
                                         {
-                                            numberingResult.RecordSuccess();
+                                            numberingResult.RecordFailure(string.Format(
+                                                "第 {0} 行第 {1} 列：无法开始编号撤销记录：{2}",
+                                                descriptionRow, col, numberingStartError ?? "未知错误"));
                                         }
                                         else
                                         {
-                                            numberingResult.RecordFailure(string.Format(
-                                                "第 {0} 行第 {1} 列：{2}", descriptionRow, col, numberingError ?? "插入编号失败"));
+                                            string numberingError;
+                                            if (ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                                            {
+                                                numberingResult.RecordSuccess();
+                                            }
+                                            else
+                                            {
+                                                numberingResult.RecordFailure(string.Format(
+                                                    "第 {0} 行第 {1} 列：{2}", descriptionRow, col, numberingError ?? "插入编号失败"));
+                                            }
                                         }
                                         currentNumber++;
                                     }
@@ -993,18 +1028,29 @@ namespace WordTools.Services
                                 TableService.InsertDescriptionRow(tbl, ref rowIndex);
                                 if (needAutoNumbering)
                                 {
-                                    numberingUndoSession?.BeforeNumberingWrite();
+                                    string numberingStartError = null;
+                                    var numberingReady = numberingUndoSession != null
+                                        && numberingUndoSession.BeforeNumberingWrite(out numberingStartError);
                                     for (int col = 1; col <= 2; col++)
                                     {
-                                        string numberingError;
-                                        if (ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                                        if (!numberingReady)
                                         {
-                                            numberingResult.RecordSuccess();
+                                            numberingResult.RecordFailure(string.Format(
+                                                "第 {0} 行第 {1} 列：无法开始编号撤销记录：{2}",
+                                                rowIndex, col, numberingStartError ?? "未知错误"));
                                         }
                                         else
                                         {
-                                            numberingResult.RecordFailure(string.Format(
-                                                "第 {0} 行第 {1} 列：{2}", rowIndex, col, numberingError ?? "插入编号失败"));
+                                            string numberingError;
+                                            if (ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                                            {
+                                                numberingResult.RecordSuccess();
+                                            }
+                                            else
+                                            {
+                                                numberingResult.RecordFailure(string.Format(
+                                                    "第 {0} 行第 {1} 列：{2}", rowIndex, col, numberingError ?? "插入编号失败"));
+                                            }
                                         }
                                         currentNumber++;
                                     }
@@ -1098,18 +1144,29 @@ namespace WordTools.Services
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
-                    numberingUndoSession?.BeforeNumberingWrite();
+                    string numberingStartError = null;
+                    var numberingReady = numberingUndoSession != null
+                        && numberingUndoSession.BeforeNumberingWrite(out numberingStartError);
                     for (int col = 1; col <= 2; col++)
                     {
-                        string numberingError;
-                        if (ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                        if (!numberingReady)
                         {
-                            numberingResult.RecordSuccess();
+                            numberingResult.RecordFailure(string.Format(
+                                "第 {0} 行第 {1} 列：无法开始编号撤销记录：{2}",
+                                descriptionRow, col, numberingStartError ?? "未知错误"));
                         }
                         else
                         {
-                            numberingResult.RecordFailure(string.Format(
-                                "第 {0} 行第 {1} 列：{2}", descriptionRow, col, numberingError ?? "插入编号失败"));
+                            string numberingError;
+                            if (ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                            {
+                                numberingResult.RecordSuccess();
+                            }
+                            else
+                            {
+                                numberingResult.RecordFailure(string.Format(
+                                    "第 {0} 行第 {1} 列：{2}", descriptionRow, col, numberingError ?? "插入编号失败"));
+                            }
                         }
                         currentNumber++; // 每列递增
                     }
@@ -1130,18 +1187,29 @@ namespace WordTools.Services
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
-                    numberingUndoSession?.BeforeNumberingWrite();
+                    string numberingStartError = null;
+                    var numberingReady = numberingUndoSession != null
+                        && numberingUndoSession.BeforeNumberingWrite(out numberingStartError);
                     for (int col = 1; col <= 2; col++)
                     {
-                        string numberingError;
-                        if (ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                        if (!numberingReady)
                         {
-                            numberingResult.RecordSuccess();
+                            numberingResult.RecordFailure(string.Format(
+                                "第 {0} 行第 {1} 列：无法开始编号撤销记录：{2}",
+                                rowIndex, col, numberingStartError ?? "未知错误"));
                         }
                         else
                         {
-                            numberingResult.RecordFailure(string.Format(
-                                "第 {0} 行第 {1} 列：{2}", rowIndex, col, numberingError ?? "插入编号失败"));
+                            string numberingError;
+                            if (ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition, out numberingError))
+                            {
+                                numberingResult.RecordSuccess();
+                            }
+                            else
+                            {
+                                numberingResult.RecordFailure(string.Format(
+                                    "第 {0} 行第 {1} 列：{2}", rowIndex, col, numberingError ?? "插入编号失败"));
+                            }
                         }
                         currentNumber++; // 每列递增
                     }

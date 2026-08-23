@@ -5,7 +5,7 @@ namespace WordTools.Services.Abstractions
     /// </summary>
     public interface IUndoRecordContext
     {
-        bool TryStartCustomRecord(string name);
-        void EndCustomRecord();
+        bool TryStartCustomRecord(string name, out string error);
+        bool TryEndCustomRecord(out string error);
     }
 }

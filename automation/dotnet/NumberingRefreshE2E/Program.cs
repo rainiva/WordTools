@@ -140,10 +140,11 @@ namespace NumberingRefreshE2E
                 doc.Tables[1].Cell(1, 1).Range.Select();
 
                 var services = BuildHeadlessServices(wordToolsAssembly);
+                var isUndoRedo = string.Equals(options.CaseId, "AC-N04", StringComparison.OrdinalIgnoreCase);
                 var request = BuildSelectedFourRequest(
                     wordToolsAssembly,
                     assetsRoot,
-                    string.Equals(options.CaseId, "AC-N03", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(options.CaseId, "AC-N03", StringComparison.OrdinalIgnoreCase) || isUndoRedo);
                 ExecuteInsert(wordToolsAssembly, word, request, services);
 
                 payload["inline_shape_count"] = doc.InlineShapes.Count;
@@ -158,7 +159,22 @@ namespace NumberingRefreshE2E
 
                 var isPartialRefresh = string.Equals(options.CaseId, "AC-N01b", StringComparison.OrdinalIgnoreCase);
                 var isClearRefresh = string.Equals(options.CaseId, "AC-N02", StringComparison.OrdinalIgnoreCase);
-                if (isPartialRefresh)
+                string beforeRefreshSnapshot = null;
+                if (isUndoRedo)
+                {
+                    if (!DocumentAnalyzer.TryCorruptSecondNumberedCell(doc, out var corruptedRow, out var corruptedCol))
+                    {
+                        payload["error"] = "unable to corrupt second native numbered cell";
+                        WriteJson(payload);
+                        return 1;
+                    }
+
+                    payload["corrupted_row"] = corruptedRow;
+                    payload["corrupted_col"] = corruptedCol;
+                    beforeRefreshSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                    doc.Tables[1].Cell(1, 1).Range.Select();
+                }
+                else if (isPartialRefresh)
                 {
                     if (!DocumentAnalyzer.TryCorruptNumberedCellsAt(doc, 1, 2))
                     {
@@ -211,6 +227,29 @@ namespace NumberingRefreshE2E
                 var notification = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
                 ExecuteNumberingRefresh(wordToolsAssembly, word, notification);
 
+                if (isUndoRedo)
+                {
+                    var afterRefreshSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                    payload["state_changed_before_undo"] = !string.Equals(
+                        DocumentAnalyzer.ComputeSnapshotHash(beforeRefreshSnapshot),
+                        DocumentAnalyzer.ComputeSnapshotHash(afterRefreshSnapshot),
+                        StringComparison.Ordinal);
+
+                    doc.Undo();
+                    var afterUndoSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                    payload["restored_after_one_undo"] = string.Equals(
+                        DocumentAnalyzer.ComputeSnapshotHash(beforeRefreshSnapshot),
+                        DocumentAnalyzer.ComputeSnapshotHash(afterUndoSnapshot),
+                        StringComparison.Ordinal);
+
+                    doc.Redo();
+                    var afterRedoSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                    payload["restored_after_redo"] = string.Equals(
+                        DocumentAnalyzer.ComputeSnapshotHash(afterRefreshSnapshot),
+                        DocumentAnalyzer.ComputeSnapshotHash(afterRedoSnapshot),
+                        StringComparison.Ordinal);
+                }
+
                 if (isPartialRefresh)
                 {
                     payload["first_number_after_refresh"] = DocumentAnalyzer.GetLeadingNumberAt(doc, 0);
@@ -225,7 +264,11 @@ namespace NumberingRefreshE2E
                 payload["refresh_success_seen"] = ContainsRefreshSuccess(payload["informations"] as string[]);
                 var firstUnchanged = !isPartialRefresh
                     || (int)payload["first_number_before_refresh"] == (int)payload["first_number_after_refresh"];
-                payload["pass"] = sequential && (bool)payload["refresh_success_seen"] && firstUnchanged;
+                var undoRedoPass = !isUndoRedo
+                    || ((bool)payload["state_changed_before_undo"]
+                        && (bool)payload["restored_after_one_undo"]
+                        && (bool)payload["restored_after_redo"]);
+                payload["pass"] = sequential && (bool)payload["refresh_success_seen"] && firstUnchanged && undoRedoPass;
                 WriteJson(payload);
                 return (bool)payload["pass"] ? 0 : 1;
             }
@@ -255,6 +298,7 @@ namespace NumberingRefreshE2E
             return string.Equals(caseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N03", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N04", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N02", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-COM-N01", StringComparison.OrdinalIgnoreCase)

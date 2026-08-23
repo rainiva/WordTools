@@ -52,10 +52,10 @@ namespace WordTools.Services
                 _appContext.DoEvents();
 
                 var undoContext = new WordUndoRecordContext(application);
-                NumberingOperationResult result = null;
-                NumberingUndoRunner.RunRefresh(undoContext, () =>
-                {
-                    result = TableNumberingService.RefreshTableNumberingWithResult(tbl, doc, 2, status =>
+                var result = NumberingUndoRunner.RunRefreshWithResult(
+                    undoContext,
+                    (Func<NumberingOperationResult>)(() =>
+                        TableNumberingService.RefreshTableNumberingWithResult(tbl, doc, 2, status =>
                     {
                         try
                         {
@@ -66,8 +66,7 @@ namespace WordTools.Services
                         {
                             // Word 可能处于繁忙或关闭状态，忽略状态栏更新失败
                         }
-                    });
-                });
+                    })));
 
                 try
                 {
@@ -85,7 +84,7 @@ namespace WordTools.Services
                 WaitForUiSettle();
                 NumberingResultNotifier.Show(
                     _notification,
-                    result ?? new NumberingOperationResult());
+                    result);
             }
             catch (Exception ex)
             {

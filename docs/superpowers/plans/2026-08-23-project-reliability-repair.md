@@ -905,7 +905,7 @@ bool TryStartCustomRecord(string name, out string error);
 bool TryEndCustomRecord(out string error);
 ```
 
-- [ ] **Step 1: 单元测试 RED**
+- [x] **Step 1: 单元测试 RED**
 
 新增断言：
 
@@ -915,7 +915,7 @@ bool TryEndCustomRecord(out string error);
 - 同一 `NumberingUndoSession` 只 Start 一次、End 一次。
 - 预检返回前 StartCount 为 0。
 
-- [ ] **Step 2: 保证 finally 结束记录**
+- [x] **Step 2: 保证 finally 结束记录**
 
 ```csharp
 public bool TryDispose(out string error)
@@ -940,7 +940,7 @@ public void Dispose()
 
 `NumberingUndoRunner.RunRefresh` 的 action 改为返回 `NumberingOperationResult`；`NumberingRefreshService` 使用 runner 返回值决定通知。该调用链缺一环都不能声称结束失败已可观测。
 
-- [ ] **Step 3: AC-N04 自动撤销**
+- [x] **Step 3: AC-N04 自动撤销**
 
 在真实 Word E2E 中：
 
@@ -964,7 +964,15 @@ if case_id == "AC-N04":
 
 `NUMBERING_STANDARD` 和 `evaluate_numbering_refresh_case` 同时接入 AC-N04。运行前显式 Rebuild 生产 DLL 和 `--no-incremental` 构建 E2E，再执行 `python -m pytest tests/test_numbering_refresh_e2e.py -m integration -k N04 -v`。
 
-- [ ] **Step 4: Commit**
+**执行记录（2026-08-23）：PASS。**
+
+- RED：扩展 Fake undo context 到新接口前，定向测试先因 `IUndoRecordContext` 成员签名不匹配触发 `CS0535`。
+- GREEN：`IUndoRecordContext`、Word COM adapter、`WordUndoScope.TryDispose`、`NumberingUndoRunner` 和懒启动 `NumberingUndoSession` 均改为显式报告 start/end 错误；start 失败不调用 action，end 失败合并进 `NumberingOperationResult`，重复 dispose 不重复 End。
+- 生产调用方在编号写入前检查撤销记录启动结果；结束记录在最终通知前显式 `TryDispose`，失败不会再显示完整成功。
+- 测试：定向撤销测试 `15/15` 通过；全量 .NET 单元测试 `145/145` 通过；生产 Release MSBuild 0 错误。
+- AC-N04：当前源码重建 NumberingRefreshE2E 0 警告/错误；正常 Word 会话 `1 passed, 3 deselected`。一次 Undo 恢复刷新前快照，Redo 恢复刷新后快照，且列表类型/表格结构包含在语义快照中。
+
+- [x] **Step 4: Commit**
 
 ```powershell
 git add WordTools/Services/Abstractions/IUndoRecordContext.cs `

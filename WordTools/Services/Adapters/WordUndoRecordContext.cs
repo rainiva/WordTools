@@ -16,10 +16,12 @@ namespace WordTools.Services.Adapters
             _application = application;
         }
 
-        public bool TryStartCustomRecord(string name)
+        public bool TryStartCustomRecord(string name, out string error)
         {
+            error = null;
             if (_application == null || string.IsNullOrEmpty(name))
             {
+                error = "Word 应用或撤销记录名称为空";
                 return false;
             }
 
@@ -28,26 +30,31 @@ namespace WordTools.Services.Adapters
                 _application.UndoRecord.StartCustomRecord(name);
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                error = ex.Message;
                 return false;
             }
         }
 
-        public void EndCustomRecord()
+        public bool TryEndCustomRecord(out string error)
         {
+            error = null;
             if (_application == null)
             {
-                return;
+                error = "Word 应用为空";
+                return false;
             }
 
             try
             {
                 _application.UndoRecord.EndCustomRecord();
+                return true;
             }
-            catch
+            catch (Exception ex)
             {
-                // 静默降级，不阻断操作
+                error = ex.Message;
+                return false;
             }
         }
     }

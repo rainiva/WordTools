@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
 
@@ -17,6 +20,87 @@ namespace NumberingRefreshE2E
     internal static class DocumentAnalyzer
     {
         private static readonly Regex LeadingNumberPattern = new Regex(@"^(\d+)\.", RegexOptions.Compiled);
+
+        public static string CaptureSemanticSnapshot(Document doc)
+        {
+            var snapshot = new StringBuilder();
+            if (doc == null)
+            {
+                return "DOCUMENT|null";
+            }
+
+            snapshot.Append("TABLES=").Append(doc.Tables.Count).Append('\n');
+            snapshot.Append("INLINE_SHAPES=").Append(doc.InlineShapes.Count).Append('\n');
+            snapshot.Append("SHAPES=").Append(doc.Shapes.Count).Append('\n');
+            if (doc.Tables.Count == 0)
+            {
+                return snapshot.ToString();
+            }
+
+            var table = doc.Tables[1];
+            snapshot.Append("ROWS=").Append(table.Rows.Count).Append('\n');
+            snapshot.Append("COLUMNS=").Append(table.Columns.Count).Append('\n');
+            snapshot.Append("AUTOFIT=").Append(table.AllowAutoFit).Append('\n');
+            for (var column = 1; column <= table.Columns.Count; column++)
+            {
+                try
+                {
+                    var tableColumn = table.Columns[column];
+                    snapshot.Append("COLUMN=").Append(column)
+                        .Append('|').Append(FormatValue(tableColumn.Width))
+                        .Append('|').Append(FormatValue(tableColumn.PreferredWidth))
+                        .Append('\n');
+                }
+                catch (Exception ex)
+                {
+                    snapshot.Append("COLUMN_ERROR=").Append(column).Append('|')
+                        .Append(ex.GetType().FullName).Append('\n');
+                }
+            }
+
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                for (var col = 1; col <= table.Columns.Count; col++)
+                {
+                    try
+                    {
+                        var range = table.Cell(row, col).Range;
+                        range.SetRange(range.Start, range.End - 1);
+                        snapshot.Append("CELL=").Append(row).Append(',').Append(col)
+                            .Append('|').Append(NormalizeCellText(range.Text))
+                            .Append('|').Append((int)range.ListFormat.ListType)
+                            .Append('|').Append(range.ListFormat.ListValue)
+                            .Append('|').Append(range.InlineShapes.Count)
+                            .Append('\n');
+                    }
+                    catch (Exception ex)
+                    {
+                        snapshot.Append("CELL_ERROR=").Append(row).Append(',').Append(col).Append('|')
+                            .Append(ex.GetType().FullName).Append('\n');
+                    }
+                }
+            }
+
+            return snapshot.ToString();
+        }
+
+        public static string ComputeSnapshotHash(string snapshot)
+        {
+            using (var sha256 = SHA256.Create())
+            {
+                var bytes = Encoding.UTF8.GetBytes(snapshot ?? string.Empty);
+                return BitConverter.ToString(sha256.ComputeHash(bytes))
+                    .Replace("-", string.Empty)
+                    .ToLowerInvariant();
+            }
+        }
+
+        private static string FormatValue<T>(T value)
+        {
+            return value is IFormattable formattable
+                ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                : value?.ToString() ?? string.Empty;
+        }
 
         public static bool HasSequentialNumberedDescriptions(Document doc, int expectedCount)
         {
