@@ -129,6 +129,8 @@
     <Compile Include="Services\Numbering\NativeNumberingPolicy.cs" />
     <Compile Include="Services\Numbering\NumberingClearService.cs" />
     <Compile Include="Services\Numbering\NumberingWriteService.cs" />
+    <Compile Include="Services\Numbering\NumberingScanService.cs" />
+    <Compile Include="Services\Numbering\NumberingRefreshPipeline.cs" />
     <Compile Include="Services\NumberingUndoRunner.cs" />
     <Compile Include="Services\NumberingUndoSession.cs" />
     <Compile Include="Services\ConfigService.cs" />

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
@@ -137,7 +138,7 @@ namespace WordTools.Services
 
                 // 检查是否为文本编号格式（如 "1.", "2." 等）
                 // 如果是编号，清除文本使其可复用
-                if (TableNumberingService.ExtractNumberFromCellText(cellText).HasValue)
+                if (NumberingScanService.ExtractNumberFromCellText(cellText).HasValue)
                 {
                     // 清除序号文本，使单元格可以被复用插入图片
                     try

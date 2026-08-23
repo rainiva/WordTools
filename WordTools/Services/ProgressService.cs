@@ -1238,7 +1238,7 @@ namespace WordTools.Services
             {
                 if (doc != null)
                 {
-                    return TableNumberingService.TryInsertNativeNumber(
+                    return NumberingWriteService.TryInsertNativeNumber(
                         tbl, row, col, doc, alignment, number, out error);
                 }
 
@@ -1246,7 +1246,7 @@ namespace WordTools.Services
                 return false;
             }
 
-            return TableNumberingService.TryInsertNumberText(
+            return NumberingWriteService.TryInsertNumberText(
                 tbl, row, col, alignment, number, true, numberPosition, out error);
         }
 
