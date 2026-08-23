@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
@@ -51,9 +52,10 @@ namespace WordTools.Services
                 _appContext.DoEvents();
 
                 var undoContext = new WordUndoRecordContext(application);
+                NumberingOperationResult result = null;
                 NumberingUndoRunner.RunRefresh(undoContext, () =>
                 {
-                    TableNumberingService.RefreshTableNumbering(tbl, doc, 2, status =>
+                    result = TableNumberingService.RefreshTableNumberingWithResult(tbl, doc, 2, status =>
                     {
                         try
                         {
@@ -81,7 +83,9 @@ namespace WordTools.Services
 
                 _appContext.SetStatusBar("");
                 WaitForUiSettle();
-                _notification.ShowInformation("表格编号已刷新完成！", "成功");
+                NumberingResultNotifier.Show(
+                    _notification,
+                    result ?? new NumberingOperationResult());
             }
             catch (Exception ex)
             {

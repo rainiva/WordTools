@@ -126,6 +126,8 @@
     <Compile Include="Services\Numbering\NumberingTextParser.cs" />
     <Compile Include="Services\Numbering\NumberingSequenceCursor.cs" />
     <Compile Include="Services\Numbering\NativeNumberingWriteSession.cs" />
+    <Compile Include="Services\Numbering\NumberingOperationResult.cs" />
+    <Compile Include="Services\Numbering\NumberingResultNotifier.cs" />
     <Compile Include="Services\Numbering\NumberingFormat.cs" />
     <Compile Include="Services\Numbering\NumberingFormatSignals.cs" />
     <Compile Include="Services\Numbering\NumberingFormatClassifier.cs" />

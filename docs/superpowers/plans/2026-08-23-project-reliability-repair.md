@@ -775,7 +775,7 @@ internal sealed class NumberingOperationResult
 }
 ```
 
-- [ ] **Step 1: 写纯逻辑 RED 测试**
+- [x] **Step 1: 写纯逻辑 RED 测试**
 
 ```csharp
 [Fact]
@@ -799,7 +799,7 @@ public void One_success_and_one_failure_is_partial_not_success()
 - partial：一条 warning，包含成功数、尝试数和失败位置，无 success information。
 - failure：一条 error，包含失败位置，无 success information。
 
-- [ ] **Step 2: 修改写入 API**
+- [x] **Step 2: 修改写入 API**
 
 所有会修改编号的方法必须返回 `NumberingOperationResult` 或 `bool + error`。禁止以下模式：
 
@@ -822,7 +822,7 @@ else
 }
 ```
 
-- [ ] **Step 3: 抽取并复用唯一通知策略**
+- [x] **Step 3: 抽取并复用唯一通知策略**
 
 `NumberingRefreshService` 和 `ProgressService` 只把结果交给 `NumberingResultNotifier.Show`，不得各自复制分支。核心策略：
 
@@ -852,13 +852,21 @@ else
 }
 ```
 
-- [ ] **Step 4: GREEN**
+- [x] **Step 4: GREEN**
 
 ```powershell
 dotnet test WordTools.Tests --no-restore --logger "console;verbosity=minimal"
 ```
 
 Expected: 所有测试通过；新增失败注入测试证明失败时不会进入成功通知集合。
+
+**执行记录（2026-08-23）：PASS。**
+
+- RED：新增测试先因缺少 `NumberingOperationResult.cs` / `NumberingResultNotifier.cs` 触发 `CS2001`。
+- GREEN：加入四态结果模型和唯一通知策略；编号刷新改为内部结果返回，批量插图的文本/原生编号写入改为可观测的 `bool + error`，失败时不再进入成功通知分支。
+- 失败注入断言：`NumberingResultNotifierTests` 覆盖 success/no-op/partial/failure，partial/failure 均断言 success information 为空。
+- 验证：生产 Release MSBuild 0 错误；`WordTools.Tests` `140/140` 通过；当前源码重建 NumberingRefreshE2E/BatchInsertE2E 0 警告、0 错误；真实 Word `AC-N03`、`AC-B03`、`AC-B04` 均 PASS。
+- 未覆盖：真实 COM 写入异常注入尚未建立；目前已覆盖结果层和生产 API 的 fail-closed 分支，COM 异常现场由后续撤销/结束失败 Task 继续补强。
 
 - [ ] **Step 5: Commit**
 

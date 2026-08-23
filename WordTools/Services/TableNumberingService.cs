@@ -25,10 +25,17 @@ namespace WordTools.Services
         /// 刷新表格编号（从光标处开始检查更新）
         /// 自动检测光标位置，只处理光标行及之后的编号
         /// </summary>
-        public static void RefreshTableNumbering(Table tbl, Document doc, int alignment = 2, 
+        public static void RefreshTableNumbering(Table tbl, Document doc, int alignment = 2,
             Action<string> progressCallback = null)
         {
-            if (tbl == null || doc == null) return;
+            RefreshTableNumberingWithResult(tbl, doc, alignment, progressCallback);
+        }
+
+        internal static NumberingOperationResult RefreshTableNumberingWithResult(Table tbl, Document doc, int alignment = 2,
+            Action<string> progressCallback = null)
+        {
+            var result = new NumberingOperationResult();
+            if (tbl == null || doc == null) return result;
                 
             Application app = null;
             bool wasScreenUpdating = true;
@@ -184,13 +191,23 @@ namespace WordTools.Services
                                     string updateError;
                                     if (!UpdateCellNumber(tbl.Cell(row, col), currentNum, null, out updateError))
                                     {
-                                        SafeIgnore(
-                                            new InvalidOperationException(updateError ?? "编号更新失败"),
-                                            "表格操作失败");
+                                        result.RecordFailure(string.Format(
+                                            "第 {0} 行第 {1} 列：{2}",
+                                            row,
+                                            col,
+                                            updateError ?? "编号更新失败"));
+                                    }
+                                    else
+                                    {
+                                        result.RecordSuccess();
+                                        cellsUpdated++;
                                     }
                                 }
-                                catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
-                                cellsUpdated++;
+                                catch (Exception ex)
+                                {
+                                    result.RecordFailure(string.Format(
+                                        "第 {0} 行第 {1} 列：{2}", row, col, ex.Message));
+                                }
                             }
                                     
                             // 每50行做一次DoEvents
@@ -200,7 +217,7 @@ namespace WordTools.Services
         
                         progressCallback?.Invoke(string.Format("编号刷新完成！(快速路径, 更新{0}个编号, 耗时{1:F2}s)",
                             cellsUpdated, (DateTime.Now - startTime).TotalSeconds));
-                        return;
+                        return result;
                     }
         
                     // 如果所有编号都正确，直接返回
@@ -208,7 +225,7 @@ namespace WordTools.Services
                     {
                         progressCallback?.Invoke(string.Format("编号已是最新，无需更新 (快速路径, 耗时 {0:F2}s)", 
                             (DateTime.Now - startTime).TotalSeconds));
-                        return;
+                        return result;
                     }
                 }
         
@@ -384,7 +401,8 @@ namespace WordTools.Services
                         catch (Exception ex)
                         {
                             progressCallback?.Invoke("编号刷新失败: " + ex.Message);
-                            return;
+                            result.RecordFailure("创建原生编号会话失败: " + ex.Message);
+                            return result;
                         }
                     }
                     bool writeFailed = false;
@@ -422,13 +440,21 @@ namespace WordTools.Services
                                     nativeSession,
                                     out writeError))
                                 {
+                                    result.RecordFailure(string.Format(
+                                        "第 {0} 行第 {1} 列：{2}",
+                                        row,
+                                        col,
+                                        writeError ?? "编号更新失败"));
                                     writeFailed = true;
                                     break;
                                 }
+                                result.RecordSuccess();
                             }
                             catch (Exception ex)
                             {
                                 writeError = ex.Message;
+                                result.RecordFailure(string.Format(
+                                    "第 {0} 行第 {1} 列：{2}", row, col, writeError));
                                 writeFailed = true;
                                 break;
                             }
@@ -450,12 +476,12 @@ namespace WordTools.Services
                     if (writeFailed)
                     {
                         progressCallback?.Invoke("编号刷新失败: " + (writeError ?? "未知写入错误"));
-                        return;
+                        return result;
                     }
 
                     progressCallback?.Invoke(string.Format("编号刷新完成！(更新{0}个编号, 耗时{1:F2}s)",
                         totalCellsToUpdate, (DateTime.Now - startTime).TotalSeconds));
-                    return;
+                    return result;
                 }
 
                 // === 慢速路径：编号值都正确或有遗漏的描述行，检查结构是否需要增删 ===
@@ -478,7 +504,10 @@ namespace WordTools.Services
                             catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
                         }
                     }
-                    catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+                    catch (Exception ex)
+                    {
+                        result.RecordFailure("重新编号失败: " + ex.Message);
+                    }
                 }
 
                 // 临时启用ScreenUpdating让状态栏可见
@@ -642,12 +671,12 @@ namespace WordTools.Services
                                             catch (Exception ex)
                                             {
                                                 writeError = ex.Message;
+                                                result.RecordFailure("创建原生编号会话失败: " + writeError);
                                                 writeFailed = true;
                                                 break;
                                             }
                                         }
 
-                                        cellsProcessed++;
                                         try
                                         {
                                             if (!SetCellNumber(
@@ -657,13 +686,22 @@ namespace WordTools.Services
                                                 nativeSession,
                                                 out writeError))
                                             {
+                                                result.RecordFailure(string.Format(
+                                                    "第 {0} 行第 {1} 列：{2}",
+                                                    row,
+                                                    col,
+                                                    writeError ?? "编号更新失败"));
                                                 writeFailed = true;
                                                 break;
                                             }
+                                            result.RecordSuccess();
+                                            cellsProcessed++;
                                         }
                                         catch (Exception ex)
                                         {
                                             writeError = ex.Message;
+                                            result.RecordFailure(string.Format(
+                                                "第 {0} 行第 {1} 列：{2}", row, col, writeError));
                                             writeFailed = true;
                                             break;
                                         }
@@ -699,7 +737,7 @@ namespace WordTools.Services
                         if (writeFailed)
                         {
                             progressCallback?.Invoke("编号刷新失败: " + (writeError ?? "未知写入错误"));
-                            return;
+                            return result;
                         }
                         
                         // 更新完成后让出UI线程
@@ -740,6 +778,8 @@ namespace WordTools.Services
                 }
                 catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
             }
+
+            return result;
         }
 
         /// <summary>
@@ -1440,26 +1480,40 @@ namespace WordTools.Services
         /// <summary>
         /// 在指定单元格插入 Word 原生列表编号（实验性）
         /// </summary>
-        public static void InsertNativeNumber(Table tbl, int row, int col, Document doc,
+        public static bool InsertNativeNumber(Table tbl, int row, int col, Document doc,
             WdParagraphAlignment alignment, int number)
         {
+            return TryInsertNativeNumber(tbl, row, col, doc, alignment, number, out _);
+        }
+
+        internal static bool TryInsertNativeNumber(Table tbl, int row, int col, Document doc,
+            WdParagraphAlignment alignment, int number, out string error)
+        {
+            error = null;
             if (tbl == null || doc == null)
             {
-                return;
+                error = "表格或文档为空";
+                return false;
             }
 
             try
             {
                 Cell cell = tbl.Cell(row, col);
-                string error;
                 if (!SetNativeCellNumber(cell, number, alignment, null, out error))
                 {
-                    SafeIgnore(
-                        new InvalidOperationException(error ?? "原生编号写入失败"),
-                        "设置原生列表编号失败");
+                    error = error ?? "原生编号写入失败";
+                    SafeIgnore(new InvalidOperationException(error), "设置原生列表编号失败");
+                    return false;
                 }
+
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "插入原生列表编号失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "插入原生列表编号失败");
+                return false;
+            }
         }
 
         /// <summary>
@@ -1480,9 +1534,18 @@ namespace WordTools.Services
         /// <param name="number">编号值</param>
         /// <param name="skipFieldCheck">是否跳过 SEQ 域检查（新插入的行可设为 true 以提升性能）</param>
         /// <param name="numberPosition">编号位置（1=在前，2=在后）</param>
-        public static void InsertNumberText(Table tbl, int row, int col,
+        public static bool InsertNumberText(Table tbl, int row, int col,
             WdParagraphAlignment alignment, int number, bool skipFieldCheck = false, int numberPosition = 1)
         {
+            return TryInsertNumberText(
+                tbl, row, col, alignment, number, skipFieldCheck, numberPosition, out _);
+        }
+
+        internal static bool TryInsertNumberText(Table tbl, int row, int col,
+            WdParagraphAlignment alignment, int number, bool skipFieldCheck, int numberPosition,
+            out string error)
+        {
+            error = null;
             try
             {
                 Cell cell = tbl.Cell(row, col);
@@ -1536,8 +1599,14 @@ namespace WordTools.Services
                 cellRange = cell.Range;
                 cellRange.SetRange(cellRange.Start, cellRange.End - 1);
                 cellRange.ParagraphFormat.Alignment = alignment;
+                return true;
             }
-            catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                SafeIgnore(ex, "表格操作失败");
+                return false;
+            }
         }
 
         /// <summary>

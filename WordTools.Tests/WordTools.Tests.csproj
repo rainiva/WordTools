@@ -37,6 +37,8 @@
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormatSignals.cs" Link="Services\Numbering\NumberingFormatSignals.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormatClassifier.cs" Link="Services\Numbering\NumberingFormatClassifier.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NativeNumberingPolicy.cs" Link="Services\Numbering\NativeNumberingPolicy.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingOperationResult.cs" Link="Services\Numbering\NumberingOperationResult.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingResultNotifier.cs" Link="Services\Numbering\NumberingResultNotifier.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="..\WordTools\Services\ConfigService.cs" Link="Services\ConfigService.cs" />
     <Compile Include="..\WordTools\Services\NumberingUndoRunner.cs" Link="Services\NumberingUndoRunner.cs" />
