@@ -1487,7 +1487,7 @@ internal sealed class BatchInsertRequest
 
 ### Task 3.3 execution record（2026-08-23）
 
-- 结构结果：`ProgressService.cs` 76 行；`BatchInsertExecutor.cs` 411 行；新增 `BatchInsertRunCoordinator` 统一两种入口的生命周期。文件夹入口保留根目录/子目录分组和标题行，选中文件入口生成单组；每次运行只创建一次 `ImageInsertionBatchContext`，`BatchInsertExecutor.Execute` 只调用一次，`_perfController.Exit` 仍在 `finally`。
+- 结构结果：`ProgressService.cs` 76 行；`BatchInsertExecutor.cs` 412 行；新增 `BatchInsertRunCoordinator` 统一两种入口的生命周期。文件夹入口保留根目录/子目录分组和标题行，选中文件入口生成单组；每次运行只创建一次 `ImageInsertionBatchContext`，`BatchInsertExecutor.Execute` 只调用一次，`_perfController.Exit` 仍在 `finally`。
 - 提交：`19a7134`（统一生命周期）、`07a66f7`（保持旧路径的 COM 文档访问次数、选中文件 `t3` 计时和分组引用释放）。
 - 构建与测试：生产 Release MSBuild 0 错误；四个 E2E 项目非增量 Release 构建均 0 warning/0 error；`WordTools.Tests` 147/147；默认 Python 回归 150 passed、52 deselected。
 - 真实 Word headless 收据：AC-B01～B12、AC-F01/F02、AC-PREFLIGHT-EMPTY、AC-PREFLIGHT-DECLINE 全部 `pass=true`，收据 `git_commit=07a66f7`、`git_status_clean=true`。预检两例 before/after 语义快照 SHA-256 相同；取消例成功插入 3 张并显示取消警告。
