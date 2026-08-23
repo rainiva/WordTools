@@ -1078,7 +1078,7 @@ $dllItem = Get-Item -LiteralPath $wordToolsDll
 - 验证：PowerShell 7 个脚本解析全部通过；helper/凭据/构建退出码测试 `4 passed`；默认 pytest 非集成集合 `132 passed, 52 deselected`；NumberingRefreshE2E 重建 `0 warning/0 error`。
 - 真实入口：默认重建后的 `Matrix.NumberingRefresh.ps1 -CaseId AC-N04` 与 `Matrix.BatchInsert.ps1 -CaseId AC-B03` 均 `pass=true`，结果包含 DLL/各自 E2E SHA-256、UTC、commit 和 `git_status_clean=false`（因为提交前仍有本次变更）。执行后未残留 WINWORD 进程。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add automation/ps automation/dotnet/NumberingRefreshE2E/Program.cs
