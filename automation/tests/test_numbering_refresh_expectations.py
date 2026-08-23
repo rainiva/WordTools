@@ -167,3 +167,39 @@ def test_evaluate_ac_n02_fails_without_cleared_flag():
         },
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_n03_native_numbering_passes():
+    result = evaluate_numbering_refresh_case(
+        "AC-N03",
+        {
+            "case_id": "AC-N03",
+            "pass": True,
+            "inline_shape_count": 4,
+            "has_native_list_numbering": True,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_n03_fails_without_native_list():
+    result = evaluate_numbering_refresh_case(
+        "AC-N03",
+        {
+            "case_id": "AC-N03",
+            "pass": True,
+            "inline_shape_count": 4,
+            "has_native_list_numbering": False,
+            "corrupted": True,
+            "had_gap_before_refresh": True,
+            "has_sequential_numbered_descriptions": True,
+            "refresh_success_seen": True,
+            "informations": ["表格编号已刷新完成！"],
+        },
+    )
+    assert result["pass"] is False

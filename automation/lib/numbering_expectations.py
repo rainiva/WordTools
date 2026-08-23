@@ -74,6 +74,31 @@ def _evaluate_ac_n01a_guard(case_id: str, result: dict[str, Any]) -> dict[str, A
     return base
 
 
+def _evaluate_ac_n03_native_numbering(result: dict[str, Any]) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "case_id": "AC-N03",
+        "pass": False,
+        "details": [],
+    }
+
+    if int(result.get("inline_shape_count", 0)) != 4:
+        base["details"].append("expected 4 inline shapes after native insert")
+        return base
+
+    if not bool(result.get("has_native_list_numbering")):
+        base["details"].append("expected has_native_list_numbering=true after insert")
+        return base
+
+    state = _evaluate_ac_n01_document_state(result)
+    if not state["pass"]:
+        base["details"] = list(state.get("details") or [])
+        return base
+
+    base["pass"] = True
+    base["details"].append("native insert + refresh restores sequential numbering")
+    return base
+
+
 def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
     """Evaluate headless numbering refresh E2E payload (AC-N01 / AC-N01a)."""
     case_id = case_id.upper()
@@ -122,6 +147,15 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
         if not state["pass"]:
             base["details"] = list(state.get("details") or [])
         return base
+
+    if case_id == "AC-N03":
+        if not bool(result.get("pass")):
+            base["details"].append("runner reported pass=false")
+            if result.get("error"):
+                base["details"].append(str(result["error"]))
+            return base
+
+        return _evaluate_ac_n03_native_numbering(result)
 
     if case_id != "AC-N01":
         base["details"].append(f"unsupported case: {case_id}")

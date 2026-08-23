@@ -24,6 +24,8 @@ namespace WordTools.Services
 
         public bool NeedAutoNumbering { get; set; }
 
+        public bool UseNativeNumbering { get; set; }
+
         public bool IncludeRootImages { get; set; } = true;
 
         public bool IncludeSubFolderImages { get; set; } = true;

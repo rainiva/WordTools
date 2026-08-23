@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
@@ -1026,38 +1027,106 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 从单元格提取编号值（支持纯文本和旧版SEQ域两种格式，向后兼容）
+        /// 从单元格提取编号值（支持原生 ListFormat、纯文本和旧版 SEQ 域）
         /// </summary>
         private static int? ExtractNumberFromCell(Cell cell)
         {
             try
             {
-                // 优化：先检查纯文本编号（快速路径，G方案文档）
-                // 纯文本检查比 Fields 遍历快得多
-                Range r = cell.Range;
-                r.SetRange(r.Start, r.End - 1);
-                string text = (r.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
-                var m = Regex.Match(text, @"^(\d+)\.");
-                if (m.Success && int.TryParse(m.Groups[1].Value, out int val))
-                    return val;
-                
-                // 再检查 SEQ 域（慢速路径，旧文档兼容）
-                // 注意：在 G 方案下大部分文档不会走到这里
-                foreach (Field f in cell.Range.Fields)
+                var signals = CollectFormatSignals(cell);
+                var format = NumberingFormatClassifier.Classify(signals);
+
+                if (format == NumberingFormat.Native)
                 {
-                    if (f.Type == WdFieldType.wdFieldSequence)
-                    {
-                        string resultText = f.Result != null ? f.Result.Text : null;
-                        if (!string.IsNullOrEmpty(resultText))
-                        {
-                            var match = Regex.Match(resultText.Trim(), @"^(\d+)");
-                            if (match.Success && int.TryParse(match.Groups[1].Value, out int num))
-                                return num;
-                        }
-                    }
+                    return ExtractNativeListValue(cell);
+                }
+
+                if (format == NumberingFormat.PlainText
+                    && NumberingTextParser.TryParseLeadingNumber(signals.CellText, out int plainNumber))
+                {
+                    return plainNumber;
+                }
+
+                if (format == NumberingFormat.LegacySeq)
+                {
+                    return ExtractSeqFieldNumber(cell);
                 }
             }
             catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+            return null;
+        }
+
+        internal static NumberingFormatSignals CollectFormatSignals(Cell cell)
+        {
+            bool hasListFormat = false;
+            bool hasSeqField = false;
+            string cellText = string.Empty;
+
+            try
+            {
+                Range range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+                cellText = (range.Text ?? string.Empty)
+                    .Replace("\r", string.Empty)
+                    .Replace("\n", string.Empty)
+                    .Replace("\a", string.Empty)
+                    .Trim();
+
+                hasListFormat = range.ListFormat.ListType != WdListType.wdListNoNumbering;
+            }
+            catch (Exception ex) { SafeIgnore(ex, "收集编号格式信号失败"); }
+
+            try
+            {
+                foreach (Field field in cell.Range.Fields)
+                {
+                    if (field.Type == WdFieldType.wdFieldSequence)
+                    {
+                        hasSeqField = true;
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex) { SafeIgnore(ex, "收集 SEQ 域信号失败"); }
+
+            return new NumberingFormatSignals(hasListFormat, hasSeqField, cellText);
+        }
+
+        private static int? ExtractNativeListValue(Cell cell)
+        {
+            try
+            {
+                Range range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+                if (range.ListFormat.ListType == WdListType.wdListNoNumbering)
+                {
+                    return null;
+                }
+
+                return range.ListFormat.ListValue;
+            }
+            catch (Exception ex)
+            {
+                SafeIgnore(ex, "读取原生列表编号失败");
+                return null;
+            }
+        }
+
+        private static int? ExtractSeqFieldNumber(Cell cell)
+        {
+            foreach (Field field in cell.Range.Fields)
+            {
+                if (field.Type == WdFieldType.wdFieldSequence)
+                {
+                    string resultText = field.Result != null ? field.Result.Text : null;
+                    if (!string.IsNullOrEmpty(resultText)
+                        && NumberingTextParser.TryParseLeadingNumber(resultText.Trim(), out int seqNumber))
+                    {
+                        return seqNumber;
+                    }
+                }
+            }
+
             return null;
         }
 
@@ -1069,6 +1138,13 @@ namespace WordTools.Services
         {
             try
             {
+                var format = NumberingFormatClassifier.Classify(CollectFormatSignals(cell));
+                if (format == NumberingFormat.Native)
+                {
+                    UpdateNativeCellNumber(cell, number);
+                    return;
+                }
+
                 Range r = cell.Range;
                 r.SetRange(r.Start, r.End - 1);
                 string text = (r.Text ?? "").Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
@@ -1088,6 +1164,26 @@ namespace WordTools.Services
             catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
         }
 
+        private static void UpdateNativeCellNumber(Cell cell, int number)
+        {
+            try
+            {
+                Range range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+                if (range.ListFormat.ListType == WdListType.wdListNoNumbering)
+                {
+                    SetNativeCellNumber(cell, number, range.ParagraphFormat.Alignment);
+                    return;
+                }
+
+                if (range.ListFormat.ListValue != number)
+                {
+                    range.ListFormat.ListValue = number;
+                }
+            }
+            catch (Exception ex) { SafeIgnore(ex, "更新原生列表编号失败"); }
+        }
+
         /// <summary>
         /// 将单元格编号设为指定值（纯文本方式）
         /// 如果有旧版SEQ域则先删除，然后写入 "N. 原文" 格式
@@ -1096,6 +1192,13 @@ namespace WordTools.Services
         {
             try
             {
+                var format = NumberingFormatClassifier.Classify(CollectFormatSignals(cell));
+                if (format == NumberingFormat.Native)
+                {
+                    SetNativeCellNumber(cell, number, alignment);
+                    return;
+                }
+
                 Range r = cell.Range;
                 r.SetRange(r.Start, r.End - 1);
                 
@@ -1128,6 +1231,71 @@ namespace WordTools.Services
                 r.ParagraphFormat.Alignment = alignment;
             }
             catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+        }
+
+        private static void SetNativeCellNumber(Cell cell, int number, WdParagraphAlignment alignment)
+        {
+            try
+            {
+                Range range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+
+                string existingText = (range.Text ?? string.Empty)
+                    .Replace("\r", string.Empty)
+                    .Replace("\n", string.Empty)
+                    .Replace("\a", string.Empty)
+                    .Trim();
+                existingText = NumberingTextParser.PrepareCellTextForNativeNumbering(existingText);
+
+                try { range.ListFormat.RemoveNumbers(); } catch (Exception ex) { SafeIgnore(ex, "清除原生列表编号失败"); }
+
+                for (int i = range.Fields.Count; i >= 1; i--)
+                {
+                    try
+                    {
+                        if (range.Fields[i].Type == WdFieldType.wdFieldSequence)
+                        {
+                            range.Fields[i].Delete();
+                        }
+                    }
+                    catch (Exception ex) { SafeIgnore(ex, "删除 SEQ 域失败"); }
+                }
+
+                range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+                range.Text = existingText;
+
+                range = cell.Range;
+                range.SetRange(range.Start, range.End - 1);
+
+                Document doc = range.Document;
+                Application app = doc.Application;
+                ListTemplate template = app.ListGalleries[WdListGalleryType.wdNumberGallery].ListTemplates[1];
+                range.ListFormat.ApplyListTemplate(template, false);
+                range.ListFormat.ListLevelNumber = 1;
+                range.ListFormat.ListValue = number;
+                range.ParagraphFormat.Alignment = alignment;
+            }
+            catch (Exception ex) { SafeIgnore(ex, "设置原生列表编号失败"); }
+        }
+
+        /// <summary>
+        /// 在指定单元格插入 Word 原生列表编号（实验性）
+        /// </summary>
+        public static void InsertNativeNumber(Table tbl, int row, int col, Document doc,
+            WdParagraphAlignment alignment, int number)
+        {
+            if (tbl == null || doc == null)
+            {
+                return;
+            }
+
+            try
+            {
+                Cell cell = tbl.Cell(row, col);
+                SetNativeCellNumber(cell, number, alignment);
+            }
+            catch (Exception ex) { SafeIgnore(ex, "插入原生列表编号失败"); }
         }
 
         /// <summary>
@@ -1225,17 +1393,11 @@ namespace WordTools.Services
         /// </summary>
         internal static int? ExtractNumberFromCellText(string cellText)
         {
-            if (string.IsNullOrEmpty(cellText)) return null;
-
-            // 匹配以数字开头，后跟点号或括号的格式（如 "1.", "2)", "3 " 等）
-            var match = Regex.Match(cellText, @"^(\d+)");
-            if (match.Success)
+            if (NumberingTextParser.TryParseLeadingNumber(cellText, out int number))
             {
-                if (int.TryParse(match.Groups[1].Value, out int number))
-                {
-                    return number;
-                }
+                return number;
             }
+
             return null;
         }
 

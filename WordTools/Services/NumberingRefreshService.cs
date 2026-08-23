@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using WordTools.Services.Abstractions;
+using WordTools.Services.Adapters;
 
 namespace WordTools.Services
 {
@@ -49,17 +50,21 @@ namespace WordTools.Services
                 _appContext.SetStatusBar("正在刷新编号...");
                 _appContext.DoEvents();
 
-                TableNumberingService.RefreshTableNumbering(tbl, doc, 2, status =>
+                var undoContext = new WordUndoRecordContext(application);
+                NumberingUndoRunner.RunRefresh(undoContext, () =>
                 {
-                    try
+                    TableNumberingService.RefreshTableNumbering(tbl, doc, 2, status =>
                     {
-                        _appContext.SetStatusBar(status);
-                        _appContext.DoEvents();
-                    }
-                    catch (COMException)
-                    {
-                        // Word 可能处于繁忙或关闭状态，忽略状态栏更新失败
-                    }
+                        try
+                        {
+                            _appContext.SetStatusBar(status);
+                            _appContext.DoEvents();
+                        }
+                        catch (COMException)
+                        {
+                            // Word 可能处于繁忙或关闭状态，忽略状态栏更新失败
+                        }
+                    });
                 });
 
                 try

@@ -56,6 +56,7 @@ namespace WordTools.Services
                 IncludeRootImages = preset.IncludeRootImages,
                 IncludeSubFolderImages = preset.IncludeSubFolderImages,
                 NeedAutoNumbering = preset.NeedAutoNumbering,
+                UseNativeNumbering = preset.UseNativeNumbering,
                 NumberAlignment = preset.NumberAlignment,
                 NumberPosition = preset.NumberPosition,
             };

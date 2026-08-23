@@ -95,7 +95,7 @@ namespace WordTools.Services
         public void InsertPhotosWithProgress(string folderPath, float minHeight,
             bool needDescription, bool useFileNameAsDescription, bool useFolderNameAsDescription,
             bool includeRootImages, bool includeSubFolderImages,
-            bool needAutoNumbering, int numberAlignment = 2, int numberPosition = 1)
+            bool needAutoNumbering, bool useNativeNumbering = false, int numberAlignment = 2, int numberPosition = 1)
         {
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -117,9 +117,16 @@ namespace WordTools.Services
             DateTime startTime = DateTime.Now;
             Table tbl = null;
             int startRow = 0;
+            NumberingUndoSession numberingUndoSession = null;
 
             try
             {
+                if (needAutoNumbering)
+                {
+                    numberingUndoSession = new NumberingUndoSession(
+                        new WordUndoRecordContext(_appContext.Application));
+                }
+
                 // 验证表格
                 var selection = _appContext.Application.Selection;
                 if (!TableService.IsSelectionInTable(selection))
@@ -174,6 +181,11 @@ namespace WordTools.Services
                 
                 if (needClearNumbering)
                 {
+                    if (needAutoNumbering)
+                    {
+                        numberingUndoSession?.BeforeNumberingWrite();
+                    }
+
                     TableNumberingService.ClearTableNumbering(tbl, startRow);
                 }
                 else
@@ -257,7 +269,7 @@ namespace WordTools.Services
                     // 处理文件
                     ProcessFileBatch(imageFiles.RootFiles, tbl, ref rowIndex, minHeight, needDescription,
                         useFileNameAsDescription, useFolderNameAsDescription, rootFolderName, ref processedCount, ref successCount, ref failCount,
-                        totalFiles, startTime, needAutoNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext);
+                        totalFiles, startTime, needAutoNumbering, useNativeNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext, numberingUndoSession);
                 }
 
                 // 处理子文件夹
@@ -278,7 +290,7 @@ namespace WordTools.Services
 
                             ProcessFileBatch(subFiles, tbl, ref rowIndex, minHeight, needDescription,
                                 useFileNameAsDescription, useFolderNameAsDescription, subfolderName, ref processedCount, ref successCount, ref failCount,
-                                totalFiles, startTime, needAutoNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext);
+                                totalFiles, startTime, needAutoNumbering, useNativeNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext, numberingUndoSession);
 
                             // 释放引用，帮助垃圾回收
                             imageFiles.SubfolderFiles[subfolder] = null;
@@ -435,6 +447,7 @@ namespace WordTools.Services
                 });
 
                 _activeDiagnostics = null;
+                numberingUndoSession?.Dispose();
             }
         }
 
@@ -447,7 +460,7 @@ namespace WordTools.Services
         /// </summary>
         public void InsertSelectedPhotosWithProgress(string[] files, float minHeight,
             bool needDescription, bool useFileNameAsDescription, bool useFolderNameAsDescription,
-            bool needAutoNumbering, int numberAlignment = 2, int numberPosition = 1)
+            bool needAutoNumbering, bool useNativeNumbering = false, int numberAlignment = 2, int numberPosition = 1)
         {
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -471,9 +484,16 @@ namespace WordTools.Services
             string sourcePath = files != null && files.Length > 0
                 ? FileService.GetParentFolder(files[0])
                 : "";
+            NumberingUndoSession numberingUndoSession = null;
 
             try
             {
+                if (needAutoNumbering)
+                {
+                    numberingUndoSession = new NumberingUndoSession(
+                        new WordUndoRecordContext(_appContext.Application));
+                }
+
                 // 验证表格
                 var selection = _appContext.Application.Selection;
                 if (!TableService.IsSelectionInTable(selection))
@@ -534,6 +554,11 @@ namespace WordTools.Services
                 
                 if (needClearNumbering)
                 {
+                    if (needAutoNumbering)
+                    {
+                        numberingUndoSession?.BeforeNumberingWrite();
+                    }
+
                     TableNumberingService.ClearTableNumbering(tbl, startRow);
                 }
                 else
@@ -570,7 +595,7 @@ namespace WordTools.Services
                 string folderName = FileService.GetFolderName(FileService.GetParentFolder(files[0]));
                 ProcessFileBatch(files, tbl, ref rowIndex, minHeight, needDescription,
                     useFileNameAsDescription, useFolderNameAsDescription, folderName, ref processedCount, ref successCount, ref failCount,
-                    totalFiles, startTime, needAutoNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext);
+                    totalFiles, startTime, needAutoNumbering, useNativeNumbering, wdAlignment, numberPosition, ref isFirstSeqField, ref currentNumber, failedFiles, mergedCellRows, overwriteWarnings, batchContext, numberingUndoSession);
                 t4 = sw.ElapsedMilliseconds;
 
                 stopwatch.Stop();
@@ -714,6 +739,7 @@ namespace WordTools.Services
                 });
 
                 _activeDiagnostics = null;
+                numberingUndoSession?.Dispose();
             }
         }
 
@@ -729,14 +755,17 @@ namespace WordTools.Services
             string folderName,
             ref int processedCount, ref int successCount, ref int failCount,
             int totalFiles, DateTime startTime,
-            bool needAutoNumbering, WdParagraphAlignment numberAlignment, int numberPosition,
+            bool needAutoNumbering, bool useNativeNumbering, WdParagraphAlignment numberAlignment, int numberPosition,
             ref bool isFirstSeqField, ref int currentNumber,
             List<(string fileName, string errorReason)> failedFiles = null,
             List<int> mergedCellRows = null,
             List<string> overwriteWarnings = null,
-            ImageInsertionBatchContext batchContext = null)
+            ImageInsertionBatchContext batchContext = null,
+            NumberingUndoSession numberingUndoSession = null)
         {
             var currentRowFiles = new List<string>();
+            Document batchDocument = null;
+            try { batchDocument = tbl.Range.Document; } catch (Exception ex) { SafeIgnore(ex, "获取表格文档失败"); }
 
             // 性能优化：缓存行数，避免重复 COM 调用
             int cachedRowCount = tbl.Rows.Count;
@@ -892,9 +921,10 @@ namespace WordTools.Services
                                 TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths);
                                 if (needAutoNumbering)
                                 {
+                                    numberingUndoSession?.BeforeNumberingWrite();
                                     for (int col = 1; col <= 2; col++)
                                     {
-                                        try { TableNumberingService.InsertNumberText(tbl, descriptionRow, col, numberAlignment, currentNumber, true, numberPosition); }
+                                        try { ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition); }
                                         catch (Exception ex) { SafeIgnore(ex, "插入编号文本失败"); }
                                         currentNumber++;
                                     }
@@ -915,9 +945,10 @@ namespace WordTools.Services
                                 TableService.InsertDescriptionRow(tbl, ref rowIndex);
                                 if (needAutoNumbering)
                                 {
+                                    numberingUndoSession?.BeforeNumberingWrite();
                                     for (int col = 1; col <= 2; col++)
                                     {
-                                        try { TableNumberingService.InsertNumberText(tbl, rowIndex, col, numberAlignment, currentNumber, true, numberPosition); }
+                                        try { ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition); }
                                         catch (Exception ex) { SafeIgnore(ex, "插入编号文本失败"); }
                                         currentNumber++;
                                     }
@@ -1011,9 +1042,10 @@ namespace WordTools.Services
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
+                    numberingUndoSession?.BeforeNumberingWrite();
                     for (int col = 1; col <= 2; col++)
                     {
-                        try { TableNumberingService.InsertNumberText(tbl, descriptionRow, col, numberAlignment, currentNumber, true, numberPosition); }
+                        try { ApplyCellNumbering(tbl, descriptionRow, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition); }
                         catch (Exception ex) { SafeIgnore(ex, "插入编号文本失败"); }
                         currentNumber++; // 每列递增
                     }
@@ -1034,9 +1066,10 @@ namespace WordTools.Services
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
+                    numberingUndoSession?.BeforeNumberingWrite();
                     for (int col = 1; col <= 2; col++)
                     {
-                        try { TableNumberingService.InsertNumberText(tbl, rowIndex, col, numberAlignment, currentNumber, true, numberPosition); }
+                        try { ApplyCellNumbering(tbl, rowIndex, col, batchDocument, useNativeNumbering, numberAlignment, currentNumber, numberPosition); }
                         catch (Exception ex) { SafeIgnore(ex, "插入编号文本失败"); }
                         currentNumber++; // 每列递增
                     }
@@ -1055,6 +1088,22 @@ namespace WordTools.Services
         }
 
         #endregion
+
+        private static void ApplyCellNumbering(Table tbl, int row, int col, Document doc,
+            bool useNativeNumbering, WdParagraphAlignment alignment, int number, int numberPosition)
+        {
+            if (useNativeNumbering)
+            {
+                if (doc != null)
+                {
+                    TableNumberingService.InsertNativeNumber(tbl, row, col, doc, alignment, number);
+                }
+            }
+            else
+            {
+                TableNumberingService.InsertNumberText(tbl, row, col, alignment, number, true, numberPosition);
+            }
+        }
 
         #region 状态栏更新
 

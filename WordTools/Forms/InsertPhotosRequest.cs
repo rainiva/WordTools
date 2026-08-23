@@ -18,6 +18,7 @@ namespace WordTools.Forms
         public bool IncludeRootImages { get; set; }
         public bool IncludeSubFolderImages { get; set; }
         public bool NeedAutoNumbering { get; set; }
+        public bool UseNativeNumbering { get; set; }
         public int NumberAlignment { get; set; }
         public int NumberPosition { get; set; }
     }

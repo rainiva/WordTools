@@ -22,6 +22,7 @@ namespace WordTools.Services
         private const string CONFIG_KEY_AUTO_NUMBERING = "AutoNumbering";
         private const string CONFIG_KEY_NUMBER_ALIGNMENT = "NumberAlignment";
         private const string CONFIG_KEY_NUMBER_POSITION = "NumberPosition";
+        private const string CONFIG_KEY_USE_NATIVE_NUMBERING = "UseNativeNumbering";
         private const string CONFIG_KEY_ENABLE_DETAILED_LOGGING = "EnableDetailedLogging";
         private const string CONFIG_KEY_ENABLE_BENCHMARK_LOGGING = "EnableBenchmarkLogging";
 
@@ -410,6 +411,22 @@ namespace WordTools.Services
         public static void SaveNumberPosition(int position)
         {
             SetRegistryValue(CONFIG_KEY_NUMBER_POSITION, position.ToString());
+        }
+
+        /// <summary>
+        /// 获取是否启用 Word 原生编号（实验性）
+        /// </summary>
+        public static bool GetUseNativeNumbering()
+        {
+            return GetRegistryValue(CONFIG_KEY_USE_NATIVE_NUMBERING) == "True";
+        }
+
+        /// <summary>
+        /// 保存是否启用 Word 原生编号（实验性）
+        /// </summary>
+        public static void SaveUseNativeNumbering(bool value)
+        {
+            SetRegistryValue(CONFIG_KEY_USE_NATIVE_NUMBERING, value ? "True" : "False");
         }
 
         #endregion

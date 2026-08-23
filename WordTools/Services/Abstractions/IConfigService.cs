@@ -26,6 +26,8 @@ namespace WordTools.Services.Abstractions
         void SaveNumberAlignment(int value, Document doc = null);
         int GetNumberPosition(Document doc = null);
         void SaveNumberPosition(int value, Document doc = null);
+        bool GetUseNativeNumbering(Document doc = null);
+        void SaveUseNativeNumbering(bool value, Document doc = null);
         bool GetDetailedLoggingEnabled();
         void SaveDetailedLoggingEnabled(bool value);
         bool GetBenchmarkLoggingEnabled();

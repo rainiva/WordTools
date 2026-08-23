@@ -105,6 +105,7 @@
     <Compile Include="Services\Abstractions\INotificationService.cs" />
     <Compile Include="Services\Abstractions\IDocumentContext.cs" />
     <Compile Include="Services\Abstractions\IWordApplicationContext.cs" />
+    <Compile Include="Services\Abstractions\IUndoRecordContext.cs" />
     <Compile Include="Services\Adapters\ProgressFormAdapter.cs" />
     <Compile Include="Services\Adapters\FailureDetailsFormAdapter.cs" />
     <Compile Include="Services\Adapters\MessageBoxNotificationService.cs" />
@@ -120,6 +121,15 @@
     <Compile Include="Services\InsertPhotosAutomationFormPreset.cs" />
     <Compile Include="Services\Adapters\WordDocumentContext.cs" />
     <Compile Include="Services\Adapters\WordApplicationContext.cs" />
+    <Compile Include="Services\Adapters\WordUndoRecordContext.cs" />
+    <Compile Include="Services\WordUndoScope.cs" />
+    <Compile Include="Services\Numbering\NumberingTextParser.cs" />
+    <Compile Include="Services\Numbering\NumberingFormat.cs" />
+    <Compile Include="Services\Numbering\NumberingFormatSignals.cs" />
+    <Compile Include="Services\Numbering\NumberingFormatClassifier.cs" />
+    <Compile Include="Services\Numbering\NativeNumberingPolicy.cs" />
+    <Compile Include="Services\NumberingUndoRunner.cs" />
+    <Compile Include="Services\NumberingUndoSession.cs" />
     <Compile Include="Services\ConfigService.cs" />
     <Compile Include="Services\BenchmarkLogService.cs" />
     <Compile Include="Services\FileService.cs" />
@@ -131,6 +141,7 @@
     <Compile Include="Services\InsertionSummaryFormatter.cs" />
     <Compile Include="Services\LoggingOptionsStateController.cs" />
     <Compile Include="Services\ProgressFormStateController.cs" />
+    <Compile Include="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="Services\InsertPhotosOrchestrator.cs" />
     <Compile Include="Services\NumberingRefreshService.cs" />
     <Compile Include="Services\TableService.cs" />

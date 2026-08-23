@@ -40,6 +40,7 @@ namespace WordTools.Forms
         private CheckBox chkIncludeRoot;
         private CheckBox chkIncludeSubFolder;
         private CheckBox chkAutoNumbering;
+        private CheckBox chkUseNativeNumbering;
         private RadioButton optNumberBeforeDesc;
         private RadioButton optNumberAfterDesc;
         private RadioButton optAlignLeft;
@@ -372,6 +373,20 @@ namespace WordTools.Forms
             pnlNumberPos.Controls.Add(optNumberAfterDesc);
 
             topPos += LINE_SPACING;
+
+            chkUseNativeNumbering = new CheckBox
+            {
+                Text = "Word 原生编号（实验性）",
+                Location = new DrawingPoint(S(15), topPos),
+                Size = new Size(S(200), CTRL_HEIGHT),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.Text,
+                BackColor = Theme.Colors.Background
+            };
+            chkUseNativeNumbering.CheckedChanged += NativeNumbering_CheckedChanged;
+            Controls.Add(chkUseNativeNumbering);
+
+            topPos += LINE_SPACING;
         }
 
         private void CreateAlignmentOptionsRow(ref int topPos)
@@ -485,6 +500,7 @@ namespace WordTools.Forms
                 chkIncludeRoot.Checked = ConfigService.GetIncludeRootImages(doc);
                 chkIncludeSubFolder.Checked = ConfigService.GetIncludeSubFolderImages(doc);
                 chkAutoNumbering.Checked = ConfigService.GetAutoNumbering();
+                chkUseNativeNumbering.Checked = ConfigService.GetUseNativeNumbering();
                 optAlignLeft.Checked = ConfigService.GetNumberAlignment() == 1;
                 optAlignCenter.Checked = !optAlignLeft.Checked;
                 optNumberAfterDesc.Checked = ConfigService.GetNumberPosition() == 2;
@@ -527,6 +543,7 @@ namespace WordTools.Forms
                 ConfigService.SaveIncludeRootImages(chkIncludeRoot.Checked, doc);
                 ConfigService.SaveIncludeSubFolderImages(chkIncludeSubFolder.Checked, doc);
                 ConfigService.SaveAutoNumbering(chkAutoNumbering.Checked);
+                ConfigService.SaveUseNativeNumbering(chkUseNativeNumbering.Checked);
                 ConfigService.SaveNumberAlignment(optAlignCenter.Checked ? 2 : 1);
             }
             catch (Exception ex)
@@ -547,6 +564,62 @@ namespace WordTools.Forms
         private void AutoNumbering_CheckedChanged(object sender, EventArgs e)
         {
             UpdateAutoNumberingState();
+        }
+
+        private void NativeNumbering_CheckedChanged(object sender, EventArgs e)
+        {
+            UpdateAutoNumberingState();
+        }
+
+        private InsertPhotosNumberingUiState BuildNumberingUiState()
+        {
+            return new InsertPhotosNumberingUiState
+            {
+                AutoNumbering = chkAutoNumbering.Checked,
+                UseNativeNumbering = chkUseNativeNumbering.Checked,
+                NumberPosition = optNumberAfterDesc.Checked ? 2 : 1
+            };
+        }
+
+        private void UpdateAutoNumberingState()
+        {
+            if (optNoDescription.Checked)
+            {
+                chkAutoNumbering.Enabled = false;
+                chkAutoNumbering.Checked = false;
+                chkAutoNumbering.ForeColor = Theme.Colors.TextDisabled;
+                chkUseNativeNumbering.Enabled = false;
+                chkUseNativeNumbering.Checked = false;
+                chkUseNativeNumbering.ForeColor = Theme.Colors.TextDisabled;
+                optNumberBeforeDesc.Enabled = false;
+                optNumberAfterDesc.Enabled = false;
+                optNumberBeforeDesc.ForeColor = Theme.Colors.TextDisabled;
+                optNumberAfterDesc.ForeColor = Theme.Colors.TextDisabled;
+                return;
+            }
+
+            chkAutoNumbering.Enabled = true;
+            chkAutoNumbering.ForeColor = Theme.Colors.Text;
+
+            bool numberingEnabled = chkAutoNumbering.Checked;
+            chkUseNativeNumbering.Enabled = numberingEnabled;
+            chkUseNativeNumbering.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            if (!numberingEnabled)
+            {
+                chkUseNativeNumbering.Checked = false;
+            }
+
+            var uiState = BuildNumberingUiState();
+            uiState.ApplyNativeNumberingConstraints();
+            if (uiState.NumberPosition == 1 && optNumberAfterDesc.Checked)
+            {
+                optNumberBeforeDesc.Checked = true;
+            }
+
+            optNumberBeforeDesc.Enabled = numberingEnabled;
+            optNumberAfterDesc.Enabled = uiState.NumberAfterDescEnabled;
+            optNumberBeforeDesc.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            optNumberAfterDesc.ForeColor = uiState.NumberAfterDescEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
         }
 
         private void ApplyAutomationFormPreset(InsertPhotosAutomationFormPreset preset)
@@ -591,34 +664,12 @@ namespace WordTools.Forms
             chkIncludeRoot.Checked = preset.IncludeRootImages;
             chkIncludeSubFolder.Checked = preset.IncludeSubFolderImages;
             chkAutoNumbering.Checked = preset.NeedAutoNumbering;
+            chkUseNativeNumbering.Checked = preset.UseNativeNumbering;
             optAlignLeft.Checked = preset.NumberAlignment == 1;
             optAlignCenter.Checked = preset.NumberAlignment != 1;
             optNumberBeforeDesc.Checked = preset.NumberPosition != 2;
             optNumberAfterDesc.Checked = preset.NumberPosition == 2;
-        }
-
-        private void UpdateAutoNumberingState()
-        {
-            if (optNoDescription.Checked)
-            {
-                chkAutoNumbering.Enabled = false;
-                chkAutoNumbering.Checked = false;
-                chkAutoNumbering.ForeColor = Theme.Colors.TextDisabled;
-                optNumberBeforeDesc.Enabled = false;
-                optNumberAfterDesc.Enabled = false;
-                optNumberBeforeDesc.ForeColor = Theme.Colors.TextDisabled;
-                optNumberAfterDesc.ForeColor = Theme.Colors.TextDisabled;
-                return;
-            }
-
-            chkAutoNumbering.Enabled = true;
-            chkAutoNumbering.ForeColor = Theme.Colors.Text;
-
-            bool numberingEnabled = chkAutoNumbering.Checked;
-            optNumberBeforeDesc.Enabled = numberingEnabled;
-            optNumberAfterDesc.Enabled = numberingEnabled;
-            optNumberBeforeDesc.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
-            optNumberAfterDesc.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            UpdateAutoNumberingState();
         }
 
         private void BtnBrowseFolder_Click(object sender, EventArgs e)
@@ -673,8 +724,11 @@ namespace WordTools.Forms
                 bool includeRootImages = chkIncludeRoot.Checked;
                 bool includeSubFolderImages = chkIncludeSubFolder.Checked;
                 bool needAutoNumbering = chkAutoNumbering.Checked;
+                bool useNativeNumbering = chkUseNativeNumbering.Checked;
+                var numberingUiState = BuildNumberingUiState();
+                numberingUiState.ApplyNativeNumberingConstraints();
                 int numberAlignment = optAlignCenter.Checked ? 2 : 1;
-                int numberPosition = optNumberAfterDesc.Checked ? 2 : 1;
+                int numberPosition = numberingUiState.EffectiveNumberPosition;
 
                 PendingRequest = new InsertPhotosRequest
                 {
@@ -687,6 +741,7 @@ namespace WordTools.Forms
                     IncludeRootImages = includeRootImages,
                     IncludeSubFolderImages = includeSubFolderImages,
                     NeedAutoNumbering = needAutoNumbering,
+                    UseNativeNumbering = useNativeNumbering,
                     NumberAlignment = numberAlignment,
                     NumberPosition = numberPosition
                 };
@@ -736,8 +791,11 @@ namespace WordTools.Forms
                 bool useFileNameAsDescription = optUseFilename.Checked;
                 bool useFolderNameAsDescription = optUseFolderName.Checked;
                 bool needAutoNumbering = chkAutoNumbering.Checked;
+                bool useNativeNumbering = chkUseNativeNumbering.Checked;
+                var numberingUiState = BuildNumberingUiState();
+                numberingUiState.ApplyNativeNumberingConstraints();
                 int numberAlignment = optAlignCenter.Checked ? 2 : 1;
-                int numberPosition = optNumberAfterDesc.Checked ? 2 : 1;
+                int numberPosition = numberingUiState.EffectiveNumberPosition;
 
                 PendingRequest = new InsertPhotosRequest
                 {
@@ -748,6 +806,7 @@ namespace WordTools.Forms
                     UseFileNameAsDescription = useFileNameAsDescription,
                     UseFolderNameAsDescription = useFolderNameAsDescription,
                     NeedAutoNumbering = needAutoNumbering,
+                    UseNativeNumbering = useNativeNumbering,
                     NumberAlignment = numberAlignment,
                     NumberPosition = numberPosition
                 };

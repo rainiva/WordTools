@@ -11,6 +11,7 @@ namespace NumberingRefreshE2E
         public int Col { get; set; }
         public int Number { get; set; }
         public string Text { get; set; }
+        public bool IsNativeList { get; set; }
     }
 
     internal static class DocumentAnalyzer
@@ -58,6 +59,12 @@ namespace NumberingRefreshE2E
 
                 var target = cells[index];
                 var table = doc.Tables[1];
+                if (target.IsNativeList)
+                {
+                    table.Cell(target.Row, target.Col).Range.ListFormat.ListValue = 9 + index;
+                    continue;
+                }
+
                 var wrongNumberText = LeadingNumberPattern.Replace(target.Text, (9 + index) + ".");
                 table.Cell(target.Row, target.Col).Range.Text = wrongNumberText;
             }
@@ -79,6 +86,12 @@ namespace NumberingRefreshE2E
             corruptedRow = target.Row;
             corruptedCol = target.Col;
             var table = doc.Tables[1];
+            if (target.IsNativeList)
+            {
+                table.Cell(target.Row, target.Col).Range.ListFormat.ListValue = 9;
+                return true;
+            }
+
             var wrongNumberText = LeadingNumberPattern.Replace(target.Text, "9.");
             table.Cell(target.Row, target.Col).Range.Text = wrongNumberText;
             return true;
@@ -201,6 +214,20 @@ namespace NumberingRefreshE2E
             return numbers;
         }
 
+        public static bool HasNativeListNumbering(Document doc, int expectedCount)
+        {
+            var nativeCount = 0;
+            foreach (var cell in CollectNumberedCells(doc))
+            {
+                if (cell.IsNativeList)
+                {
+                    nativeCount++;
+                }
+            }
+
+            return nativeCount >= expectedCount;
+        }
+
         private static List<NumberedCell> CollectNumberedCells(Document doc)
         {
             var cells = new List<NumberedCell>();
@@ -216,7 +243,22 @@ namespace NumberingRefreshE2E
                 {
                     try
                     {
-                        var text = NormalizeCellText(table.Cell(row, col).Range.Text);
+                        var cellRange = table.Cell(row, col).Range;
+                        cellRange.SetRange(cellRange.Start, cellRange.End - 1);
+                        if (cellRange.ListFormat.ListType != WdListType.wdListNoNumbering)
+                        {
+                            cells.Add(new NumberedCell
+                            {
+                                Row = row,
+                                Col = col,
+                                Number = cellRange.ListFormat.ListValue,
+                                Text = NormalizeCellText(cellRange.Text),
+                                IsNativeList = true,
+                            });
+                            continue;
+                        }
+
+                        var text = NormalizeCellText(cellRange.Text);
                         var match = LeadingNumberPattern.Match(text);
                         if (!match.Success)
                         {
@@ -229,6 +271,7 @@ namespace NumberingRefreshE2E
                             Col = col,
                             Number = int.Parse(match.Groups[1].Value),
                             Text = text,
+                            IsNativeList = false,
                         });
                     }
                     catch

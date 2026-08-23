@@ -112,6 +112,7 @@ namespace WordTools.Services
                     request.IncludeRootImages,
                     request.IncludeSubFolderImages,
                     request.NeedAutoNumbering,
+                    request.UseNativeNumbering,
                     request.NumberAlignment,
                     request.NumberPosition);
                 return;
@@ -124,6 +125,7 @@ namespace WordTools.Services
                 request.UseFileNameAsDescription,
                 request.UseFolderNameAsDescription,
                 request.NeedAutoNumbering,
+                request.UseNativeNumbering,
                 request.NumberAlignment,
                 request.NumberPosition);
         }

@@ -117,7 +117,10 @@ namespace NumberingRefreshE2E
                 doc.Tables[1].Cell(1, 1).Range.Select();
 
                 var services = BuildHeadlessServices(wordToolsAssembly);
-                var request = BuildSelectedFourRequest(wordToolsAssembly, assetsRoot);
+                var request = BuildSelectedFourRequest(
+                    wordToolsAssembly,
+                    assetsRoot,
+                    string.Equals(options.CaseId, "AC-N03", StringComparison.OrdinalIgnoreCase));
                 ExecuteInsert(wordToolsAssembly, word, request, services);
 
                 payload["inline_shape_count"] = doc.InlineShapes.Count;
@@ -127,6 +130,8 @@ namespace NumberingRefreshE2E
                     WriteJson(payload);
                     return 1;
                 }
+
+                payload["has_native_list_numbering"] = DocumentAnalyzer.HasNativeListNumbering(doc, ExpectedNumberedImages);
 
                 var isPartialRefresh = string.Equals(options.CaseId, "AC-N01b", StringComparison.OrdinalIgnoreCase);
                 var isClearRefresh = string.Equals(options.CaseId, "AC-N02", StringComparison.OrdinalIgnoreCase);
@@ -225,6 +230,7 @@ namespace NumberingRefreshE2E
         private static bool IsSupportedCaseId(string caseId)
         {
             return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N03", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N02", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-COM-N01", StringComparison.OrdinalIgnoreCase)
@@ -392,7 +398,7 @@ namespace NumberingRefreshE2E
             return createHeadless.Invoke(null, new object[] { 10, 0 });
         }
 
-        internal static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot)
+        internal static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot, bool useNativeNumbering = false)
         {
             var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
             var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
@@ -411,6 +417,7 @@ namespace NumberingRefreshE2E
             Set("UseFileNameAsDescription", true);
             Set("UseFolderNameAsDescription", false);
             Set("NeedAutoNumbering", true);
+            Set("UseNativeNumbering", useNativeNumbering);
             Set("NumberAlignment", 2);
             Set("NumberPosition", 1);
             Set("IncludeRootImages", true);
