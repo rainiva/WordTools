@@ -868,7 +868,7 @@ Expected: 所有测试通过；新增失败注入测试证明失败时不会进�
 - 验证：生产 Release MSBuild 0 错误；`WordTools.Tests` `140/140` 通过；当前源码重建 NumberingRefreshE2E/BatchInsertE2E 0 警告、0 错误；真实 Word `AC-N03`、`AC-B03`、`AC-B04` 均 PASS。
 - 未覆盖：真实 COM 写入异常注入尚未建立；目前已覆盖结果层和生产 API 的 fail-closed 分支，COM 异常现场由后续撤销/结束失败 Task 继续补强。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add WordTools/Services/Numbering/NumberingOperationResult.cs `
