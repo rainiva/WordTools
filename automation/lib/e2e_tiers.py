@@ -77,7 +77,11 @@ NUMBERING_CLEAR = frozenset({"AC-N02"})
 NUMBERING_COM = frozenset({"AC-COM-N01"})
 
 NUMBERING_STANDARD: frozenset[str] = (
-    frozenset({"AC-N01"}) | NUMBERING_GUARDS | NUMBERING_PARTIAL | NUMBERING_CLEAR | NUMBERING_COM
+    frozenset({"AC-N00-LIST-PROBE", "AC-N01"})
+    | NUMBERING_GUARDS
+    | NUMBERING_PARTIAL
+    | NUMBERING_CLEAR
+    | NUMBERING_COM
 )
 
 RIBBON_STANDARD: frozenset[str] = frozenset(

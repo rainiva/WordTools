@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Office.Interop.Word;
@@ -72,6 +73,28 @@ namespace NumberingRefreshE2E
                 comThread.Join(TimeSpan.FromMinutes(10));
                 WriteJson(comPayload);
                 return comExit;
+            }
+
+            if (string.Equals(options.CaseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase))
+            {
+                var probePayload = new Dictionary<string, object>
+                {
+                    ["case_id"] = options.CaseId,
+                    ["pass"] = false,
+                };
+                var probeExit = 1;
+                var probeThread = new Thread(() => probeExit = RunAcN00ListProbe(options, probePayload));
+                probeThread.SetApartmentState(ApartmentState.STA);
+                probeThread.Start();
+                probeThread.Join(TimeSpan.FromMinutes(5));
+                if (probeThread.IsAlive)
+                {
+                    probePayload["error"] = "AC-N00 list probe timed out after 5 minutes";
+                    probeExit = 1;
+                }
+
+                WriteJson(probePayload);
+                return probeExit;
             }
 
             Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
@@ -229,13 +252,202 @@ namespace NumberingRefreshE2E
 
         private static bool IsSupportedCaseId(string caseId)
         {
-            return string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
+            return string.Equals(caseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N03", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01b", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N02", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-COM-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase)
                 || IsGuardCase(caseId);
+        }
+
+        private static int RunAcN00ListProbe(Options options, Dictionary<string, object> payload)
+        {
+            Application word = null;
+            Document doc = null;
+
+            try
+            {
+                word = new Application { Visible = options.Visible };
+                word.DisplayAlerts = WdAlertLevel.wdAlertsNone;
+                doc = word.Documents.Add();
+                var table = doc.Tables.Add(doc.Range(0, 0), 4, 2);
+
+                var expectedTexts = new Dictionary<string, string>();
+                var expectedAlignments = new Dictionary<string, WdParagraphAlignment>();
+                for (var row = 1; row <= 4; row++)
+                {
+                    for (var col = 1; col <= 2; col++)
+                    {
+                        var cell = table.Cell(row, col);
+                        var range = GetCellBodyRange(cell);
+                        var text = col == 1 ? "first item " + row : "second item " + row;
+                        var alignment = col == 1
+                            ? WdParagraphAlignment.wdAlignParagraphCenter
+                            : WdParagraphAlignment.wdAlignParagraphRight;
+                        range.Text = text;
+                        range.ParagraphFormat.Alignment = alignment;
+                        expectedTexts[CellKey(row, col)] = NormalizeCellText(range.Text);
+                        expectedAlignments[CellKey(row, col)] = alignment;
+                    }
+                }
+
+                object firstOutlineNumbered = false;
+                object firstName = "AC-N00-First";
+                var firstTemplate = doc.ListTemplates.Add(ref firstOutlineNumbered, ref firstName);
+                ConfigureProbeListLevel(firstTemplate, 7);
+
+                for (var row = 1; row <= 4; row++)
+                {
+                    ApplyProbeList(table.Cell(row, 1), firstTemplate, row > 1);
+                }
+
+                var firstValues = ReadProbeListValues(table, 1, 4);
+
+                object secondOutlineNumbered = false;
+                object secondName = "AC-N00-Second";
+                var secondTemplate = doc.ListTemplates.Add(ref secondOutlineNumbered, ref secondName);
+                ConfigureProbeListLevel(secondTemplate, 1);
+                ApplyProbeList(table.Cell(1, 2), secondTemplate, false);
+                ApplyProbeList(table.Cell(2, 2), secondTemplate, true);
+
+                var firstValuesAfterSecondList = ReadProbeListValues(table, 1, 4);
+                var secondValues = ReadProbeListValues(table, 2, 2);
+                var contentPreserved = true;
+                var alignmentPreserved = true;
+                for (var row = 1; row <= 4; row++)
+                {
+                    for (var col = 1; col <= 2; col++)
+                    {
+                        var key = CellKey(row, col);
+                        var range = GetCellBodyRange(table.Cell(row, col));
+                        contentPreserved &= string.Equals(
+                            NormalizeCellText(range.Text),
+                            expectedTexts[key],
+                            StringComparison.Ordinal);
+                        alignmentPreserved &= range.ParagraphFormat.Alignment == expectedAlignments[key];
+                    }
+                }
+
+                payload["case_id"] = "AC-N00-LIST-PROBE";
+                payload["first_list_values"] = firstValues;
+                payload["first_list_values_after_second_list"] = firstValuesAfterSecondList;
+                payload["second_list_values"] = secondValues;
+                payload["content_preserved"] = contentPreserved;
+                payload["alignment_preserved"] = alignmentPreserved;
+                payload["pass"] = AreEqual(firstValues, new[] { 7, 8, 9, 10 })
+                    && AreEqual(firstValuesAfterSecondList, new[] { 7, 8, 9, 10 })
+                    && AreEqual(secondValues, new[] { 1, 2 })
+                    && contentPreserved
+                    && alignmentPreserved;
+                return (bool)payload["pass"] ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                payload["error"] = ex.GetType().Name + ": " + ex.Message;
+                return 1;
+            }
+            finally
+            {
+                if (doc != null)
+                {
+                    try
+                    {
+                        doc.Close(false);
+                    }
+                    catch
+                    {
+                    }
+
+                    Marshal.FinalReleaseComObject(doc);
+                }
+
+                if (word != null)
+                {
+                    try
+                    {
+                        word.Quit(false);
+                    }
+                    catch
+                    {
+                    }
+
+                    Marshal.FinalReleaseComObject(word);
+                }
+            }
+        }
+
+        private static void ConfigureProbeListLevel(ListTemplate template, int startAt)
+        {
+            var level = template.ListLevels[1];
+            level.NumberFormat = "%1.";
+            level.NumberStyle = WdListNumberStyle.wdListNumberStyleArabic;
+            level.StartAt = startAt;
+            level.TrailingCharacter = WdTrailingCharacter.wdTrailingSpace;
+        }
+
+        private static void ApplyProbeList(Cell cell, ListTemplate template, bool continuePreviousList)
+        {
+            var range = GetCellBodyRange(cell);
+            object continuePrevious = continuePreviousList;
+            object applyTo = WdListApplyTo.wdListApplyToSelection;
+            object defaultListBehavior = WdDefaultListBehavior.wdWord10ListBehavior;
+            range.ListFormat.ApplyListTemplate(
+                template,
+                ref continuePrevious,
+                ref applyTo,
+                ref defaultListBehavior);
+            range.ListFormat.ListLevelNumber = 1;
+        }
+
+        private static int[] ReadProbeListValues(Table table, int column, int rowCount)
+        {
+            var values = new int[rowCount];
+            for (var row = 1; row <= rowCount; row++)
+            {
+                values[row - 1] = GetCellBodyRange(table.Cell(row, column)).ListFormat.ListValue;
+            }
+
+            return values;
+        }
+
+        private static Range GetCellBodyRange(Cell cell)
+        {
+            var range = cell.Range;
+            range.SetRange(range.Start, range.End - 1);
+            return range;
+        }
+
+        private static string CellKey(int row, int col)
+        {
+            return row + ":" + col;
+        }
+
+        private static string NormalizeCellText(string text)
+        {
+            return (text ?? string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\a", string.Empty);
+        }
+
+        private static bool AreEqual(int[] actual, int[] expected)
+        {
+            if (actual == null || expected == null || actual.Length != expected.Length)
+            {
+                return false;
+            }
+
+            for (var index = 0; index < actual.Length; index++)
+            {
+                if (actual[index] != expected[index])
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static bool IsGuardCase(string caseId)

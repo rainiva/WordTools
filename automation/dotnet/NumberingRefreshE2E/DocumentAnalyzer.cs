@@ -61,7 +61,9 @@ namespace NumberingRefreshE2E
                 var table = doc.Tables[1];
                 if (target.IsNativeList)
                 {
-                    table.Cell(target.Row, target.Col).Range.ListFormat.ListValue = 9 + index;
+                    var range = table.Cell(target.Row, target.Col).Range;
+                    range.SetRange(range.Start, range.End - 1);
+                    range.ListFormat.RemoveNumbers();
                     continue;
                 }
 
@@ -88,7 +90,9 @@ namespace NumberingRefreshE2E
             var table = doc.Tables[1];
             if (target.IsNativeList)
             {
-                table.Cell(target.Row, target.Col).Range.ListFormat.ListValue = 9;
+                var range = table.Cell(target.Row, target.Col).Range;
+                range.SetRange(range.Start, range.End - 1);
+                range.ListFormat.RemoveNumbers();
                 return true;
             }
 

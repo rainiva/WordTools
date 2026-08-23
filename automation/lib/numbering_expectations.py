@@ -99,6 +99,49 @@ def _evaluate_ac_n03_native_numbering(result: dict[str, Any]) -> dict[str, Any]:
     return base
 
 
+def _evaluate_ac_n00_list_probe(result: dict[str, Any]) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "case_id": "AC-N00-LIST-PROBE",
+        "pass": False,
+        "details": [],
+    }
+
+    if not bool(result.get("pass")):
+        base["details"].append("runner reported pass=false")
+        if result.get("error"):
+            base["details"].append(str(result["error"]))
+        return base
+
+    expected_first = [7, 8, 9, 10]
+    expected_second = [1, 2]
+    if result.get("first_list_values") != expected_first:
+        base["details"].append(f"expected first_list_values={expected_first!r}")
+        return base
+
+    if result.get("first_list_values_after_second_list") != expected_first:
+        base["details"].append(
+            "expected first_list_values_after_second_list to remain "
+            f"{expected_first!r}"
+        )
+        return base
+
+    if result.get("second_list_values") != expected_second:
+        base["details"].append(f"expected second_list_values={expected_second!r}")
+        return base
+
+    if result.get("content_preserved") is not True:
+        base["details"].append("expected content_preserved=true")
+        return base
+
+    if result.get("alignment_preserved") is not True:
+        base["details"].append("expected alignment_preserved=true")
+        return base
+
+    base["pass"] = True
+    base["details"].append("fresh ListTemplate numbering is isolated and preserves cell content/alignment")
+    return base
+
+
 def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dict[str, Any]:
     """Evaluate headless numbering refresh E2E payload (AC-N01 / AC-N01a)."""
     case_id = case_id.upper()
@@ -107,6 +150,9 @@ def evaluate_numbering_refresh_case(case_id: str, result: dict[str, Any]) -> dic
         "pass": False,
         "details": [],
     }
+
+    if case_id == "AC-N00-LIST-PROBE":
+        return _evaluate_ac_n00_list_probe(result)
 
     if case_id.upper() in {"AC-N01A-NODOC", "AC-N01A-NOTABLE"}:
         if not bool(result.get("pass")):

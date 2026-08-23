@@ -23,22 +23,28 @@ def _ensure_fixtures(repo_root: Path) -> None:
     "case_id",
     [
         pytest.param(
+            "AC-N00-LIST-PROBE",
+            marks=numbering_case_tier_marks("AC-N00-LIST-PROBE"),
+            id="AC-N00-LIST-PROBE",
+        ),
+        pytest.param(
             "AC-N01",
             marks=numbering_case_tier_marks("AC-N01"),
             id="AC-N01",
         )
     ],
 )
-def test_numbering_refresh_ac_n01_headless(case_id: str):
+def test_numbering_refresh_headless(case_id: str):
     repo_root = _repo_root()
-    _ensure_fixtures(repo_root)
+    if case_id != "AC-N00-LIST-PROBE":
+        _ensure_fixtures(repo_root)
 
     script_path = repo_root / "automation" / "ps" / "Matrix.NumberingRefresh.ps1"
     result = invoke_matrix_script(
         script_path=script_path,
         parameters={
             "RepoRoot": str(repo_root),
-            "CaseId": "AC-N01",
+            "CaseId": case_id,
             "Visible": "false",
         },
     )
@@ -47,5 +53,5 @@ def test_numbering_refresh_ac_n01_headless(case_id: str):
         pytest.skip("Word is running; close Word before integration test")
 
     assert result["exit_code"] == 0, result["stderr"]
-    evaluation = evaluate_numbering_refresh_case("AC-N01", result["payload"])
+    evaluation = evaluate_numbering_refresh_case(case_id, result["payload"])
     assert evaluation["pass"] is True, evaluation

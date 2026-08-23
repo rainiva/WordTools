@@ -19,11 +19,12 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 }
 
 $repoRootPath = (Resolve-Path -LiteralPath $RepoRoot).Path
+$isListProbe = $CaseId -ieq "AC-N00-LIST-PROBE"
 $wordToolsDll = Join-Path $repoRootPath ("WordTools\bin\{0}\WordTools.dll" -f $Configuration)
 $e2eProject = Join-Path $repoRootPath "automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj"
 $e2eExe = Join-Path $repoRootPath ("automation\dotnet\NumberingRefreshE2E\bin\{0}\net48\NumberingRefreshE2E.exe" -f $Configuration)
 
-if (-not (Test-Path -LiteralPath $wordToolsDll)) {
+if (-not $isListProbe -and -not (Test-Path -LiteralPath $wordToolsDll)) {
     $msbuild = Find-MsBuild
     if ($null -eq $msbuild) {
         $msbuild = "D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe"
@@ -55,7 +56,7 @@ if (-not (Test-Path -LiteralPath $e2eExe)) {
 
 $fixturesScript = Join-Path $repoRootPath "automation\scripts\generate-fixtures.ps1"
 $templatePath = Join-Path $repoRootPath "automation\assets\table-template.docx"
-if (-not (Test-Path -LiteralPath $templatePath)) {
+if (-not $isListProbe -and -not (Test-Path -LiteralPath $templatePath)) {
     & $fixturesScript | Out-Null
 }
 

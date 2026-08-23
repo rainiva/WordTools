@@ -175,11 +175,11 @@ Expected: FAIL，`DocumentAnalyzer.cs` 两个 CS0200。
 - Modify: `automation/lib/e2e_tiers.py`
 - Modify: `automation/lib/numbering_expectations.py`
 
-- [ ] **Step 1: 先让探针项目可编译**
+- [x] **Step 1: 先让探针项目可编译**
 
 删除 `DocumentAnalyzer.cs` 中两处 `ListValue = ...`；制造缺口统一使用 `Range.ListFormat.RemoveNumbers()`。这一提交只修 E2E 探针的非法 API，不宣称生产代码已修复。
 
-- [ ] **Step 2: 增加不依赖 WordTools.dll 的 `AC-N00-LIST-PROBE` 分支**
+- [x] **Step 2: 增加不依赖 WordTools.dll 的 `AC-N00-LIST-PROBE` 分支**
 
 `Program.cs` 在加载生产 DLL 前处理 AC-N00；`Matrix.NumberingRefresh.ps1` 对该 case 跳过生产 DLL 存在性/构建检查，但仍必须构建并运行当前 NumberingRefreshE2E。这样探针在干净 checkout 中也不会被尚未修复的生产 CS0200 阻断。
 
@@ -216,6 +216,14 @@ python -m pytest tests/test_numbering_refresh_e2e.py -m integration -k N00 -v
 扩展现有参数化测试时，同时把其中硬编码的 `"AC-N01"` 改为 `case_id`：Matrix 参数和 `evaluate_numbering_refresh_case` 都必须使用当前参数，否则新增 case 会伪装成重复执行 AC-N01。
 
 Expected: 真实 Word x64 PASS。任何序列、隔离或格式保真断言失败都阻塞 Task 1.2；保持原生编号实验选项禁用，不用纯文本 mock 替代。
+
+**执行记录（2026-08-23）：BLOCKED，未进入 Task 1.2。**
+
+- 已确认：`dotnet build automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj -c Release --no-incremental --verbosity minimal` 通过，0 警告、0 错误。
+- 已确认：Matrix 脚本已进入 AC-N00 分支，但创建 Word COM 实例失败，`CLSID {000209FF-0000-0000-C000-000000000046}` 返回 `0x80070520`（指定的登录会话不存在）。
+- 已确认：直接启动 `WINWORD.EXE` 也返回同一 `0x80070520`，不是探针序列断言失败。
+- 暂时无法验证：真实 Word x64 的 `[7,8,9,10]` / `[1,2]` 列表隔离与格式保真结果。
+- 决策：不以 mock、静态编译或失败的 COM 启动替代真实 Word 证据；原生编号实现保持未开始。
 
 - [ ] **Step 4: Commit**
 
