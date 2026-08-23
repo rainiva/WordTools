@@ -1016,11 +1016,11 @@ git commit -m "fix: make numbering undo completion observable"
 
 **Contract:** 默认每次执行非增量重建；只有显式 `-SkipBuild` 才允许复用，发布门禁禁止传 `-SkipBuild`。
 
-- [ ] **Step 1: PowerShell 测试 RED**
+- [x] **Step 1: PowerShell 测试 RED**
 
 新增无 Word 测试，构造“源码比 DLL 新”的临时时间戳，断言脚本计划中 `build_required=true`。
 
-- [ ] **Step 2: 默认强制构建并检查退出码**
+- [x] **Step 2: 默认强制构建并检查退出码**
 
 ```powershell
 $buildOutput = & $msbuild $wordToolsProject `
@@ -1043,7 +1043,7 @@ if ($LASTEXITCODE -ne 0) {
 
 E2E 项目同样每次 `dotnet build --no-incremental`，检查 `$LASTEXITCODE`，不得仅检查 exe 是否存在。普通增量 Build 依赖时间戳，不满足“当前源码已重建”的发布证据要求。
 
-- [ ] **Step 3: 输出不可变凭据**
+- [x] **Step 3: 输出不可变凭据**
 
 ```powershell
 $dllHash = (Get-FileHash -LiteralPath $wordToolsDll -Algorithm SHA256).Hash
@@ -1065,9 +1065,18 @@ $dllItem = Get-Item -LiteralPath $wordToolsDll
 
 发布门禁要求相关源码工作树干净；若为诊断性 dirty run，允许输出收据但 `git_status_clean=false`，不得把它提升为发布收据。每个 Matrix 脚本必须给自己的 E2E 可执行文件附加哈希，不能只由 NumberingRefreshE2E 代表其他 runner。
 
-- [ ] **Step 4: 只清理由当前 case 启动的 Word**
+- [x] **Step 4: 只清理由当前 case 启动的 Word**
 
 六个 Matrix 入口在启动前记录 WINWORD PID 集合；若集合非空则 fail-closed。`finally` 只终止执行后新增且未正常退出的 PID，禁止继续使用无条件 `Get-Process WINWORD | Stop-Process -Force`。为 PID 差集逻辑增加无 Word 单元测试，证明既有 PID 永远不进入待清理集合。
+
+**执行记录（2026-08-23）：PASS（提交前工作树为 dirty，发布凭据需在提交后复核）。**
+
+- RED：新增无 Word 测试先因 `Get-MatrixBuildPlan` 和 `Get-MatrixProcessIdsToStop` 不存在而失败；随后增加非零构建退出码和凭据字段测试。
+- GREEN：`Matrix.Common.ps1` 提供默认强制构建、`--no-incremental`、SHA-256/UTC/Git 凭据及 PID 差集 helper；六个 Matrix 入口均支持显式 `-SkipBuild`，默认分别重建 WordTools 和对应 E2E，检查两个构建退出码，并将 `build_required`/`skip_build` 与凭据写入结果。
+- `NumberingRefreshE2E` 自身也在 JSON 输出中加入当前可执行文件 SHA-256/UTC；脚本层仍以各自 E2E 路径重新计算凭据。
+- PID：入口启动前已有 WINWORD 即 fail-closed；最终只对“执行后新增且仍存在”的 PID 调用 `Stop-Process`。测试证明基线 PID `[101,102]` 与之后 `[101,102,103]` 的待清理集合仅为 `[103]`。
+- 验证：PowerShell 7 个脚本解析全部通过；helper/凭据/构建退出码测试 `4 passed`；默认 pytest 非集成集合 `132 passed, 52 deselected`；NumberingRefreshE2E 重建 `0 warning/0 error`。
+- 真实入口：默认重建后的 `Matrix.NumberingRefresh.ps1 -CaseId AC-N04` 与 `Matrix.BatchInsert.ps1 -CaseId AC-B03` 均 `pass=true`，结果包含 DLL/各自 E2E SHA-256、UTC、commit 和 `git_status_clean=false`（因为提交前仍有本次变更）。执行后未残留 WINWORD 进程。
 
 - [ ] **Step 5: Commit**
 

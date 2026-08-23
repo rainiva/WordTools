@@ -35,6 +35,252 @@ function Write-MatrixJsonResult {
     Write-Output $json
 }
 
+function Get-MatrixBuildPlan {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ArtifactPath,
+
+        [switch]$SkipBuild
+    )
+
+    $artifact = Get-Item -LiteralPath $ArtifactPath -ErrorAction SilentlyContinue
+    $sourceNewestUtc = $null
+    if (Test-Path -LiteralPath $SourceRoot) {
+        $sourceFiles = @(Get-ChildItem -LiteralPath $SourceRoot -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $_.FullName -notmatch '[\\/](bin|obj|\.git|\.pytest_cache)[\\/]'
+                })
+        if ($sourceFiles.Count -gt 0) {
+            $sourceNewestUtc = ($sourceFiles | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
+        }
+    }
+
+    $sourceNewer = $false
+    if ($null -eq $artifact) {
+        $sourceNewer = $true
+    }
+    elseif ($null -ne $sourceNewestUtc) {
+        $sourceNewer = $sourceNewestUtc -gt $artifact.LastWriteTimeUtc
+    }
+
+    return [ordered]@{
+        build_required = -not [bool]$SkipBuild
+        skip_build = [bool]$SkipBuild
+        artifact_exists = $null -ne $artifact
+        source_newer_than_artifact = $sourceNewer
+        source_newest_utc = if ($null -eq $sourceNewestUtc) { $null } else { $sourceNewestUtc.ToString("o") }
+        artifact_last_write_utc = if ($null -eq $artifact) { $null } else { $artifact.LastWriteTimeUtc.ToString("o") }
+    }
+}
+
+function Get-MatrixProcessIds {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    return @(Get-Process -Name $Name -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Id)
+}
+
+function Get-MatrixProcessIdsToStop {
+    param(
+        [int[]]$Before = @(),
+        [int[]]$After = @()
+    )
+
+    $beforeSet = @{}
+    foreach ($processId in @($Before)) {
+        $beforeSet[[string]$processId] = $true
+    }
+
+    return @($After |
+        Where-Object { -not $beforeSet.ContainsKey([string]$_) } |
+        Sort-Object -Unique)
+}
+
+function Stop-MatrixProcessIds {
+    param(
+        [int[]]$ProcessIds = @()
+    )
+
+    foreach ($processId in @($ProcessIds)) {
+        Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-MatrixGitEvidence {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepoRoot
+    )
+
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($null -eq $git) {
+        return [ordered]@{
+            git_commit = $null
+            git_status_clean = $false
+        }
+    }
+
+    $commitOutput = @(& $git.Source -c core.excludesFile=NUL -C $RepoRoot rev-parse HEAD 2>$null)
+    $commitExitCode = $LASTEXITCODE
+    $commit = if ($commitExitCode -eq 0) { (($commitOutput | ForEach-Object { [string]$_ }) -join "").Trim() } else { $null }
+
+    $statusOutput = @(& $git.Source -c core.excludesFile=NUL -C $RepoRoot status --porcelain --untracked-files=all 2>$null)
+    $statusExitCode = $LASTEXITCODE
+    $statusText = ($statusOutput | ForEach-Object { [string]$_ }) -join "`n"
+
+    return [ordered]@{
+        git_commit = if ([string]::IsNullOrWhiteSpace($commit)) { $null } else { $commit }
+        git_status_clean = $commitExitCode -eq 0 -and $statusExitCode -eq 0 -and [string]::IsNullOrWhiteSpace($statusText)
+    }
+}
+
+function Get-MatrixFileSha256 {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $stream = [System.IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).Path)
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([System.BitConverter]::ToString($sha256.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha256.Dispose()
+        $stream.Dispose()
+    }
+}
+
+function Get-MatrixArtifactCredentials {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$WordToolsDll,
+
+        [Parameter(Mandatory = $true)]
+        [string]$E2EExecutable,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Configuration,
+
+        [Parameter(Mandatory = $true)]
+        [string]$RepoRoot
+    )
+
+    $dll = Get-Item -LiteralPath $WordToolsDll -ErrorAction Stop
+    $e2e = Get-Item -LiteralPath $E2EExecutable -ErrorAction Stop
+    $gitEvidence = Get-MatrixGitEvidence -RepoRoot $RepoRoot
+
+    return [ordered]@{
+        wordtools_dll_sha256 = Get-MatrixFileSha256 -Path $dll.FullName
+        wordtools_dll_last_write_utc = $dll.LastWriteTimeUtc.ToString("o")
+        e2e_exe_sha256 = Get-MatrixFileSha256 -Path $e2e.FullName
+        e2e_exe_last_write_utc = $e2e.LastWriteTimeUtc.ToString("o")
+        configuration = $Configuration
+        git_commit = $gitEvidence.git_commit
+        git_status_clean = $gitEvidence.git_status_clean
+    }
+}
+
+function Add-MatrixArtifactCredentials {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Payload,
+
+        [Parameter(Mandatory = $true)]
+        [string]$WordToolsDll,
+
+        [Parameter(Mandatory = $true)]
+        [string]$E2EExecutable,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Configuration,
+
+        [Parameter(Mandatory = $true)]
+        [string]$RepoRoot
+    )
+
+    $merged = [ordered]@{}
+    foreach ($property in $Payload.PSObject.Properties) {
+        $merged[$property.Name] = $property.Value
+    }
+
+    $credentials = Get-MatrixArtifactCredentials `
+        -WordToolsDll $WordToolsDll `
+        -E2EExecutable $E2EExecutable `
+        -Configuration $Configuration `
+        -RepoRoot $RepoRoot
+    foreach ($entry in $credentials.GetEnumerator()) {
+        $merged[$entry.Key] = $entry.Value
+    }
+
+    return [pscustomobject]$merged
+}
+
+function Invoke-MatrixWordToolsRebuild {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepoRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Configuration
+    )
+
+    $msbuild = Find-MsBuild
+    if ([string]::IsNullOrWhiteSpace($msbuild) -or -not (Test-Path -LiteralPath $msbuild)) {
+        return [ordered]@{
+            exit_code = 127
+            output = "MSBuild not found."
+        }
+    }
+
+    $project = Join-Path $RepoRoot "WordTools\WordTools.csproj"
+    try {
+        $output = @(& $msbuild $project /t:Rebuild "/p:Configuration=$Configuration" /p:Platform=AnyCPU /v:minimal 2>&1)
+        $exitCode = $LASTEXITCODE
+        return [ordered]@{
+            exit_code = $exitCode
+            output = (($output | ForEach-Object { [string]$_ }) -join "`n")
+        }
+    }
+    catch {
+        return [ordered]@{
+            exit_code = 1
+            output = $_.Exception.Message
+        }
+    }
+}
+
+function Invoke-MatrixE2ERebuild {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Configuration
+    )
+
+    try {
+        $output = @(& dotnet build $ProjectPath -c $Configuration --no-incremental --verbosity minimal 2>&1)
+        $exitCode = $LASTEXITCODE
+        return [ordered]@{
+            exit_code = $exitCode
+            output = (($output | ForEach-Object { [string]$_ }) -join "`n")
+        }
+    }
+    catch {
+        return [ordered]@{
+            exit_code = 1
+            output = $_.Exception.Message
+        }
+    }
+}
+
 function Get-ExecutableBitness {
     param(
         [Parameter(Mandatory = $true)]

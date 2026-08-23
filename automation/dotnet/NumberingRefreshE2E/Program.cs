@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Microsoft.Office.Interop.Word;
@@ -736,8 +737,35 @@ namespace NumberingRefreshE2E
 
         private static void WriteJson(Dictionary<string, object> payload)
         {
+            AddExecutableCredential(payload);
             Console.OutputEncoding = Encoding.UTF8;
             Console.WriteLine(SimpleJson.Serialize(payload));
+        }
+
+        private static void AddExecutableCredential(Dictionary<string, object> payload)
+        {
+            if (payload.ContainsKey("e2e_exe_sha256"))
+            {
+                return;
+            }
+
+            try
+            {
+                var executablePath = Assembly.GetExecutingAssembly().Location;
+                using (var stream = File.OpenRead(executablePath))
+                using (var sha256 = SHA256.Create())
+                {
+                    payload["e2e_exe_sha256"] = BitConverter.ToString(sha256.ComputeHash(stream))
+                        .Replace("-", string.Empty)
+                        .ToLowerInvariant();
+                }
+
+                payload["e2e_exe_last_write_utc"] = File.GetLastWriteTimeUtc(executablePath).ToString("o");
+            }
+            catch (Exception ex)
+            {
+                payload["e2e_credential_error"] = ex.Message;
+            }
         }
 
         internal sealed class Options
