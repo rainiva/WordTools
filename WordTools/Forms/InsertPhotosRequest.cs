@@ -14,6 +14,7 @@ namespace WordTools.Forms
         public float MinHeight { get; set; }
         public bool NeedDescription { get; set; }
         public bool UseFileNameAsDescription { get; set; }
+        public bool RemoveFilenameNumberPrefix { get; set; }
         public bool UseFolderNameAsDescription { get; set; }
         public bool IncludeRootImages { get; set; }
         public bool IncludeSubFolderImages { get; set; }
