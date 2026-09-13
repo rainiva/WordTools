@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace WordTools.Services
 {
@@ -360,6 +361,24 @@ namespace WordTools.Services
         public static string GetFileNameWithoutExtension(string filePath)
         {
             return Path.GetFileNameWithoutExtension(filePath);
+        }
+
+        private static readonly Regex LeadingNumberPrefixRegex =
+            new Regex(@"^\d{1,4}[.-](?!\d)\s*");
+
+        /// <summary>
+        /// 去除文件名前导序号（如 "01."、"2-"）；分隔符后紧跟数字不视为序号，
+        /// 剥离后为空则返回原输入
+        /// </summary>
+        internal static string StripLeadingNumberPrefix(string fileNameWithoutExtension)
+        {
+            if (string.IsNullOrWhiteSpace(fileNameWithoutExtension))
+            {
+                return fileNameWithoutExtension;
+            }
+
+            var stripped = LeadingNumberPrefixRegex.Replace(fileNameWithoutExtension, string.Empty).Trim();
+            return stripped.Length == 0 ? fileNameWithoutExtension : stripped;
         }
 
         /// <summary>
