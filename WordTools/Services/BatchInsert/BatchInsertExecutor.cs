@@ -68,7 +68,7 @@ namespace WordTools.Services
                 ProcessFileBatch(
                     group.Files, context.Table, ref rowIndex, context.Request.MinHeight,
                     context.Request.NeedDescription, context.Request.UseFileNameAsDescription,
-                    context.Request.UseFolderNameAsDescription, group.Title,
+                    context.Request.UseFolderNameAsDescription, context.Request.RemoveFilenameNumberPrefix, group.Title,
                     ref processedCount, ref successCount, ref failCount, context.TotalFiles,
                     context.StartTime, context.Request.NeedAutoNumbering, context.Request.UseNativeNumbering,
                     context.NumberAlignment, context.Request.NumberPosition, ref isFirstSeqField,
@@ -88,6 +88,7 @@ namespace WordTools.Services
         }
         private void ProcessFileBatch(string[] files, Table tbl, ref int rowIndex,
             float minHeight, bool needDescription, bool useFileNameAsDescription, bool useFolderNameAsDescription,
+            bool removeNumberPrefix,
             string folderName,
             ref int processedCount, ref int successCount, ref int failCount,
             int totalFiles, DateTime startTime,
@@ -256,7 +257,7 @@ namespace WordTools.Services
                                 TableService.EnsureRowExists(tbl, rowIndex, ref cachedRowCount);
                                 int descriptionRow = rowIndex;
                                 bool descriptionsAreFilePaths = useFileNameAsDescription && !useFolderNameAsDescription;
-                                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths);
+                                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix);
                                 if (needAutoNumbering)
                                 {
                                     BatchInsertExecutorHelpers.WriteDescriptionNumbering(
@@ -368,7 +369,7 @@ namespace WordTools.Services
                 // 保存当前行号，因为 InsertFileNameDescriptionRow 会递增 rowIndex
                 int descriptionRow = rowIndex;
                 bool descriptionsAreFilePaths = useFileNameAsDescription && !useFolderNameAsDescription;
-                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths);
+                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix);
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {

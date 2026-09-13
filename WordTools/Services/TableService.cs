@@ -766,7 +766,8 @@ namespace WordTools.Services
         /// <param name="rowIndex">行索引（引用，方法内会递增）</param>
         /// <param name="descriptions">描述文本数组（可以是文件路径或纯文本）</param>
         /// <param name="isFilePath">描述是否为文件路径（true=提取文件名，false=直接使用）</param>
-        public static void InsertFileNameDescriptionRow(Table tbl, ref int rowIndex, string[] descriptions, bool isFilePath = true)
+        /// <param name="removeNumberPrefix">是否去除文件名前导序号（仅 isFilePath 为 true 时生效）</param>
+        public static void InsertFileNameDescriptionRow(Table tbl, ref int rowIndex, string[] descriptions, bool isFilePath = true, bool removeNumberPrefix = false)
         {
             if (tbl == null) return;
 
@@ -778,9 +779,19 @@ namespace WordTools.Services
                 // 插入描述文本到对应列
                 for (int i = 0; i < Math.Min(descriptions.Length, 2); i++)
                 {
-                    string displayText = isFilePath
-                        ? FileService.GetFileNameWithoutExtension(descriptions[i])
-                        : descriptions[i];
+                    string displayText;
+                    if (isFilePath)
+                    {
+                        displayText = FileService.GetFileNameWithoutExtension(descriptions[i]);
+                        if (removeNumberPrefix)
+                        {
+                            displayText = FileService.StripLeadingNumberPrefix(displayText);
+                        }
+                    }
+                    else
+                    {
+                        displayText = descriptions[i];
+                    }
                     var cell = tbl.Cell(rowIndex, i + 1);
                     cell.Range.Text = displayText;
                     cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
