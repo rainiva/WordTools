@@ -20,6 +20,8 @@ namespace WordTools.Services
 
         public bool UseFolderNameAsDescription { get; set; }
 
+        public bool RemoveFilenameNumberPrefix { get; set; }
+
         public bool NeedDescription { get; set; }
 
         public bool NeedAutoNumbering { get; set; }

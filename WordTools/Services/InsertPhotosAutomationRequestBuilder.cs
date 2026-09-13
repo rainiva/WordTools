@@ -53,6 +53,7 @@ namespace WordTools.Services
                 NeedDescription = needDescription,
                 UseFileNameAsDescription = preset.UseFileNameAsDescription,
                 UseFolderNameAsDescription = preset.UseFolderNameAsDescription,
+                RemoveFilenameNumberPrefix = preset.RemoveFilenameNumberPrefix,
                 IncludeRootImages = preset.IncludeRootImages,
                 IncludeSubFolderImages = preset.IncludeSubFolderImages,
                 NeedAutoNumbering = preset.NeedAutoNumbering,
