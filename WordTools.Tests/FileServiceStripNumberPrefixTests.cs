@@ -18,6 +18,8 @@ namespace WordTools.Tests
         [InlineData("1.", "1.")]
         [InlineData("01 .图", "01 .图")]
         [InlineData("105 Hi-pot test", "Hi-pot test")]   // 空格分隔
+        [InlineData("112 3M tape test", "3M tape test")] // 空格后名称以数字开头（3M）
+        [InlineData("105 106 对比测试", "106 对比测试")]   // 已知取舍：连续两段数字剥第一段
         [InlineData("105  Hi-pot", "Hi-pot")]            // 多个空格
         [InlineData("2024 年会合影", "年会合影")]         // 已知取舍：年份+空格也会被视为序号
         [InlineData("105", "105")]                       // 纯数字无分隔符 → 不匹配
