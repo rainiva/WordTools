@@ -585,10 +585,10 @@ namespace WordTools.Forms
 
         private void UpdateRemoveNumberPrefixState()
         {
-            bool enabled = optUseFilename.Checked;
-            chkRemoveNumberPrefix.Enabled = enabled;
-            chkRemoveNumberPrefix.ForeColor = enabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
-            if (!enabled)
+            // 仅在“文件名”描述模式下可见；隐藏时清除勾选，避免隐藏状态被持久化或参与插图
+            bool visible = optUseFilename.Checked;
+            chkRemoveNumberPrefix.Visible = visible;
+            if (!visible)
             {
                 chkRemoveNumberPrefix.Checked = false;
             }

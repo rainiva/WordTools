@@ -81,10 +81,11 @@ internal static string StripLeadingNumberPrefix(string fileNameWithoutExtension)
   **放在描述行下方独立一行**（缩进 x=`S(70)`，与描述面板对齐）。
   原因：描述行 panel 宽 `S(300)` 已被四个单选占满（末尾约 `S(295)`），行内无空间；
   表单高度由 `currentTop` 动态累加（`InsertPhotosForm.cs:146`），新增行不影响其他布局。
-- 启用状态跟随现有 `UpdateAutoNumberingState` 模式：
-  `optUseFilename.Checked == false` 时 `Enabled = false`、`Checked = false`、
-  `ForeColor = Theme.Colors.TextDisabled`；选中“文件名”时恢复 `Enabled = true`。
+- 可见性控制：仅当选中“文件名”单选时 `Visible = true`，其余模式隐藏；
+  隐藏时强制 `Checked = false`（避免隐藏状态被持久化或参与插图）。
   在 `DescriptionOption_CheckedChanged` 中统一刷新。
+  注意：复选框独占一行，隐藏后该行保留空白间距（窗体为绝对定位布局，不重排）。
+  （2026-09-13 由“禁用+置灰”改为“隐藏”，按用户要求日常不可见。）
 - 加载顺序约束：`LoadSettings` 必须先设置 `optUseFilename.Checked`，
   再设置 `chkRemoveNumberPrefix.Checked`，避免 CheckedChanged 把载入的值清掉。
 - 保存时写回 `ConfigService.SaveRemoveFilenameNumberPrefix`；
@@ -147,6 +148,7 @@ internal static string StripLeadingNumberPrefix(string fileNameWithoutExtension)
 `chkAutoNumbering` 的处理是禁用 + 强制 `Checked = false` + 置灰。
 → 决策：跟随现有模式（禁用即清除），行为一致、持久化无歧义；
 代价是来回切换丢失勾选状态，可接受。已写回“UI”节。
+（2026-09-13 更新：应用户要求由“禁用”改为“隐藏”，“隐藏即清除”语义保留。）
 
 **Q3 配置键不存在时的默认值是否确定为 false？**
 查证：`GetRegistryValue(keyName, defaultValue = "")`（`ConfigService.cs:111`），
