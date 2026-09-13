@@ -364,11 +364,11 @@ namespace WordTools.Services
         }
 
         private static readonly Regex LeadingNumberPrefixRegex =
-            new Regex(@"^\d{1,4}[.-](?!\d)\s*");
+            new Regex(@"^\d{1,4}(?:[.-](?!\d)|\s+(?!\d))\s*(?![.-])");
 
         /// <summary>
-        /// 去除文件名前导序号（如 "01."、"2-"）；分隔符后紧跟数字不视为序号，
-        /// 剥离后为空则返回原输入
+        /// 去除文件名前导序号（如 "01."、"2-"、"105 "）；分隔符后紧跟数字不视为序号，
+        /// 剥离后为空则返回原输入。注意：年份+空格开头（如 "2024 年会"）也会被剥离，属已知取舍
         /// </summary>
         internal static string StripLeadingNumberPrefix(string fileNameWithoutExtension)
         {

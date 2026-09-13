@@ -17,6 +17,10 @@ namespace WordTools.Tests
         [InlineData("大门", "大门")]
         [InlineData("1.", "1.")]
         [InlineData("01 .图", "01 .图")]
+        [InlineData("105 Hi-pot test", "Hi-pot test")]   // 空格分隔
+        [InlineData("105  Hi-pot", "Hi-pot")]            // 多个空格
+        [InlineData("2024 年会合影", "年会合影")]         // 已知取舍：年份+空格也会被视为序号
+        [InlineData("105", "105")]                       // 纯数字无分隔符 → 不匹配
         public void StripLeadingNumberPrefix_cases(string input, string expected)
         {
             Assert.Equal(expected, FileService.StripLeadingNumberPrefix(input));
