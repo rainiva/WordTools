@@ -36,6 +36,7 @@ namespace WordTools.Forms
         private RadioButton optNeedDescription;
         private RadioButton optNoDescription;
         private RadioButton optUseFilename;
+        private CheckBox chkRemoveNumberPrefix;
         private RadioButton optUseFolderName;
         private CheckBox chkIncludeRoot;
         private CheckBox chkIncludeSubFolder;
@@ -138,6 +139,7 @@ namespace WordTools.Forms
             CreateHeightAndScopeRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateDescriptionOptionsRow(ref currentTop);
+            CreateRemoveNumberPrefixRow(ref currentTop);
             CreateNumberPositionRow(ref currentTop);
             CreateAlignmentOptionsRow(ref currentTop);
             CreateDivider(ref currentTop);
@@ -327,6 +329,22 @@ namespace WordTools.Forms
             topPos += LINE_SPACING;
         }
 
+        private void CreateRemoveNumberPrefixRow(ref int topPos)
+        {
+            chkRemoveNumberPrefix = new CheckBox
+            {
+                Text = "去除文件名前序号",
+                Location = new DrawingPoint(S(70), topPos),
+                Size = new Size(S(150), CTRL_HEIGHT),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.Text,
+                BackColor = Theme.Colors.Background
+            };
+            Controls.Add(chkRemoveNumberPrefix);
+
+            topPos += LINE_SPACING;
+        }
+
         private void CreateNumberPositionRow(ref int topPos)
         {
             chkAutoNumbering = new CheckBox
@@ -497,6 +515,8 @@ namespace WordTools.Forms
                     optNoDescription.Checked = true;
                 }
 
+                chkRemoveNumberPrefix.Checked = ConfigService.GetRemoveFilenameNumberPrefix(doc);
+
                 chkIncludeRoot.Checked = ConfigService.GetIncludeRootImages(doc);
                 chkIncludeSubFolder.Checked = ConfigService.GetIncludeSubFolderImages(doc);
                 chkAutoNumbering.Checked = ConfigService.GetAutoNumbering();
@@ -539,6 +559,7 @@ namespace WordTools.Forms
                 ConfigService.SaveNeedDescription(optNeedDescription.Checked, doc);
                 ConfigService.SaveUseFilenameAsDescription(optUseFilename.Checked, doc);
                 ConfigService.SaveUseFolderNameAsDescription(optUseFolderName.Checked, doc);
+                ConfigService.SaveRemoveFilenameNumberPrefix(chkRemoveNumberPrefix.Checked, doc);
                 ConfigService.SaveNumberPosition(optNumberAfterDesc.Checked ? 2 : 1);
                 ConfigService.SaveIncludeRootImages(chkIncludeRoot.Checked, doc);
                 ConfigService.SaveIncludeSubFolderImages(chkIncludeSubFolder.Checked, doc);
@@ -559,6 +580,18 @@ namespace WordTools.Forms
         private void DescriptionOption_CheckedChanged(object sender, EventArgs e)
         {
             UpdateAutoNumberingState();
+            UpdateRemoveNumberPrefixState();
+        }
+
+        private void UpdateRemoveNumberPrefixState()
+        {
+            bool enabled = optUseFilename.Checked;
+            chkRemoveNumberPrefix.Enabled = enabled;
+            chkRemoveNumberPrefix.ForeColor = enabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            if (!enabled)
+            {
+                chkRemoveNumberPrefix.Checked = false;
+            }
         }
 
         private void AutoNumbering_CheckedChanged(object sender, EventArgs e)
@@ -651,6 +684,8 @@ namespace WordTools.Forms
                 optNoDescription.Checked = true;
             }
 
+            chkRemoveNumberPrefix.Checked = preset.RemoveFilenameNumberPrefix;
+
             // 高度：默认留空自适应；特定用例可注入固定 cm
             if (preset.MinHeightCm.HasValue && preset.MinHeightCm.Value > 0)
             {
@@ -738,6 +773,7 @@ namespace WordTools.Forms
                     NeedDescription = needDescription,
                     UseFileNameAsDescription = useFileNameAsDescription,
                     UseFolderNameAsDescription = useFolderNameAsDescription,
+                    RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
                     IncludeRootImages = includeRootImages,
                     IncludeSubFolderImages = includeSubFolderImages,
                     NeedAutoNumbering = needAutoNumbering,
@@ -805,6 +841,7 @@ namespace WordTools.Forms
                     NeedDescription = needDescription,
                     UseFileNameAsDescription = useFileNameAsDescription,
                     UseFolderNameAsDescription = useFolderNameAsDescription,
+                    RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
                     NeedAutoNumbering = needAutoNumbering,
                     UseNativeNumbering = useNativeNumbering,
                     NumberAlignment = numberAlignment,
