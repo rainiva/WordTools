@@ -17,6 +17,7 @@ namespace WordTools.Services
         private const string CONFIG_KEY_NEED_DESCRIPTION = "NeedDescription";
         private const string CONFIG_KEY_USE_FILENAME_AS_DESCRIPTION = "UseFilenameAsDescription";
         private const string CONFIG_KEY_USE_FOLDERNAME_AS_DESCRIPTION = "UseFolderNameAsDescription";
+        private const string CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX = "RemoveFilenameNumberPrefix";
         private const string CONFIG_KEY_INCLUDE_ROOT_IMAGES = "IncludeRootImages";
         private const string CONFIG_KEY_INCLUDE_SUBFOLDER_IMAGES = "IncludeSubFolderImages";
         private const string CONFIG_KEY_AUTO_NUMBERING = "AutoNumbering";
@@ -291,6 +292,41 @@ namespace WordTools.Services
                 SetDocumentProperty(doc, CONFIG_KEY_USE_FOLDERNAME_AS_DESCRIPTION, strValue);
             }
             SetRegistryValue(CONFIG_KEY_USE_FOLDERNAME_AS_DESCRIPTION, strValue);
+        }
+
+        /// <summary>
+        /// 获取是否去除文件名描述的前导序号
+        /// </summary>
+        public static bool GetRemoveFilenameNumberPrefix(Document doc = null)
+        {
+            var value = doc != null
+                ? GetDocumentProperty(doc, CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX)
+                : GetRegistryValue(CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX);
+            return value == "True";
+        }
+
+        /// <summary>
+        /// 保存是否去除文件名描述的前导序号
+        /// </summary>
+        public static void SaveRemoveFilenameNumberPrefix(bool value, Document doc = null)
+        {
+            var strValue = value ? "True" : "False";
+            if (doc != null)
+            {
+                SetDocumentProperty(doc, CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX, strValue);
+            }
+            SaveRemoveFilenameNumberPrefixToRegistry(value);
+        }
+
+        // 注册表读写拆为不含 Document 签名的内部方法，便于在缺少 Office PIA 的测试宿主中覆盖
+        internal static bool GetRemoveFilenameNumberPrefixFromRegistry()
+        {
+            return GetRegistryValue(CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX) == "True";
+        }
+
+        internal static void SaveRemoveFilenameNumberPrefixToRegistry(bool value)
+        {
+            SetRegistryValue(CONFIG_KEY_REMOVE_FILENAME_NUMBER_PREFIX, value ? "True" : "False");
         }
 
         #endregion
