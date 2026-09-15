@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第六轮更新）
+**收据日期：** 2026-09-15（第七轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `bb19093`
+**本次收据对应提交：** `10c0fd3`
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -19,7 +19,7 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（32/32 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（33/33 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
 | Phase 2 接续插图与中间插行 | **PASS**（5/5 真实 Word 用例，含描述只写新增列与整次回滚；见 2.6d） |
 | Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
@@ -301,6 +301,48 @@ Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变�
 把它接进产品路径需要额外的复杂结构判定与用户确认链路；这属于产品策略选择，不是技术阻塞。
 该取舍已显式记录，未把它算作功能缺失。
 
+### 2.6i Task 2.4 编号刷新兼容 — PASS（含一项已记录的覆盖缺口）
+
+计划的硬性要求：「独立『刷新编号』必须对插件产生的 1–4 列结构安全工作」，并规定
+「如果现有 `NumberingRefreshPipeline` 全部通过，则不拆分该文件，只提交测试证据」。
+
+**先跑了既有编号刷新回归（当前 DLL `faf69b57…`）：**
+
+```powershell
+& automation\ps\Matrix.NumberingRefresh.ps1 -CaseId AC-N01   # 以及 AC-N01b/N02/N03/N04/N01a-NODOC/N01a-NOTABLE
+```
+
+7/7 通过，退出码均 0：
+
+| 用例 | 关键结果 |
+|---|---|
+| AC-N01 | 编号 `1,9,3,4` → **`1,2,3,4`**（文本编号修复） |
+| AC-N01b | 从第 3 行刷新：`1,10,11,4` → `1,2,3,4`，且**第 1 个编号前后都是 1**（光标前编号未被改动） |
+| AC-N02 | 缺号 `1,3,4` → `1,2,3,4` |
+| AC-N03 | Word 原生 SEQ 编号 `1,3,4` → `1,2,3,4` |
+| AC-N04 | 刷新后一次 Undo 与 Redo 均能恢复 |
+| AC-N01a-NODOC / NOTABLE | 无文档 / 光标不在表格的守卫提示 |
+
+**新增 4 列插件输出用例 `AC-NUM-NCOL-4`：** 先用生产链路生成 4 列图片+文件名描述表，
+再把描述行末列故意破坏成 `9. 04`，然后调用生产 `NumberingRefreshPipeline.RefreshTableNumberingWithResult`：
+
+```text
+num_columns          = 4
+num_corrupted_cell   = "9. 04"
+num_before_refresh   = [-, -, -, -, 1, 2, 3, 9, ...]     ← 第 2 行（描述行）
+num_after_refresh    = [-, -, -, -, 1, 2, 3, 4, ...]     ← 9 被修复为 4
+num_description_preserved = true                          （首格仍为 "1. 01"）
+```
+
+结论：**生产编号刷新对 4 列插件输出是安全可用的**，因此按计划的 Step 3 条件分支
+**不拆分 `NumberingRefreshPipeline`**（794 行），只提交上述测试证据。
+
+**已记录的覆盖缺口：** 计划 Step 1 需要的 `NumberingRefreshPartialRowPolicyTests.cs` 未新增——
+管道内部的行扫描逻辑是内联 COM 代码，没有可测的纯函数接缝；按计划 Step 3「全部通过则只提交测试证据」
+的约定，本次以真实 Word 证据替代。计划 Step 2 要求的部分描述行（只填第 3/4 列、第 1 列为空）
+与合并标题行仍未覆盖；「缺失图片对应的描述格不补写编号」也无直接用例。
+这一项按 **PARTIAL** 记录，不写成完全通过。
+
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
 ```powershell
@@ -489,6 +531,7 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `b798ae6` | `test: record auditable execution fields in batch insert results` | Task 3.2 Step 1 |
 | `29d7be2` | `docs: record same-commit performance A/B and FlaUI dialog blocker` | Task 4.1 Step 6 + FlaUI 记录 |
 | `bb19093` | `test: verify production table structure services and rollback` | Task 1.5 Step 7 |
+| `10c0fd3` | `test: verify numbering refresh on four-column plug-in output` | Task 2.4 |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -629,7 +672,7 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
 | Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
 | Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入；接续起始编号已实现「先读同一行前置列再向前回退」，但无 E2E 覆盖 |
-| Task 2.4 编号刷新兼容 | NOT RUN | — |
+| Task 2.4 编号刷新兼容 | **PASS（含缺口）** | 既有 7 例编号刷新回归全通过；新增 4 列插件输出用例证明可修复编号且保留描述；部分描述行/合并标题行未覆盖（见 2.6i） |
 | Task 3.1 窗体与确认对话框 | **PASS（含人工项）** | 控件、行内提示、确认对话框、配置与自动化字段均已落地；DPI/Tab/屏幕阅读器为人工检查项 |
 | Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 审计字段与期望层断言已完成；**FlaUI 侧风险确认倒计时/失焦用例实现失败并已回退**（见 2.6g） |
 | `-Direct false` FlaUI 门禁 | PARTIAL | 普通用例（AC-UI-B03）已通过并记录 `execution_mode=flaui`；风险确认倒计时用例仍缺失 |
@@ -679,15 +722,17 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   以及**接续描述因分组对象为空而写成空值**。
 
 量化证据：`dotnet test` **390/390 通过**；`automation` pytest **163/163 通过**（含 11 条闸门期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **32/32 用例一次性通过**
-（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验）；结构闸门 **9/9 PASS、退出码 0**；
+生产 MSBuild **0 error**；真实 Word headless **33/33 用例一次性通过**
+（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新）；
+编号刷新既有回归 **7/7 通过**；结构闸门 **9/9 PASS、退出码 0**；
 UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**；
 **性能 A/B 已采集**（`add_picture_count` 与图片数一致，4 列未变慢）；
 期望层负向控制确认回滚与接续失败会被判为阻断。
 
 **但仍不能表述为功能已完成或可发布：** 风险确认的 `-Direct false` FlaUI 门禁
-（3 秒禁用 / 状态等待 / 失焦不计入）实现失败并已回退（见 2.6g）、编号刷新兼容（Task 2.4）、
-DPI/Tab/屏幕阅读器人工检查仍未完成。
+（3 秒禁用 / 状态等待 / 失焦不计入）实现失败并已回退（见 2.6g）；
+编号刷新在部分描述行/合并标题行上的覆盖仍有缺口（见 2.6i）；
+DPI/Tab/屏幕阅读器人工检查未做。
 
 收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS；Phase 3 PASS（含人工项）；
-Phase 4 PARTIAL（真实 Word headless、生产结构复验与性能已通过；FlaUI 风险确认门禁缺失）。**
+Phase 4 PARTIAL（真实 Word headless、生产结构复验、编号刷新与性能已通过；FlaUI 风险确认门禁缺失）。**
