@@ -25,6 +25,7 @@ namespace WordTools.Services
         private readonly IWordApplicationContext _appContext;
         private readonly IProgressReporter _progressReporter;
         private readonly EscapeKeyMonitor _escapeMonitor;
+        private readonly BatchInsertStatusReporter _statusReporter;
 
         internal BatchInsertContinuationExecutor(
             IWordApplicationContext appContext,
@@ -34,6 +35,7 @@ namespace WordTools.Services
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _escapeMonitor = escapeMonitor ?? throw new ArgumentNullException(nameof(escapeMonitor));
+            _statusReporter = new BatchInsertStatusReporter(progressReporter);
         }
 
         internal bool Execute(BatchInsertContext context, BatchInsertPlan plan, out string error)
@@ -120,6 +122,10 @@ namespace WordTools.Services
                 }
 
                 var placement = plan.Images[i];
+                _statusReporter.Update(
+                    i, plan.Images.Count, placement.FilePath, DateTime.Now, context.BatchContext.Diagnostics);
+                _appContext.DoEvents();
+
                 string insertError;
                 bool inserted = ImageService.InsertImageFast(
                     table.Cell(placement.RowIndex, placement.ColumnIndex),

@@ -41,7 +41,8 @@
       { "case_id": "AC-NCOL-4-TAIL", "case_name": "four-images-per-row-one-na" },
       { "case_id": "AC-CONT-2", "case_name": "continue-from-column-two-inserts-row" },
       { "case_id": "AC-CONT-NA", "case_name": "continue-replaces-pure-na-placeholder" },
-      { "case_id": "AC-CONT-REJECT-TEXT", "case_name": "continue-rejects-plain-text" }
+      { "case_id": "AC-CONT-REJECT-TEXT", "case_name": "continue-rejects-plain-text" },
+      { "case_id": "AC-CONT-CANCEL", "case_name": "continue-cancel-rolls-back-entirely" }
     ]
   },
   "test_assets": {

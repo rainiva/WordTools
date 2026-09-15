@@ -654,15 +654,13 @@ namespace WordTools.Services
                 executionError = ex.Message;
             }
 
-            _progressReporter?.ShowCompletion(
-                executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
-
             bool cancelled = _escapeMonitor.IsCancelled;
             string completionError;
             if (!recoverySession.TryComplete(cancelled, failed: !succeeded, out completionError))
             {
                 benchmarkStatus = "RollbackFailed";
                 benchmarkError = completionError;
+                _progressReporter?.ShowCompletion(0, 0, sw.Elapsed.TotalSeconds);
                 _notificationService?.ShowError(
                     "本次接续未能恢复到执行前状态，请手工检查文档：\n" + completionError, "错误");
                 return;
@@ -672,6 +670,12 @@ namespace WordTools.Services
 
             if (!succeeded)
             {
+                // 已经整次回滚，文档与执行前一致：因此本次既没有成功项，也没有留下失败项。
+                // 进度口径必须反映这一点，否则收据会把「回滚前插入过」误读成「保留成功项」。
+                executionContext.SuccessCount = 0;
+                executionContext.FailCount = precheckFailed;
+                _progressReporter?.ShowCompletion(0, precheckFailed, sw.Elapsed.TotalSeconds);
+
                 benchmarkStatus = cancelled ? "Cancelled" : "Rollbacked";
                 benchmarkError = executionError;
                 _notificationService?.ShowWarning(
@@ -680,6 +684,9 @@ namespace WordTools.Services
                     "提示");
                 return;
             }
+
+            _progressReporter?.ShowCompletion(
+                executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
 
             benchmarkStatus = executionContext.FailCount > 0 ? "CompletedWithFailures" : "Completed";
             string message = string.Format(

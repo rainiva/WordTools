@@ -37,6 +37,7 @@ CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
     "AC-CONT-2": 2,
     "AC-CONT-NA": 1,
     "AC-CONT-REJECT-TEXT": 0,
+    "AC-CONT-CANCEL": 3,
 }
 
 
@@ -297,6 +298,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         expected_new = CONTINUATION_EXPECTED_NEW_IMAGES.get(case_id)
         pre_existing = result.get("cont_pre_existing_shapes")
         rejected = result.get("cont_rejected") is True
+        cancelled = result.get("cont_cancelled") is True
 
         ok = (
             result.get("cont_ok") is True
@@ -306,6 +308,15 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
 
         if rejected:
             ok = ok and success_count == 0 and inline_shape_count == pre_existing
+        elif cancelled:
+            # 取消后必须整次恢复：形状数、行数、下游内容都不变，且确实提示了回滚。
+            ok = (
+                ok
+                and success_count == 0
+                and inline_shape_count == pre_existing
+                and result.get("cont_rollback_verified") is True
+                and result.get("cont_rollback_notified") is True
+            )
         else:
             ok = (
                 ok
@@ -314,7 +325,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                 and result.get("cont_downstream_preserved") is True
             )
 
-        if case_id == "AC-CONT-2":
+        if case_id in ("AC-CONT-2", "AC-CONT-CANCEL"):
             ok = ok and result.get("cont_risk_confirmation_asked") is True
         elif not rejected:
             ok = ok and result.get("cont_risk_confirmation_asked") is False

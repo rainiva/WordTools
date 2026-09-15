@@ -226,6 +226,8 @@ namespace BatchInsertE2E
 
         private static List<string> _continuationDownstreamBefore;
 
+        private static int _continuationRowCountBefore;
+
         private static object _riskConfirmationStub;
 
         private static void AttachRiskConfirmationStub(Assembly wordToolsAssembly, object services, bool accept)
@@ -318,6 +320,7 @@ namespace BatchInsertE2E
                 case "AC-CONT-2":
                 case "AC-CONT-NA":
                 case "AC-CONT-REJECT-TEXT":
+                case "AC-CONT-CANCEL":
                     // 光标落在已有图片行的第 2 列（空白或 N/A 占位）。
                     table.Cell(1, 2).Range.Select();
                     return;
@@ -390,7 +393,7 @@ namespace BatchInsertE2E
                     "WordTools.dll is outdated (missing InsertPhotosExecutionServices.CreateHeadless). Rebuild WordTools Release.");
             }
 
-            var cancelAfter = caseId == "AC-B06" ? 2 : 0;
+            var cancelAfter = caseId == "AC-B06" ? 2 : (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
             return createHeadless.Invoke(null, new object[] { 10, cancelAfter });
         }
 
@@ -509,6 +512,7 @@ namespace BatchInsertE2E
                 case "AC-CONT-2":
                 case "AC-CONT-NA":
                 case "AC-CONT-REJECT-TEXT":
+                case "AC-CONT-CANCEL":
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
                     Set("UseFileNameAsDescription", false);
@@ -570,13 +574,22 @@ namespace BatchInsertE2E
                     Path.Combine(folder, "03.jpg"),
                 });
             }
-            else if (string.Equals(profileCaseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(profileCaseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(profileCaseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase))
             {
-                Set("SelectedFiles", new[]
+                // 3 张图片、起始列第 2 列：首行只能放 1 张，必然触发中间插行。
+                var files = new List<string>
                 {
                     Path.Combine(folder, "01.jpg"),
                     Path.Combine(folder, "02.jpg"),
-                });
+                    Path.Combine(folder, "03.jpg"),
+                };
+                if (string.Equals(profileCaseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase))
+                {
+                    files.RemoveAt(2);
+                }
+
+                Set("SelectedFiles", files.ToArray());
             }
             else if (IsContinuationCase(profileCaseId))
             {
@@ -593,6 +606,7 @@ namespace BatchInsertE2E
         {
             if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-NA", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 3;
             if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase)) return 0;
             return 0;
         }
@@ -622,6 +636,7 @@ namespace BatchInsertE2E
             }
 
             _continuationDownstreamBefore = CaptureRowTexts(table, 2);
+            _continuationRowCountBefore = table.Rows.Count;
         }
 
         /// <summary>从 fromRow 起逐行记录可见文本，用于验证下游整体下移而不被改动。</summary>
@@ -707,11 +722,13 @@ namespace BatchInsertE2E
             payload["cont_na_count"] = naCount;
 
             var rejected = string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase);
+            var cancelled = string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase);
             var ok = inlineShapes == expectedShapes && firstCellHasImage && naCount == 0;
 
-            // AC-CONT-2 有 2 张图片、起始列为第 2 列，首行只能放 1 张，
-            // 因此必然会插入 1 个图片行，下游整体下移 1 行。
-            var insertedRows = string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            // AC-CONT-2 有 2 张图片、起始列为第 2 列，首行只能放 1 张，必然插入 1 个图片行；
+            // AC-CONT-CANCEL 同理（3 张图片），但取消后整次恢复，不应留下任何变化。
+            var insertedRows = (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)
+                || cancelled) ? 1 : 0;
 
             if (rejected)
             {
@@ -721,6 +738,36 @@ namespace BatchInsertE2E
                     && startCellText == "hello"
                     && HasWarningContaining(payload, "文字");
                 payload["cont_rejected"] = true;
+            }
+            else if (cancelled)
+            {
+                // 取消路径：整次接续必须恢复到执行前（形状数、行数、下游内容都不变）。
+                var rowCountAfter = table != null ? table.Rows.Count : 0;
+                payload["cont_row_count_before"] = _continuationRowCountBefore;
+                payload["cont_row_count_after"] = rowCountAfter;
+                payload["cont_cancelled"] = true;
+
+                var shapesRestored = inlineShapes == preExistingShapes;
+                var rowsRestored = rowCountAfter == _continuationRowCountBefore;
+
+                var downstreamAfterCancel = table != null ? CaptureRowTexts(table, 2) : new List<string>();
+                var downstreamRestored = _continuationDownstreamBefore != null
+                    && string.Join("\u0001", _continuationDownstreamBefore.ToArray())
+                        == string.Join("\u0001", downstreamAfterCancel.ToArray());
+
+                payload["cont_shapes_restored"] = shapesRestored;
+                payload["cont_rows_restored"] = rowsRestored;
+                payload["cont_downstream_restored"] = downstreamRestored;
+                payload["cont_rollback_verified"] = shapesRestored && rowsRestored && downstreamRestored;
+
+                // 必须证明「真的执行过并回滚」，而不是被计划校验提前拒绝后什么都没发生。
+                payload["cont_rollback_notified"] = HasWarningContaining(payload, "已取消本次接续");
+                payload["cont_rejected"] = false;
+
+                ok = (bool)payload["cont_rollback_verified"]
+                    && (bool)payload["cont_rollback_notified"]
+                    && successCount == 0
+                    && firstCellHasImage;
             }
             else
             {
@@ -743,9 +790,9 @@ namespace BatchInsertE2E
             payload["cont_ok"] = ok;
             payload["cont_risk_confirmation_asked"] = RiskConfirmationWasAsked();
 
-            // AC-CONT-2 需要中间插行，因此必须真的走到二次确认；
-            // 其余接续用例只填充当前行，不应触发第二次确认。
-            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase))
+            // 需要中间插行的接续必须真的走到二次确认；只填当前行的用例不应触发第二次确认。
+            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)
+                || cancelled)
             {
                 ok = ok && RiskConfirmationWasAsked();
             }
@@ -759,8 +806,8 @@ namespace BatchInsertE2E
             {
                 payload["pass"] = false;
                 payload["error"] = string.Format(
-                    "continuation assertion failed for {0}: shapes={1} (expected {2}) success={3} startCell='{4}' na={5}",
-                    caseId, inlineShapes, rejected ? preExistingShapes : expectedShapes, successCount, startCellText, naCount);
+                    "continuation assertion failed for {0}: shapes={1} (expected {2}) success={3} startCell='{4}' na={5} cancelled={6}",
+                    caseId, inlineShapes, rejected || cancelled ? preExistingShapes : expectedShapes, successCount, startCellText, naCount, cancelled);
             }
         }
 

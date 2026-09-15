@@ -72,6 +72,7 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-CONT-2",
         "AC-CONT-NA",
         "AC-CONT-REJECT-TEXT",
+        "AC-CONT-CANCEL",
     }
 )
 
