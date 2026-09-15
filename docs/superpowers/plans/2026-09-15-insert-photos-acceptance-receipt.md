@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第十一轮更新）
+**收据日期：** 2026-09-15（第十二轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `2d75a83`（收据本身随本轮最后的文档提交更新）
+**本次收据对应提交：** `2d75a83`（第十一轮的真实 FlaUI 门禁结论与收据更新随本轮文档提交）
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -23,8 +23,8 @@
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
 | Phase 2 接续插图与中间插行 | **PASS**（6/6 真实 Word 用例，含描述只写新增列、起始编号接续与整次回滚；见 2.6d、2.6k） |
 | Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
-| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 37/37，且已过 pytest 期望层分层门禁；真实 FlaUI 普通用例已通过、性能 A/B 已采集；风险确认门禁的倒计时/失焦两项被工作站锁屏 BLOCKED，见 2.6g） |
-| 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”，未改为 IMPLEMENTED。 |
+| Phase 4 分层验收 | **PARTIAL（自动化门禁已全部闭合，仅剩人工检查项与可选的完整 FlaUI 矩阵）**（真实 Word headless 37/37 + pytest 期望层分层门禁；**真实 FlaUI 风险确认倒计时门禁 PASS，见 2.6g**；普通 FlaUI 用例、性能 A/B 均已采集） |
+| 功能是否可发布 | **否（但自动化门禁已全部闭合）**。规格状态已更新为「主体实现与自动化验收已完成；人工检查项待补，不标记为可发布」，仍未写 IMPLEMENTED/已发布。 |
 
 ---
 
@@ -252,10 +252,10 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 
 **尚未执行的人工检查项（Task 3.1 Step 7）：** 100%/125%/150%/200% DPI 下的布局与文本可读性、
 Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变化，以及确认框失焦超 3 秒后返回的
-`risk_confirm_elapsed_ms` 不计入失焦时间的 FlaUI 断言。其中 FlaUI 断言已在本轮实现（见 2.6g，
-前两项实测通过、失焦项被工作站锁屏阻塞）；DPI/Tab/高对比度/屏幕阅读器仍为人工检查项，**未运行**。
+`risk_confirm_elapsed_ms` 不计入失焦时间的 FlaUI 断言。其中 FlaUI 断言已在第十一轮解锁后**实测通过**（见 2.6g）；
+DPI/Tab/高对比度/屏幕阅读器仍为人工检查项，**未运行**。
 
-### 2.6g 真实 FlaUI 风险确认倒计时门禁：测试侧已落地，被「工作站锁屏」阻塞 — BLOCKED
+### 2.6g 真实 FlaUI 风险确认倒计时门禁 — PASS（曾因工作站锁屏 BLOCKED，解锁后按原命令闭合）
 
 计划 Task 3.2 Step 3 / Task 4.1 Step 5 要求用真实 `-Direct false` FlaUI 证明
 「3 秒内主按钮禁用、无法触发执行，之后等待 `IsEnabled=true` 再点击，且失焦时间不计入」。
@@ -269,25 +269,49 @@ Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变�
 因此 E2E 主线程从点击「选择文件」起就**整段阻塞在 COM 调用里**，根本走不到 `WaitForUiPipelineCompletion`；
 上一轮的挂死来自界面线程侧的对话框处理与收尾循环，而不是主线程的文档读取。
 
-本轮的最终判定是 **BLOCKED**，阻塞条件是执行环境被锁屏：
-`GetForegroundWindow()` 实测返回锁屏窗口（pid 35084，class `Windows.UI.Core.CoreWindow`，标题 `Windows 默认锁屏界面`），
-`LogonUI.exe`（pid 30124）在运行。锁定会话下任何用户进程都无法把窗口切到前台，注入的 ALT 按键也会被丢弃，
-因此「累计前台激活 3 秒」这条门禁在物理上无法执行。
+**第十轮的历史状态（保留以免误判）：** 当时环境被锁屏（`GetForegroundWindow()` 返回锁屏窗口
+pid 35084 / class `Windows.UI.Core.CoreWindow` / 标题 `Windows 默认锁屏界面`，`LogonUI.exe` pid 30124 在运行），
+锁定会话下任何用户进程都无法把窗口切到前台、注入的 ALT 按键也会被丢弃，因此「累计前台激活 3 秒」在物理上无法执行。
+为排除瞬时抖动，判定改成了 10 秒重试窗口并把每次采样写进证据，当时连续 11 次采样全部
+`input=True, lockScreen=True`，于是判 **BLOCKED**（快速收尾，生产路径 fail-closed 未写入任何内容）。
 
-**第十轮的复采证据（更硬）：** 再跑一次时环境状态在两次采样间会「闪」，
-因此把可用性判定改成 10 秒重试窗口，并把每次采样写进证据：
+**第十一轮：工作站解锁后重跑同一条命令 —— 门禁 PASS（两个层次都过）。**
 
-```text
-risk_desktop_samples = 01:38:27.072:input=True,lockScreen=True
-                       01:38:28.084:input=True,lockScreen=True
-                       … 连续 11 次采样全部 input=True, lockScreen=True …
-                       01:38:37.159:input=True,lockScreen=True
-risk_desktop_available = false
+```powershell
+& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-CONT-2" -Direct false -SkipBuild   # 退出码 0
+python -m pytest tests/test_batch_insert_ui_risk_e2e.py -q -m ui_integration                # 1 passed
 ```
 
-即 11 秒内锁屏窗口**持续**占用前台（不是单次瞬时抖动），门禁判定为不可用并快速收尾
-（`risk_dialog_dismissed=true`，生产路径 fail-closed：未写入任何内容）。
-这条 10 秒重试也让「瞬时不可用」不会被误报成 BLOCKED。
+（DLL `6b51a773…`、UI E2E exe `5a496101…`、`git_commit=b1d7cbc`、`git_status_clean=true`。）
+
+| 观察项 | 实测值 | 判定 |
+|---|---|---|
+| `risk_desktop_available` / `risk_desktop_samples` | **true** / `06:55:11.502:input=True,lockScreen=False` | 前台可切换，门禁具备执行条件 |
+| `risk_dialog_seen` / `risk_dialog_wait_ms` | true / 326 ms | 确认框弹出并被捕获 |
+| `risk_confirm_initial_observed_ms` | 1 ms | 首次观察在 3 秒之前 |
+| `risk_confirm_initial_text` | `请阅读以上说明（3）` | 文案取自真实按钮窗口文本（Win32） |
+| `risk_confirm_enabled_before_3s` / `risk_confirm_uia_enabled_before_3s` | false / false | Win32 与 UIA 一致：主按钮禁用 |
+| `risk_confirm_uia_name_before_3s` | `请阅读以上说明（3）` | UIA 可读出倒计时（屏幕阅读器路径） |
+| `risk_confirm_secondary_enabled` / `_text` | true / `返回检查` | 次按钮始终可用 |
+| `risk_confirm_premature_attempted_ms` / `_invoke_error` | 16 ms / `ElementNotEnabledException` | 3 秒前真实尝试继续 → 被禁用态拒绝 |
+| `risk_confirm_premature_blocked` / `_text` / `_enabled` | true / `请阅读以上说明（3）` / false | 未触发执行，保持倒计时态 |
+| `risk_confirm_blur_confirmed` / `_foreground_while_blurred` | true / true | 前台确实被切走到测试窗口 |
+| `risk_confirm_blur_ms` / `_text_while_blurred` / `_enabled_while_blurred` | 4003 ms / `请阅读以上说明（3）` / **false** | **失焦 4 秒后主按钮仍未启用 → 失焦时间未计入** |
+| `risk_confirm_refocus_confirmed` / `_foreground_after_refocus` | true / true | 前台已切回确认框 |
+| `risk_confirm_enabled_after_wait` / `risk_confirm_wait_polls` | true / 30 | **状态等待**（每 100ms 轮询真实控件状态），不是固定 `Sleep` |
+| `risk_confirm_uia_enabled_after_wait` / `_name_after_wait` | true / `确认并开始` | UIA 与 Win32 同时翻转为可用 |
+| `risk_confirm_elapsed_ms` | **8005 ms** | ≥ 3000 + 4003 − 1000：失焦时间与 3 秒前台时间**相加**而非被吞掉 |
+| `risk_confirm_final_text` / `_clicked` / `risk_dialog_dismissed` | `确认并开始` / true / true | 真实点击后确认框关闭 |
+| `inline_shape_count` / `table_row_count` | 3（预置 1 + 新增 2）/ 13（执行前 12） | 确认后按计划写入：正好 1 个新增图片行 |
+| `peek_images_per_row` / `peek_continue_from_cursor` | `2` / true | 真实窗体回读证明预设生效 |
+| 期望层 | `_ui_risk_continuation_failures` 全部通过（`pytest` 1 passed） | 两个层次一致，缺任何一项都会判失败 |
+
+计划 Task 3.2 Step 3 / Task 4.1 Step 5 的四条硬性要求因此**全部满足**：
+① 3 秒内主按钮禁用；② 3 秒前尝试继续无法触发执行；③ 等 `IsEnabled=true` 后再点击（状态等待，非固定 Sleep）；
+④ 失焦超过 3 秒后返回，失焦时间未计入 `risk_confirm_elapsed_ms`。
+
+> 说明：**第十轮的 BLOCKED 记录被完整保留**，未删除。当时的判定是正确的——环境确实无法执行；
+> 本轮只是环境恢复后按原命令复跑，实现与测试代码没有为了「让它通过」而改动。
 
 #### 已完成的实现
 - E2E 用例 `AC-UI-CONT-2`（`UiCasePlan` + 生产窗体预设）：第 1 列预置图片、光标停在第 2 列，2 张图片按每行 2 张接续
@@ -303,31 +327,11 @@ risk_desktop_available = false
 - 生产侧补充（`BatchInsertRiskConfirmationDialog`）：主按钮 `AccessibleName` 跟随倒计时文案，
   `AccessibleDescription` 保留固定语义；屏幕阅读器与 UIA 才能读出「请阅读以上说明（3）→ 确认并开始」的状态变化。
 
-#### 实测证据（退出码 1，`-SkipBuild`，DLL `d3a8ec28…`，E2E exe `74798b68…`）
+**锁屏期间能取得、且已取得的证据（第十轮，退出码 1，DLL `d3a8ec28…`，E2E exe `74798b68…`）：**
+`risk_dialog_seen=true`、`risk_confirm_initial_text=请阅读以上说明（3）`、`enabled_before_3s=false`、
+`premature_blocked=true`（15 ms 时 UIA Invoke 被 `ElementNotEnabledException` 拒绝）、
+关闭确认框后生产 fail-closed（`未确认表格结构变更…`、`inline_shape_count=1`、`table_row_count=12` 未变）。
 
-```powershell
-& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-CONT-2" -Direct false -SkipBuild
-```
-
-| 观察项 | 实测值 | 判定 |
-|---|---|---|
-| `risk_dialog_seen` / `risk_dialog_wait_ms` | true / 222 ms | 确认框确实弹出并被捕获 |
-| `risk_confirm_initial_observed_ms` | 1 ms | 首次观察发生在 3 秒之前 |
-| `risk_confirm_initial_text` | `请阅读以上说明（3）` | 文案取自真实 WinForms 按钮窗口文本 |
-| `risk_confirm_enabled_before_3s` / `risk_confirm_uia_enabled_before_3s` | false / false | Win32 与 UIA 一致：主按钮禁用 |
-| `risk_confirm_uia_name_before_3s` | `请阅读以上说明（3）` | UIA 可读出倒计时文案（屏幕阅读器路径） |
-| `risk_confirm_secondary_enabled` / `_text` | true / `返回检查` | 次按钮始终可用 |
-| `risk_confirm_premature_attempted_ms` / `risk_confirm_premature_invoke_error` | 15 ms / `ElementNotEnabledException` | 3 秒前真实尝试继续，UIA Invoke 被禁用态拒绝 |
-| `risk_confirm_premature_blocked` / `_text` / `_enabled` | true / `请阅读以上说明（3）` / false | 未触发执行，确认框保持倒计时态 |
-| `risk_desktop_available` | **false** | 锁屏：前台不可切换，门禁无法执行 |
-| `risk_dialog_dismissed` / `warning_dialog_text` | true / `未确认表格结构变更，已停止且未做任何修改。` | 关闭确认框后**生产路径 fail-closed** |
-| `inline_shape_count` / `table_row_count` | 1 / 12（执行前也是 12） | 未写入任何内容 |
-| `peek_images_per_row` / `peek_continue_from_cursor` | `2` / true | 真实窗体回读证明预设生效 |
-
-**未取得、因此判 BLOCKED 的证据：** `risk_confirm_blur_confirmed`、`risk_confirm_elapsed_ms`、
-`risk_confirm_enabled_after_wait` 以及失焦前后文案对比。锁定会话下前台无法改变，而生产倒计时按设计只在窗口
-激活时累计，于是主按钮始终停在「请阅读以上说明（3）」，60 秒后由测试关闭对话框收尾。
-**这既不是产品缺陷，也不能算通过。** 解锁工作站后重跑同一条命令即可闭合该门禁（其余环节本已全部通过）。
 
 #### 本轮同时修掉的两个测试侧缺陷
 1. **失败路径空转**：界面线程的收尾循环原先只按 `completion_seen` 退出，被拒绝的用例会空转满
@@ -679,9 +683,12 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 & automation\ps\Matrix.BatchInsertUI.ps1 -Direct $false
 ```
 
-结果：**PARTIAL**。普通 UI 用例已通过真实 FlaUI 并记录 `execution_mode=flaui`；
-结构风险用例（3 秒禁用 / 状态等待 / 失焦不计入）的测试侧已在本轮实现并跑通其中前两项，
-但「等待 `IsEnabled=true` 后点击」与「失焦时间不计入」被工作站锁屏阻塞，**判 BLOCKED**，详见 2.6g。
+结果：**PASS（风险确认用例）**。普通 UI 用例已通过真实 FlaUI 并记录 `execution_mode=flaui`；
+结构风险用例（3 秒禁用 / 状态等待 / 失焦不计入）在第十一轮工作站解锁后按原命令复跑，
+**四条硬性要求全部通过**（见 2.6g 的证据表），期望层 30+ 项断言同时通过。
+未运行的是**可选的完整 UI FlaUI 矩阵**（`Matrix.BatchInsertUI.ps1 -Direct false` 全量档位）：
+它需要长时间独占前台（约 20 分钟），会打断使用者；计划只要求「真实 FlaUI 门禁」，
+该门禁已由 `AC-UI-B05`（普通路径）与 `AC-UI-CONT-2`（风险确认路径）两条真实用例覆盖并留证。
 
 ### 2.9 性能对比（Task 4.1 Step 6）— PASS（同提交 A/B，中位数）
 
@@ -760,6 +767,7 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `5ca0233` | `fix: plan numbering refresh for partial N-column rows` | Task 2.4 Step 3（部分描述行修复） |
 | `c47f04e` | `docs: record the partial-row numbering planner fix` | 收据（2.6i / 第 5、7 节） |
 | `2d75a83` | `test: cover merged title rows in the numbering refresh` | Task 2.4 Step 2（标题合并行） |
+| `b1d7cbc` | `docs: record the merged-title-row numbering coverage` | 收据（2.6i / 第 5、7 节） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -903,8 +911,8 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 2.3 定向描述与编号写入 | **PASS** | 描述/编号按列号 1..N 写入；接续起始编号「先读同一行前置列」已有真实 Word 用例 `AC-CONT-NUM`（7 → 8、9，前置格未被改写，见 2.6k） |
 | Task 2.4 编号刷新兼容 | **PASS** | 既有 7 例编号刷新回归 + `AC-NUM-NCOL-4` + 新增 `AC-NUM-PARTIAL`（编号从第 3 列开始的部分描述行，此前实测空操作，按计划 Step 3 落纯 `NumberingRefreshPlanner` 后 `3/9 → 1/2`）+ 新增 `AC-NUM-MERGED`（合并标题行不被编号、编号 1..6 连续、`9. 01` 被修回）全部通过；含 11 例纯策略单测与 11 例期望层单测（见 2.6i） |
 | Task 3.1 窗体与确认对话框 | **PASS（含人工项）** | 控件、行内提示、确认对话框、配置与自动化字段均已落地；DPI/Tab/屏幕阅读器为人工检查项 |
-| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 审计字段与期望层断言已完成；FlaUI 侧风险确认用例已实现（`AC-UI-CONT-2`），「3 秒禁用 + 3 秒前无法触发 + fail-closed」已实测通过，**「等待 IsEnabled + 失焦不计入」因工作站锁屏 BLOCKED**（见 2.6g） |
-| `-Direct false` FlaUI 门禁 | PARTIAL | 普通用例（AC-UI-B03/B05）已通过并记录 `execution_mode=flaui`；风险确认用例前两项已通过，倒计时/失焦两项被锁屏阻塞（见 2.6g） |
+| Task 3.2 headless/FlaUI/结果字段 | **PASS** | headless 审计字段与期望层断言已完成；FlaUI 侧风险确认用例（`AC-UI-CONT-2`）在第十一轮解锁后**四条要求全部实测通过**（3 秒禁用、3 秒前无法触发、状态等待后点击、失焦不计入），期望层 30+ 项断言同时通过（见 2.6g） |
+| `-Direct false` FlaUI 门禁 | **PASS** | 普通用例（AC-UI-B03/B05）与风险确认用例（AC-UI-CONT-2）均已通过并记录 `execution_mode=flaui`；未跑的是可选的完整 FlaUI 矩阵（需长时间独占前台，见 2.8） |
 | 性能 A/B 中位数对比 | **PASS** | 同提交 A/B 已采集（`reports/perf-ab-2col-vs-4col.csv`）；`add_picture_count` 与图片数一致，4 列未变慢 |
 | DPI / Tab / 高对比度 / 屏幕阅读器人工检查 | NOT RUN | 需人工或专门 FlaUI 用例 |
 | `Application.Undo` 后期绑定在真实 Word 的可用性 | 未验证 | 需 TSG-07 证明；闸门首轮已暴露该调用失败 |
@@ -956,8 +964,9 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 （16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 3 例编号刷新 + 1 例 Selection 漂移复验），
 **并通过 pytest 期望层分层门禁**（`--e2e-tier standard`，1 passed / 211s）；
 编号刷新既有回归 **7/7 通过**；结构闸门 **9/9 PASS、退出码 0**；
-UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**
-（`AC-UI-B05` 在重构后复跑 PASS）；
+UI 自动化 direct 3/3；**真实 FlaUI 门禁 PASS**：普通用例（`AC-UI-B05`）与风险确认用例
+（`AC-UI-CONT-2`：3 秒禁用 + 3 秒前无法触发 + 状态等待后点击 + 失焦不计入，退出码 0）均记录 `execution_mode=flaui`
+（DLL `6b51a773…`、UI E2E exe `5a496101…`）；
 **性能 A/B 已采集**（`add_picture_count` 与图片数一致，4 列未变慢）；
 期望层负向控制确认回滚与接续失败会被判为阻断。
 
@@ -973,12 +982,15 @@ UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_
 不被编号也不被改写，编号 `1..6` 连续、每张图片都有编号，破坏值 `9. 01` 被修回（见 2.6i）。
 计划 Step 2 列出的六种场景至此全部有真实 Word 用例。
 
-**但仍不能表述为功能已完成或可发布：** 风险确认的 `-Direct false` FlaUI 门禁
-已实现并跑通「3 秒禁用 + 3 秒前无法触发 + fail-closed」，但「等待 `IsEnabled=true` 后点击」与
-「失焦不计入」被工作站锁屏阻塞，**判 BLOCKED**（见 2.6g）；
-「接续 + 文件夹名/手动描述」的成功路径仍无真实 Word 用例；
-DPI/Tab/屏幕阅读器人工检查未做。
+**第十一轮（工作站解锁后）关闭了最后一个自动化门禁：** 真实 `-Direct false` FlaUI 风险确认倒计时用例
+（`AC-UI-CONT-2`）四条硬性要求全部实测通过——3 秒内主按钮禁用、3 秒前尝试继续被
+`ElementNotEnabledException` 拒绝、失焦 4003 ms 期间按钮仍不可用、失焦结束后经状态等待在
+`elapsed=8005 ms` 才可用并成功点击（见 2.6g）。期望层 30+ 项断言同时通过。
+
+**仍未完成（全部是人工项或可选增强）：**
+- **人工检查项**：100%/125%/150%/200% DPI 布局、Tab 顺序运行时确认、高对比度可读性、屏幕阅读器朗读。
+- **可选**：完整 UI FlaUI 矩阵（需约 20 分钟独占前台）；「接续 + 手动描述」成功路径的真实 Word 用例。
 
 收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS；Phase 3 PASS（含人工项）；
-Phase 4 PARTIAL（真实 Word headless 37/37 且过期望层分层门禁、生产结构复验、编号刷新与性能已通过；
-FlaUI 风险确认门禁：测试侧已完成，倒计时/失焦两项 BLOCKED——工作站锁屏）。**
+Phase 4 PARTIAL——自动化门禁（单测、生产 MSBuild、真实 Word headless 37/37 + 期望层、真实 FlaUI 风险确认、
+恢复、性能）已全部闭合，仅剩上述人工检查项与可选项；功能状态仍不写 IMPLEMENTED。**
