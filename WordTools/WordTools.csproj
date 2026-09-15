@@ -114,6 +114,14 @@
     <Compile Include="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertTarget.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertTargetResolver.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedKinds.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedCellWrite.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedImagePlacement.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedRowInsertion.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedTableMutation.cs" />
+    <Compile Include="Services\BatchInsert\Planning\BatchInsertPlan.cs" />
+    <Compile Include="Services\BatchInsert\Planning\BatchInsertPlanResult.cs" />
+    <Compile Include="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutor.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />

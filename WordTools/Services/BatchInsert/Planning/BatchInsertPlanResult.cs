@@ -1,0 +1,97 @@
+namespace WordTools.Services.BatchInsert.Planning
+{
+    /// <summary>
+    /// 放置计划的结果。失败时 <see cref="Plan"/> 为 null 且所有动作集合（在计划内）为空，
+    /// 调用方必须据此在首次写入前终止，而不是继续执行部分动作。
+    /// </summary>
+    internal sealed class BatchInsertPlanResult
+    {
+        private BatchInsertPlanResult(bool isSuccess, string rejectionCode, string message, BatchInsertPlan plan)
+        {
+            IsSuccess = isSuccess;
+            RejectionCode = rejectionCode ?? string.Empty;
+            Message = message ?? string.Empty;
+            Plan = plan;
+        }
+
+        public bool IsSuccess { get; }
+
+        public string RejectionCode { get; }
+
+        public string Message { get; }
+
+        public BatchInsertPlan Plan { get; }
+
+        public static BatchInsertPlanResult Success(BatchInsertPlan plan)
+        {
+            return new BatchInsertPlanResult(true, string.Empty, string.Empty, plan);
+        }
+
+        public static BatchInsertPlanResult Reject(string code, string message)
+        {
+            return new BatchInsertPlanResult(false, code, message, null);
+        }
+
+        public static BatchInsertPlanResult Reject(BatchInsertRejectionCode code)
+        {
+            return new BatchInsertPlanResult(false, code.ToString(), Describe(code), null);
+        }
+
+        /// <summary>拒绝码到用户可执行提示的映射。</summary>
+        internal static string Describe(BatchInsertRejectionCode code)
+        {
+            switch (code)
+            {
+                case BatchInsertRejectionCode.NoValidFiles:
+                    return "没有可用的图片文件，未做任何修改。";
+                case BatchInsertRejectionCode.ColumnDeleteForbidden:
+                    return "表格列数多于本次每行图片数；为避免删除现有列，已停止且未做任何修改。";
+                case BatchInsertRejectionCode.ColumnCountMismatch:
+                    return "表格列数与本次每行图片数不一致，且未通过自动加列技术闸门；已停止且未做任何修改。请先调整表格列数。";
+                case BatchInsertRejectionCode.ComplexStructure:
+                    return "表格结构过于复杂（存在合并或受保护对象），无法安全自动调整，已停止且未做任何修改。";
+                case BatchInsertRejectionCode.ContinuationNotSupportedForFolder:
+                    return "接续插图仅支持「选择文件」；插入文件夹会创建分组标题行，无法从当前行中间安全接续。";
+                case BatchInsertRejectionCode.TargetColumnOutOfRange:
+                    return "光标所在列超出本次每行图片数。请将光标向左移动或调整每行数量。";
+                case BatchInsertRejectionCode.TargetUnreadable:
+                    return "无法读取光标所在单元格，已停止且未做任何修改。请移动光标到空白或 N/A 占位格。";
+                case BatchInsertRejectionCode.TargetMerged:
+                    return "光标位于合并单元格，无法确定接续位置。请移动到单一未合并的图片格。";
+                case BatchInsertRejectionCode.TargetProtectedObject:
+                    return "光标所在单元格包含书签、内容控件、批注、修订或嵌套表等受保护内容，已停止且未做任何修改。";
+                case BatchInsertRejectionCode.TargetHasImage:
+                    return "光标所在单元格已有图片。接续不会覆盖已有图片，请移动到空白格或 N/A 占位格。";
+                case BatchInsertRejectionCode.TargetTextNotPlaceholder:
+                    return "光标所在单元格已有文字。接续只接受空白格或内容为 N/A 的占位格，不会覆盖你的文字。";
+                case BatchInsertRejectionCode.TargetFieldNotPlaceholder:
+                    return "光标所在单元格含有域。接续不会覆盖含域内容，请移动到空白格或纯文本 N/A 占位格。";
+                case BatchInsertRejectionCode.TargetRowUnrecognized:
+                    return "无法把光标所在行识别为图片行或整行空白的图片行（可能位于描述行或标题行）。请移动到图片行中的空白或 N/A 格。";
+                default:
+                    return "无法安全执行本次批量插图，已停止且未做任何修改。";
+            }
+        }
+    }
+
+    /// <summary>
+    /// 计划拒绝码。取值固定，便于自动化断言与用户提示映射。
+    /// </summary>
+    internal enum BatchInsertRejectionCode
+    {
+        None,
+        NoValidFiles,
+        ColumnDeleteForbidden,
+        ColumnCountMismatch,
+        ComplexStructure,
+        ContinuationNotSupportedForFolder,
+        TargetColumnOutOfRange,
+        TargetUnreadable,
+        TargetMerged,
+        TargetProtectedObject,
+        TargetHasImage,
+        TargetTextNotPlaceholder,
+        TargetFieldNotPlaceholder,
+        TargetRowUnrecognized
+    }
+}

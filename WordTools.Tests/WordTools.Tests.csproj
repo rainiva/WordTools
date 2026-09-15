@@ -63,6 +63,14 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertOptions.cs" Link="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRequest.cs" Link="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTarget.cs" Link="Services\BatchInsert\BatchInsertTarget.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedKinds.cs" Link="Services\BatchInsert\Planning\PlannedKinds.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedCellWrite.cs" Link="Services\BatchInsert\Planning\PlannedCellWrite.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedImagePlacement.cs" Link="Services\BatchInsert\Planning\PlannedImagePlacement.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedRowInsertion.cs" Link="Services\BatchInsert\Planning\PlannedRowInsertion.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedTableMutation.cs" Link="Services\BatchInsert\Planning\PlannedTableMutation.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\BatchInsertPlan.cs" Link="Services\BatchInsert\Planning\BatchInsertPlan.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\BatchInsertPlanResult.cs" Link="Services\BatchInsert\Planning\BatchInsertPlanResult.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\BatchInsertPlanner.cs" Link="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreflight.cs" Link="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertMemoryManager.cs" Link="Services\BatchInsert\BatchInsertMemoryManager.cs" />

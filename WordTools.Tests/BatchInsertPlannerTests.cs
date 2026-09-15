@@ -1,0 +1,676 @@
+using System.Collections.Generic;
+using System.Linq;
+using WordTools.Services;
+using WordTools.Services.BatchInsert.Planning;
+using WordTools.Services.Tables;
+using Xunit;
+
+namespace WordTools.Tests
+{
+    public sealed class BatchInsertPlannerTests
+    {
+        private const string TargetDocumentKey = "doc-planner";
+
+        // ------------------------------------------------------------ 测试夹具
+
+        private static TableRowSnapshot Row(int rowIndex, params TableCellContentKind[] kinds)
+        {
+            var cells = new List<TableCellSnapshot>();
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                cells.Add(new TableCellSnapshot(rowIndex, i + 1, kinds[i], string.Empty));
+            }
+
+            return new TableRowSnapshot(rowIndex, cells);
+        }
+
+        private static TableRowSnapshot ImageRow(int rowIndex, int columnCount)
+        {
+            var kinds = new TableCellContentKind[columnCount];
+            for (int i = 0; i < columnCount; i++)
+            {
+                kinds[i] = TableCellContentKind.InlineImage;
+            }
+
+            return Row(rowIndex, kinds);
+        }
+
+        private static TableRowSnapshot EmptyRow(int rowIndex, int columnCount)
+        {
+            var kinds = new TableCellContentKind[columnCount];
+            for (int i = 0; i < columnCount; i++)
+            {
+                kinds[i] = TableCellContentKind.Empty;
+            }
+
+            return Row(rowIndex, kinds);
+        }
+
+        /// <summary>
+        /// 一条「已有图片行」：起始列左侧是图片，起始列及其右侧是空白格。
+        /// startColumn 为 1 时即整行空白的图片行。
+        /// </summary>
+        private static TableRowSnapshot ImageRowWithGap(int rowIndex, int columnCount, int startColumn)
+        {
+            var kinds = new TableCellContentKind[columnCount];
+            for (int i = 0; i < columnCount; i++)
+            {
+                kinds[i] = i + 1 < startColumn
+                    ? TableCellContentKind.InlineImage
+                    : TableCellContentKind.Empty;
+            }
+
+            return Row(rowIndex, kinds);
+        }
+
+        private static BatchInsertTargetIdentity Target(int rowIndex, int columnIndex)
+        {
+            return new BatchInsertTargetIdentity(TargetDocumentKey, 100, 900, rowIndex, columnIndex, 220);
+        }
+
+        private static BatchInsertPlanningInput NormalInput(
+            int imagesPerRow,
+            int fileCount,
+            int columnCount,
+            BatchDescriptionMode mode = BatchDescriptionMode.None,
+            bool createTitleRow = false,
+            bool fixedColumnWidth = true,
+            bool autoExpansion = false)
+        {
+            var files = new List<string>();
+            for (int i = 0; i < fileCount; i++)
+            {
+                files.Add(@"C:\images\" + (i + 1).ToString("00") + ".jpg");
+            }
+
+            var groups = new List<BatchInsertPlanningGroup>
+            {
+                new BatchInsertPlanningGroup("root", files, createTitleRow),
+            };
+
+            var options = BatchInsertOptions.Create(imagesPerRow, false, 30f, mode);
+            var rows = new List<TableRowSnapshot> { EmptyRow(2, columnCount) };
+
+            return new BatchInsertPlanningInput(
+                options,
+                Target(2, 1),
+                rows,
+                groups,
+                tableUsesFixedColumnWidth: fixedColumnWidth,
+                autoColumnExpansionValidated: autoExpansion);
+        }
+
+        private static BatchInsertPlanningInput ContinuationInput(
+            int imagesPerRow,
+            int startColumn,
+            int fileCount,
+            int columnCount,
+            TableRowSnapshot targetRow,
+            BatchDescriptionMode mode = BatchDescriptionMode.None,
+            IReadOnlyList<TableRowSnapshot> extraRows = null)
+        {
+            var files = new List<string>();
+            for (int i = 0; i < fileCount; i++)
+            {
+                files.Add(@"C:\images\" + (i + 1).ToString("00") + ".jpg");
+            }
+
+            var groups = new List<BatchInsertPlanningGroup>
+            {
+                new BatchInsertPlanningGroup("selected", files, false),
+            };
+
+            var options = BatchInsertOptions.Create(imagesPerRow, true, 30f, mode);
+            var rows = new List<TableRowSnapshot>();
+            for (int i = 1; i <= Math.Max(targetRow.RowIndex, 1); i++)
+            {
+                rows.Add(i == targetRow.RowIndex ? targetRow : EmptyRow(i, columnCount));
+            }
+
+            if (extraRows != null)
+            {
+                rows.AddRange(extraRows);
+            }
+
+            return new BatchInsertPlanningInput(
+                options,
+                Target(targetRow.RowIndex, startColumn),
+                rows,
+                groups,
+                tableUsesFixedColumnWidth: true,
+                autoColumnExpansionValidated: false);
+        }
+
+        // ------------------------------------------------------------ 普通模式矩阵
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Normal_plan_places_images_left_to_right_from_target_row(int imagesPerRow)
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(imagesPerRow, fileCount: imagesPerRow * 2, columnCount: imagesPerRow));
+
+            Assert.True(result.IsSuccess);
+            var images = result.Plan.Images;
+
+            Assert.Equal(imagesPerRow * 2, images.Count);
+            for (int i = 0; i < imagesPerRow; i++)
+            {
+                Assert.Equal(2, images[i].RowIndex);
+                Assert.Equal(i + 1, images[i].ColumnIndex);
+            }
+
+            for (int i = 0; i < imagesPerRow; i++)
+            {
+                Assert.Equal(3, images[imagesPerRow + i].RowIndex);
+                Assert.Equal(i + 1, images[imagesPerRow + i].ColumnIndex);
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(1, 1)]
+        [InlineData(2, 0)]
+        [InlineData(2, 1)]
+        [InlineData(2, 2)]
+        [InlineData(3, 0)]
+        [InlineData(3, 1)]
+        [InlineData(3, 2)]
+        [InlineData(3, 3)]
+        [InlineData(4, 0)]
+        [InlineData(4, 1)]
+        [InlineData(4, 2)]
+        [InlineData(4, 3)]
+        [InlineData(4, 4)]
+        public void Normal_plan_writes_na_only_for_the_unused_tail_of_the_last_group_row(
+            int imagesPerRow, int remainder)
+        {
+            int fileCount = imagesPerRow + remainder;
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(imagesPerRow, fileCount, columnCount: imagesPerRow));
+
+            Assert.True(result.IsSuccess);
+            var na = result.Plan.NaWrites;
+
+            if (imagesPerRow == 1)
+            {
+                Assert.Empty(na);
+                return;
+            }
+
+            if (remainder == 0)
+            {
+                // 末行是整行，没有未使用尾部格。
+                Assert.Empty(na);
+                return;
+            }
+
+            int expectedCount = imagesPerRow - remainder;
+            int lastImageRow = 2 + ((fileCount + imagesPerRow - 1) / imagesPerRow) - 1;
+            Assert.Equal(expectedCount, na.Count);
+            for (int i = 0; i < expectedCount; i++)
+            {
+                Assert.Equal(lastImageRow, na[i].RowIndex);
+                Assert.Equal(remainder + 1 + i, na[i].ColumnIndex);
+                Assert.Equal("N/A", na[i].Value);
+                Assert.Equal(PlannedCellWriteKind.NaPlaceholder, na[i].Kind);
+            }
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Normal_plan_adds_one_description_row_per_image_row(int imagesPerRow)
+        {
+            int fileCount = imagesPerRow * 2;
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(imagesPerRow, fileCount, imagesPerRow, BatchDescriptionMode.Manual));
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(fileCount, result.Plan.Descriptions.Count);
+            Assert.Equal(2, result.Plan.Descriptions.Select(x => x.RowIndex).Distinct().Count());
+            Assert.Equal(
+                new[] { 3, 5 },
+                result.Plan.Descriptions.Select(x => x.RowIndex).Distinct().OrderBy(x => x).ToArray());
+        }
+
+        [Fact]
+        public void Normal_plan_filename_descriptions_follow_the_image_column()
+        {
+            var input = NormalInput(4, 3, 4, BatchDescriptionMode.FileName);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(3, result.Plan.Descriptions.Count);
+            Assert.Equal(new[] { 1, 2, 3 }, result.Plan.Descriptions.Select(x => x.ColumnIndex).ToArray());
+            Assert.All(result.Plan.Descriptions, x => Assert.Equal(3, x.RowIndex));
+            Assert.Equal(new[] { "01", "02", "03" }, result.Plan.Descriptions.Select(x => x.Value).ToArray());
+        }
+
+        [Fact]
+        public void Normal_plan_strips_filename_number_prefix_when_requested()
+        {
+            var files = new List<string> { @"C:\images\112 3M tape test.jpg" };
+            var groups = new List<BatchInsertPlanningGroup>
+            {
+                new BatchInsertPlanningGroup("root", files, false),
+            };
+            var options = BatchInsertOptions.Create(
+                2, false, 30f, BatchDescriptionMode.FileName, removeFilenameNumberPrefix: true);
+            var input = new BatchInsertPlanningInput(
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 2) }, groups, true, false);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Single(result.Plan.Descriptions);
+            Assert.Equal("3M tape test", result.Plan.Descriptions[0].Value);
+        }
+
+        [Fact]
+        public void Normal_plan_numbering_targets_the_description_row_columns()
+        {
+            var files = new List<string> { @"C:\images\01.jpg", @"C:\images\02.jpg", @"C:\images\03.jpg" };
+            var groups = new List<BatchInsertPlanningGroup>
+            {
+                new BatchInsertPlanningGroup("root", files, false),
+            };
+            var options = BatchInsertOptions.Create(
+                3, false, 30f, BatchDescriptionMode.FileName, needAutoNumbering: true);
+            var input = new BatchInsertPlanningInput(
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 3) }, groups, true, false);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(3, result.Plan.Numberings.Count);
+            Assert.Equal(new[] { 1, 2, 3 }, result.Plan.Numberings.Select(x => x.ColumnIndex).ToArray());
+            Assert.All(result.Plan.Numberings, x => Assert.Equal(3, x.RowIndex));
+            Assert.All(result.Plan.Numberings, x => Assert.Equal(PlannedCellWriteKind.Numbering, x.Kind));
+        }
+
+        [Fact]
+        public void Normal_plan_without_numbering_produces_no_numbering_writes()
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(2, 4, 2, BatchDescriptionMode.FileName));
+
+            Assert.True(result.IsSuccess);
+            Assert.Empty(result.Plan.Numberings);
+        }
+
+        [Fact]
+        public void Normal_plan_title_row_shifts_image_rows_down_by_one()
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(2, 2, 2, BatchDescriptionMode.None, createTitleRow: true));
+
+            Assert.True(result.IsSuccess);
+            Assert.Contains(
+                result.Plan.TableMutations,
+                x => x.Kind == PlannedTableMutationKind.CreateTitleRow && x.RowIndex == 2);
+            Assert.All(result.Plan.Images, x => Assert.Equal(3, x.RowIndex));
+        }
+
+        [Fact]
+        public void Normal_plan_requests_preallocation_only_in_folder_mode()
+        {
+            var normal = BatchInsertPlanner.CreatePlan(NormalInput(2, 4, 2));
+            Assert.True(normal.IsSuccess);
+            Assert.False(normal.Plan.HasMutation(PlannedTableMutationKind.PreAllocateRows));
+
+            var folderInput = NormalInput(2, 4, 2);
+            var folder = BatchInsertPlanner.CreatePlan(new BatchInsertPlanningInput(
+                folderInput.Options,
+                folderInput.Target,
+                folderInput.Rows,
+                folderInput.Groups,
+                folderInput.TableUsesFixedColumnWidth,
+                folderInput.AutoColumnExpansionValidated,
+                isFolderMode: true));
+
+            Assert.True(folder.IsSuccess);
+            Assert.True(folder.Plan.HasMutation(PlannedTableMutationKind.PreAllocateRows));
+        }
+
+        // ------------------------------------------------------------ 列数策略
+
+        [Fact]
+        public void Fewer_columns_are_rejected_when_gate_not_validated()
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(4, 4, columnCount: 2, autoExpansion: false));
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("ColumnCountMismatch", result.RejectionCode);
+            Assert.Null(result.Plan);
+        }
+
+        [Fact]
+        public void Fewer_columns_produce_add_column_mutation_when_gate_validated()
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(4, 4, columnCount: 2, autoExpansion: true));
+
+            Assert.True(result.IsSuccess);
+            Assert.True(result.Plan.RequiresColumnExpansion);
+            Assert.Contains(
+                result.Plan.TableMutations,
+                x => x.Kind == PlannedTableMutationKind.AddColumns && x.Count == 2);
+        }
+
+        [Fact]
+        public void More_columns_than_requested_is_rejected_not_deleted()
+        {
+            var result = BatchInsertPlanner.CreatePlan(
+                NormalInput(2, 4, columnCount: 4, autoExpansion: true));
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("ColumnDeleteForbidden", result.RejectionCode);
+            Assert.Null(result.Plan);
+        }
+
+        [Fact]
+        public void Fixed_column_width_mutation_is_only_planned_when_needed()
+        {
+            var needsFix = BatchInsertPlanner.CreatePlan(NormalInput(2, 2, 2, fixedColumnWidth: false));
+            Assert.True(needsFix.IsSuccess);
+            Assert.True(needsFix.Plan.HasMutation(PlannedTableMutationKind.FixColumnWidth));
+
+            var alreadyFixed = BatchInsertPlanner.CreatePlan(NormalInput(2, 2, 2, fixedColumnWidth: true));
+            Assert.True(alreadyFixed.IsSuccess);
+            Assert.False(alreadyFixed.Plan.HasMutation(PlannedTableMutationKind.FixColumnWidth));
+        }
+
+        // ------------------------------------------------------------ 无有效文件
+
+        [Fact]
+        public void No_valid_files_produces_no_writes_at_all()
+        {
+            var result = BatchInsertPlanner.CreatePlan(NormalInput(2, 0, 2));
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("NoValidFiles", result.RejectionCode);
+            Assert.Null(result.Plan);
+        }
+
+        // ------------------------------------------------------------ 接续模式
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Continuation_plan_starts_at_the_selected_column_and_never_writes_na(int startColumn)
+        {
+            const int imagesPerRow = 4;
+            const int targetRowIndex = 4;
+            var targetRow = ImageRowWithGap(targetRowIndex, imagesPerRow, startColumn);
+
+            var input = ContinuationInput(imagesPerRow, startColumn, fileCount: 1, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Empty(result.Plan.NaWrites);
+            Assert.DoesNotContain(
+                result.Plan.Images,
+                x => x.RowIndex == targetRowIndex && x.ColumnIndex < startColumn);
+            Assert.Single(result.Plan.Images);
+            Assert.Equal(startColumn, result.Plan.Images[0].ColumnIndex);
+            Assert.Equal(targetRowIndex, result.Plan.Images[0].RowIndex);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Continuation_plan_inserts_new_rows_before_the_same_downstream_row(int startColumn)
+        {
+            const int imagesPerRow = 4;
+            const int targetRowIndex = 4;
+            int originalDownstreamRow = targetRowIndex + 1;
+
+            var targetRow = ImageRowWithGap(targetRowIndex, imagesPerRow, startColumn);
+
+            // 剩余图片必须放不下首行，才会产生中间插行。
+            var input = ContinuationInput(imagesPerRow, startColumn, fileCount: 9, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.NotEmpty(result.Plan.RowInsertions);
+            Assert.All(
+                result.Plan.RowInsertions,
+                x => Assert.Equal(originalDownstreamRow, x.BeforeRowIndex));
+            Assert.Equal(2, result.Plan.InsertedImageRowCount);
+        }
+
+        [Fact]
+        public void Continuation_plan_fills_the_remaining_capacity_of_the_first_row_before_inserting()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(4, 2, fileCount: 3, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(3, result.Plan.Images.Count);
+            Assert.All(result.Plan.Images, x => Assert.Equal(4, x.RowIndex));
+            Assert.Equal(new[] { 2, 3, 4 }, result.Plan.Images.Select(x => x.ColumnIndex).ToArray());
+            Assert.Empty(result.Plan.RowInsertions);
+        }
+
+        [Fact]
+        public void Continuation_plan_uses_one_row_unit_when_descriptions_are_disabled()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(4, 2, fileCount: 7, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(1, result.Plan.InsertedImageRowCount);
+            Assert.Equal(0, result.Plan.InsertedDescriptionRowCount);
+            Assert.All(result.Plan.RowInsertions, x => Assert.Equal(PlannedRowKind.ImageRow, x.Kind));
+        }
+
+        [Fact]
+        public void Continuation_plan_uses_two_row_units_when_descriptions_are_enabled()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                4, 2, fileCount: 7, columnCount: 4, targetRow: targetRow, mode: BatchDescriptionMode.FileName);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(1, result.Plan.InsertedImageRowCount);
+            Assert.Equal(1, result.Plan.InsertedDescriptionRowCount);
+            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.ImageRow && x.BeforeRowIndex == 5);
+            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == 5);
+        }
+
+        [Fact]
+        public void Continuation_plan_does_not_write_descriptions_left_of_the_start_column()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                4, 2, fileCount: 3, columnCount: 4, targetRow: targetRow, mode: BatchDescriptionMode.FileName);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.All(result.Plan.Descriptions, x => Assert.True(x.ColumnIndex >= 2));
+            Assert.All(result.Plan.Numberings, x => Assert.True(x.ColumnIndex >= 2));
+        }
+
+        [Fact]
+        public void Continuation_plan_never_plans_fixed_column_width_or_description_row_insertion_without_descriptions()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(4, 2, fileCount: 7, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.False(result.Plan.HasMutation(PlannedTableMutationKind.FixColumnWidth));
+            Assert.False(result.Plan.HasMutation(PlannedTableMutationKind.CreateTitleRow));
+        }
+
+        [Fact]
+        public void Continuation_accepts_a_pure_na_placeholder_start_cell()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.PureNaPlaceholder,
+                TableCellContentKind.PureNaPlaceholder,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(4, 2, fileCount: 2, columnCount: 4, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(2, result.Plan.Images.Count);
+            Assert.Equal(new[] { 2, 3 }, result.Plan.Images.Select(x => x.ColumnIndex).ToArray());
+        }
+
+        // ------------------------------------------------------------ 接续拒绝矩阵
+
+        [Theory]
+        [InlineData((int)TableCellContentKind.InlineImage, "TargetHasImage")]
+        [InlineData((int)TableCellContentKind.FloatingImage, "TargetHasImage")]
+        [InlineData((int)TableCellContentKind.Text, "TargetTextNotPlaceholder")]
+        [InlineData((int)TableCellContentKind.Field, "TargetFieldNotPlaceholder")]
+        [InlineData((int)TableCellContentKind.Bookmark, "TargetProtectedObject")]
+        [InlineData((int)TableCellContentKind.ContentControl, "TargetProtectedObject")]
+        [InlineData((int)TableCellContentKind.Comment, "TargetProtectedObject")]
+        [InlineData((int)TableCellContentKind.Revision, "TargetProtectedObject")]
+        [InlineData((int)TableCellContentKind.NestedTable, "TargetProtectedObject")]
+        [InlineData((int)TableCellContentKind.Merged, "TargetMerged")]
+        [InlineData((int)TableCellContentKind.Unreadable, "TargetUnreadable")]
+        public void Continuation_rejects_invalid_start_cells_with_specific_codes(int kindValue, string expectedCode)
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                (TableCellContentKind)kindValue);
+
+            var input = ContinuationInput(2, 2, fileCount: 2, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal(expectedCode, result.RejectionCode);
+            Assert.Null(result.Plan);
+        }
+
+        [Fact]
+        public void Continuation_rejects_a_lowercase_na_start_cell_as_user_text()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Text);
+
+            var input = ContinuationInput(2, 2, fileCount: 1, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("TargetTextNotPlaceholder", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Continuation_rejects_starting_at_first_column_of_a_row_that_is_not_fully_empty()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.Empty,
+                TableCellContentKind.InlineImage);
+
+            var input = ContinuationInput(2, 1, fileCount: 2, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("TargetRowUnrecognized", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Continuation_rejects_a_description_row_as_start()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.Text,
+                TableCellContentKind.Text);
+
+            var input = ContinuationInput(2, 1, fileCount: 1, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.NotEqual("None", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Continuation_rejects_a_start_column_beyond_images_per_row()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(2, 3, fileCount: 1, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("TargetColumnOutOfRange", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Continuation_rejects_fewer_columns_even_when_gate_validated()
+        {
+            var targetRow = Row(4, TableCellContentKind.InlineImage, TableCellContentKind.InlineImage);
+
+            var input = ContinuationInput(4, 2, fileCount: 1, columnCount: 2, targetRow: targetRow);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("ColumnCountMismatch", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Every_rejection_code_maps_to_a_non_empty_user_message()
+        {
+            foreach (BatchInsertRejectionCode code in System.Enum.GetValues(typeof(BatchInsertRejectionCode)))
+            {
+                if (code == BatchInsertRejectionCode.None)
+                {
+                    continue;
+                }
+
+                Assert.False(string.IsNullOrWhiteSpace(BatchInsertPlanResult.Describe(code)));
+                var rejected = BatchInsertPlanResult.Reject(code);
+                Assert.False(rejected.IsSuccess);
+                Assert.Null(rejected.Plan);
+                Assert.Equal(code.ToString(), rejected.RejectionCode);
+            }
+        }
+    }
+}
