@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第四轮更新）
+**收据日期：** 2026-09-15（第五轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `b798ae6`
+**本次收据对应提交：** `3064880`
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -253,6 +253,23 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变化，以及确认框失焦超 3 秒后返回的
 `risk_confirm_elapsed_ms` 不计入失焦时间的 FlaUI 断言。这些需要人工或专门 FlaUI 用例，**未运行**。
 
+### 2.6g 尝试过的 FlaUI 风险确认用例：失败并已回退（记录以免误判）
+
+计划 Task 3.2 Step 3 要求用真实 `-Direct false` FlaUI 证明「3 秒内主按钮禁用、无法触发执行，
+之后等待 `IsEnabled=true` 再点击，且失焦时间不计入」。本轮尝试实现该用例，结果**不可用并已完整回退**：
+
+- 实现内容：`AC-UI-CONT-2` 用例计划（2 张图片 + 接续）、文档准备（第 1 列预置图片、光标置第 2 列）、
+  预设（`ImagesPerRow=2`、`ContinueFromCursor=true`）、以及 FlaUI 侧的对话框处理与倒计时断言。
+- 现象：`Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-CONT-2" -Direct false` **挂死超过 10 分钟**
+  （用例自身超时是 4 分钟），最终被强制终止。
+- 根因判断：确认对话框是**模态**窗口，会占用 Word 的 UI 线程；而主线程在
+  `WaitForUiPipelineCompletion` 循环里持续通过 COM 读取 `doc.InlineShapes.Count`，
+  于是主线程阻塞在被打断的 Word 调用上，`plan.CompletionTimeout` 的软超时也无法生效。
+- 处置：**回退全部 UI E2E 改动**，保持测试套件不出现会挂死的用例；生产侧改动一并回退以保持一致性。
+  回退后复验：`dotnet test` 390/390、生产 MSBuild 0 error、`AC-B03` 真实 Word 通过（DLL `a0b2bf2c…`）。
+- 结论：**该门禁仍未完成**。下一步需要先把对话框交互与主线程 COM 访问解耦
+  （例如对话框期间停止读取文档、或在独立线程中完成对话框交互），而不是继续在现有循环里叠加。
+
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
 ```powershell
@@ -375,9 +392,37 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 
 结果：**NOT RUN**。Phase 3 的窗体控件尚未实现，运行该门禁没有意义。
 
-### 2.9 性能对比（Task 4.1 Step 6）
+### 2.9 性能对比（Task 4.1 Step 6）— PASS（同提交 A/B，中位数）
 
-结果：**NOT RUN**。未采集同提交 A/B 基线；不引用任何历史基线数字。
+按计划要求「同机、同 Word 版本、同 Release 构建、各跑三次取中位数」，且**不引用过期历史基线**，
+采集了同一提交下的 2 列与 4 列 A/B。为拿到结构化指标，临时打开产品自身的基准日志开关
+（`HKCU\Software\WordTools\EnableBenchmarkLogging=True`），跑完后已**恢复为原值 `False`**。
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-B03;AC-NCOL-4" -SkipBuild   # 重复 3 次
+```
+
+原始数据：`reports/perf-ab-2col-vs-4col.csv`（6 行，由 `BenchmarkLogService` 写入）。
+
+| 指标（中位数，3 次） | 2 列（AC-B03） | 4 列（AC-NCOL-4） |
+|---|---|---|
+| `total_seconds` | 1.459 | 1.254 |
+| `insert_images_ms` | 1302 | 1126 |
+| `add_picture_ms` | 98 | 86 |
+| `add_picture_count` | 4, 4, 4 | 4, 4, 4 |
+| `cell_availability_ms` | 296 | 301 |
+| `cell_availability_count` | 8, 8, 8 | 8, 8, 8 |
+
+结论：
+
+- **`add_picture_count` 与图片数完全一致（4 = 4，三次皆然）**，满足计划的硬性要求，
+  未出现额外 `AddPicture` 调用。
+- **4 列路径没有比 2 列路径更慢**（中位数 1.254s vs 1.459s），
+  `cell_availability_count` 两者都是 8，说明本次场景下 N 列泛化未引入重复全表扫描。
+- **诚实的限制：** 三次运行的离散度较大（`total_seconds` 0.864–1.459），
+  因此上述中位数只能作为**指示性**结论，不能当作严格阈值门禁；
+  未使用 `compare-benchmark.ps1` 的锁定基线比较，因为该脚本的场景模型（PERF-01/02/03）
+  与本次库内 A/B 不对应，且计划明确禁止伪造历史基线。
 
 ---
 
@@ -552,9 +597,10 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入；接续起始编号已实现「先读同一行前置列再向前回退」，但无 E2E 覆盖 |
 | Task 2.4 编号刷新兼容 | NOT RUN | — |
 | Task 3.1 窗体与确认对话框 | **PASS（含人工项）** | 控件、行内提示、确认对话框、配置与自动化字段均已落地；DPI/Tab/屏幕阅读器为人工检查项 |
-| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 审计字段与期望层断言已完成；FlaUI 侧 `risk_confirm_*` 倒计时/失焦断言未做 |
-| `-Direct false` FlaUI 门禁 | PARTIAL | 单例（AC-UI-B03）已通过并记录 `execution_mode=flaui`；完整 UI 矩阵与倒计时用例未运行 |
-| 性能 A/B 中位数对比 | NOT RUN | 未采集基线 |
+| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 审计字段与期望层断言已完成；**FlaUI 侧风险确认倒计时/失焦用例实现失败并已回退**（见 2.6g） |
+| `-Direct false` FlaUI 门禁 | PARTIAL | 普通用例（AC-UI-B03）已通过并记录 `execution_mode=flaui`；风险确认倒计时用例仍缺失 |
+| 性能 A/B 中位数对比 | **PASS** | 同提交 A/B 已采集（`reports/perf-ab-2col-vs-4col.csv`）；`add_picture_count` 与图片数一致，4 列未变慢 |
+| DPI / Tab / 高对比度 / 屏幕阅读器人工检查 | NOT RUN | 需人工或专门 FlaUI 用例 |
 | `Application.Undo` 后期绑定在真实 Word 的可用性 | 未验证 | 需 TSG-07 证明；闸门首轮已暴露该调用失败 |
 
 ---
@@ -601,12 +647,13 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 量化证据：`dotnet test` **390/390 通过**；`automation` pytest **163/163 通过**（含 11 条闸门期望层测试）；
 生产 MSBuild **0 error**；真实 Word headless **27/27 用例一次性通过**
 （16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续，含取消整次回滚）；结构闸门 **9/9 PASS、退出码 0**；
-UI 自动化 direct 3/3；**真实 FlaUI 单例通过并记录 `execution_mode=flaui`**；
+UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**；
+**性能 A/B 已采集**（`add_picture_count` 与图片数一致，4 列未变慢）；
 期望层负向控制确认回滚与接续失败会被判为阻断。
 
-**但仍不能表述为功能已完成或可发布：** 完整 `-Direct false` FlaUI 矩阵与风险确认倒计时/失焦断言
-（Task 3.2 Step 3）、性能 A/B 门禁（Task 4.1 Step 6）、编号刷新兼容（Task 2.4）、
+**但仍不能表述为功能已完成或可发布：** 风险确认的 `-Direct false` FlaUI 门禁
+（3 秒禁用 / 状态等待 / 失焦不计入）实现失败并已回退（见 2.6g）、编号刷新兼容（Task 2.4）、
 生产路径结构复验（Task 1.5 Step 7）与 DPI/Tab/屏幕阅读器人工检查仍未完成。
 
 收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS；Phase 3 PASS（含人工项）；
-Phase 4 PARTIAL（真实 Word headless 已通过，FlaUI 全套与性能未运行）。**
+Phase 4 PARTIAL（真实 Word headless 与性能已通过；FlaUI 风险确认门禁缺失）。**
