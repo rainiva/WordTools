@@ -111,6 +111,12 @@ namespace BatchInsertE2E
                         {
                             RunAcF02Overwrite(wordToolsAssembly, word, doc, assetsRoot, services);
                         }
+                        else if (IsTargetDriftCase(caseId))
+                        {
+                            // Selection 漂移复验：先在第二张表存在的前提下捕获目标，
+                            // 再把全局 Selection 切到第二张表后请求执行。
+                            RunTargetDriftCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
+                        }
                         else
                         {
                             var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
@@ -150,6 +156,10 @@ namespace BatchInsertE2E
                         {
                             ApplyContinuationAssertions(
                                 payload, doc, caseId, _continuationPreExistingShapes, ExpectedNewImagesForContinuationCase(caseId));
+                        }
+                        if (IsTargetDriftCase(caseId))
+                        {
+                            ApplyTargetDriftAssertions(payload);
                         }
 
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
@@ -599,6 +609,20 @@ namespace BatchInsertE2E
                     Set("ContinueFromCursor", true);
                     break;
 
+                case "AC-TARGET-DRIFT":
+                    // 漂移复验只关心「写入是否落在已捕获的目标」，因此用最简参数：
+                    // 不写描述、不编号、每行 2 张。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", false);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("IncludeRootImages", true);
+                    Set("IncludeSubFolderImages", true);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", false);
+                    break;
+
                 default:
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
@@ -678,6 +702,225 @@ namespace BatchInsertE2E
             else if (IsContinuationCase(profileCaseId))
             {
                 Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
+            }
+        }
+
+        /// <summary>
+        /// Task 1.2 Step 5：目标捕获后 Selection 漂移的复验用例。
+        /// 期望原目标表按已捕获计划写入、第二张表指纹不变、target_validation=Revalidated。
+        /// </summary>
+        private static bool IsTargetDriftCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-TARGET-DRIFT", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void RunTargetDriftCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            // 1) 第二张表必须在捕获目标之前就存在：捕获之后再插入内容会改变第一张表的范围指纹。
+            var endRange = doc.Content;
+            endRange.Collapse(WdCollapseDirection.wdCollapseEnd);
+            var secondTable = doc.Tables.Add(endRange, 2, 2);
+            secondTable.Cell(1, 1).Range.Text = "drift-second-11";
+            secondTable.Cell(1, 2).Range.Text = "drift-second-12";
+            secondTable.Cell(2, 1).Range.Text = "drift-second-21";
+            secondTable.Cell(2, 2).Range.Text = "drift-second-22";
+            payload["drift_table_count_before"] = doc.Tables.Count;
+            payload["drift_second_table_before"] = CaptureTableFingerprint(doc, 2);
+
+            // 2) 光标回到第一张表的目标格，用生产解析器捕获目标。
+            doc.Tables[1].Cell(1, 1).Range.Select();
+
+            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            var orchestratorType = wordToolsAssembly.GetType(
+                "WordTools.Services.InsertPhotosOrchestrator", throwOnError: true);
+            var buildRequest = orchestratorType.GetMethod(
+                "BuildBatchInsertRequest",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (buildRequest == null)
+            {
+                throw new InvalidOperationException(
+                    "WordTools.dll is outdated (missing InsertPhotosOrchestrator.BuildBatchInsertRequest). Rebuild WordTools Release.");
+            }
+
+            var batchRequest = buildRequest.Invoke(null, new object[] { request });
+            var options = batchRequest.GetType()
+                .GetProperty("Options", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(batchRequest, null);
+
+            var resolverType = wordToolsAssembly.GetType(
+                "WordTools.Services.BatchInsertTargetResolver", throwOnError: true);
+            var tryResolve = resolverType.GetMethod(
+                "TryResolve",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (tryResolve == null || options == null)
+            {
+                throw new InvalidOperationException(
+                    "WordTools.dll is outdated (missing BatchInsertTargetResolver.TryResolve). Rebuild WordTools Release.");
+            }
+
+            var resolveArgs = new object[] { word, options, null, null };
+            var resolved = tryResolve.Invoke(null, resolveArgs) is bool ok && ok;
+            payload["drift_target_resolved"] = resolved;
+            payload["drift_target_error"] = resolveArgs[3] as string ?? string.Empty;
+            if (!resolved)
+            {
+                return;
+            }
+
+            var target = resolveArgs[2];
+            payload["target_row"] = GetIntProperty(target, "RowIndex");
+            payload["target_column"] = GetIntProperty(target, "ColumnIndex");
+
+            // 3) 漂移：把全局 Selection 切到第二张表。
+            doc.Tables[2].Cell(1, 1).Range.Select();
+            var selectionStart = word.Selection.Range.Start;
+            payload["drift_selection_in_second_table"] =
+                selectionStart >= doc.Tables[2].Range.Start && selectionStart <= doc.Tables[2].Range.End;
+
+            // 4) 用已捕获目标执行：执行不得回退到漂移后的 Selection。
+            RunWithPreResolvedTarget(wordToolsAssembly, word, batchRequest, target, services);
+
+            // 5) 观察：写入落在原目标表，第二张表完全不变。
+            payload["drift_first_table_images"] = CountImagesInTable(doc.Tables[1]);
+
+            // 6) 负向控制：目标本身失效时必须 fail-closed（否则「Revalidated」只是空话）。
+            //    先捕获一个普通目标，再在表内首行之前插入一行，使表格范围与单元格位置全部漂移。
+            //    注意 BatchInsertRequest 是一次性对象（第一次执行后文件列表即被消费），
+            //    因此这里必须重新构造请求，否则会先撞上「未选择任何图片文件！」而测不到复核逻辑。
+            var negativeRequest = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            var negativeBatchRequest = buildRequest.Invoke(null, new object[] { negativeRequest });
+            var negativeOptions = negativeBatchRequest.GetType()
+                .GetProperty("Options", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(negativeBatchRequest, null);
+
+            doc.Tables[1].Cell(6, 1).Range.Select();
+            var negativeArgs = new object[] { word, negativeOptions, null, null };
+            var negativeResolved = negativeOptions != null
+                && tryResolve.Invoke(null, negativeArgs) is bool negativeOk
+                && negativeOk;
+            payload["drift_negative_target_resolved"] = negativeResolved;
+            if (negativeResolved)
+            {
+                var stale = negativeArgs[2];
+                payload["drift_negative_target_row"] = GetIntProperty(stale, "RowIndex");
+                doc.Tables[1].Rows.Add(doc.Tables[1].Rows[1]);
+
+                payload["drift_negative_images_before"] = CountImagesInTable(doc.Tables[1]);
+                RunWithPreResolvedTarget(wordToolsAssembly, word, negativeBatchRequest, stale, services);
+                payload["drift_negative_images_after"] = CountImagesInTable(doc.Tables[1]);
+            }
+
+            payload["drift_second_table_after"] = CaptureTableFingerprint(doc, 2);
+        }
+
+        private static void ApplyTargetDriftAssertions(Dictionary<string, object> payload)
+        {
+            // 默认档位选择 selected-4 的 4 张图片、每行 2 张。
+            const int expectedImages = 4;
+
+            var before = payload.TryGetValue("drift_second_table_before", out var beforeValue)
+                ? beforeValue as string
+                : null;
+            var after = payload.TryGetValue("drift_second_table_after", out var afterValue)
+                ? afterValue as string
+                : null;
+            var untouched = !string.IsNullOrEmpty(before)
+                && string.Equals(before, after, StringComparison.Ordinal);
+
+            // FillResultPayload 写入的是 string[]，直接用 HasWarningContaining 读取，避免类型判断漏掉。
+            var staleRejected = HasWarningContaining(payload, "已停止写入");
+            var negativeImagesBefore = ReadInt(payload, "drift_negative_images_before");
+            var negativeImagesAfter = ReadInt(payload, "drift_negative_images_after");
+            var staleWroteNothing = negativeImagesBefore > 0 && negativeImagesBefore == negativeImagesAfter;
+
+            var ok = GetBoolProperty(payload, "drift_target_resolved")
+                && GetBoolProperty(payload, "drift_selection_in_second_table")
+                && untouched
+                && ReadInt(payload, "drift_first_table_images") == expectedImages
+                && GetBoolProperty(payload, "drift_negative_target_resolved")
+                && staleRejected
+                && staleWroteNothing;
+
+            payload["drift_second_table_untouched"] = untouched;
+            payload["target_revalidation_rejected"] = staleRejected && staleWroteNothing;
+            // target_validation 必须是观察结论，而不是固定文案：
+            // 只有在「Selection 已在第二张表、写入仍落在原目标表、第二张表未变」时才成立。
+            payload["target_validation"] = ok ? "Revalidated" : "Failed";
+            if (!ok)
+            {
+                payload["pass"] = false;
+            }
+        }
+
+        private static void RunWithPreResolvedTarget(
+            Assembly wordToolsAssembly,
+            Application word,
+            object batchRequest,
+            object target,
+            object services)
+        {
+            var servicesType = services.GetType();
+            var appContextType = wordToolsAssembly.GetType(
+                "WordTools.Services.Adapters.WordApplicationContext", throwOnError: true);
+            var appContext = Activator.CreateInstance(appContextType, word);
+            var progressServiceType = wordToolsAssembly.GetType(
+                "WordTools.Services.ProgressService", throwOnError: true);
+
+            var ctor = progressServiceType
+                .GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .OrderByDescending(candidate => candidate.GetParameters().Length)
+                .First();
+
+            var progressService = ctor.Invoke(new[]
+            {
+                appContext,
+                servicesType.GetProperty("ProgressReporter")?.GetValue(services, null),
+                servicesType.GetProperty("FailureDetailsPresenter")?.GetValue(services, null),
+                servicesType.GetProperty("NotificationService")?.GetValue(services, null),
+                servicesType.GetProperty("RiskConfirmationService")?.GetValue(services, null),
+            });
+
+            var run = progressServiceType.GetMethod(
+                "Run",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                new[] { batchRequest.GetType(), target.GetType() },
+                null);
+            if (run == null)
+            {
+                throw new InvalidOperationException(
+                    "WordTools.dll is outdated (missing ProgressService.Run(request, target)). Rebuild WordTools Release.");
+            }
+
+            run.Invoke(progressService, new[] { batchRequest, target });
+        }
+
+        private static string CaptureTableFingerprint(Document doc, int tableIndex)
+        {
+            if (doc.Tables.Count < tableIndex)
+            {
+                return string.Empty;
+            }
+
+            return string.Join("#", CaptureRowTexts(doc.Tables[tableIndex], 1));
+        }
+
+        private static int CountImagesInTable(Table table)
+        {
+            try
+            {
+                return table.Range.InlineShapes.Count;
+            }
+            catch
+            {
+                return -1;
             }
         }
 
@@ -1668,9 +1911,21 @@ namespace BatchInsertE2E
                 ? 2
                 : (IsNColumnCase(caseId) ? ImagesPerRowForCase(caseId) : 2);
 
-            payload["target_row"] = isContinuation ? 1 : 1;
-            payload["target_column"] = isContinuation ? 2 : 1;
-            payload["target_validation"] = "Revalidated";
+            // 漂移复验用例会先写入实际解析到的目标坐标与观察结论，这里不得覆盖。
+            if (!payload.ContainsKey("target_row"))
+            {
+                payload["target_row"] = isContinuation ? 1 : 1;
+            }
+
+            if (!payload.ContainsKey("target_column"))
+            {
+                payload["target_column"] = isContinuation ? 2 : 1;
+            }
+
+            if (!payload.ContainsKey("target_validation"))
+            {
+                payload["target_validation"] = "Revalidated";
+            }
 
             // 表内未使用的尾部格被写成 N/A 的数量（普通模式；接续模式恒为 0），
             // 以及被替换掉的既有纯 N/A 占位数量（接续模式）。两者都由前后计数差得出。

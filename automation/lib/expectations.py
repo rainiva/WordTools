@@ -278,6 +278,9 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     case_id, result.get("struct_ok")))
         return base
 
+    if case_id == "AC-TARGET-DRIFT":
+        return _evaluate_target_drift_case(result)
+
     if case_id == "AC-B01":
         ok = inline_shape_count == 0 and any("请先选中一个表格" in w for w in warnings)
         base["pass"] = ok
@@ -506,6 +509,71 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         return base
 
     base["details"].append(f"unknown case_id: {case_id}")
+    return base
+
+
+def _evaluate_target_drift_case(result: dict[str, Any]) -> dict[str, Any]:
+    """Task 1.2 Step 5：捕获目标后 Selection 漂移到第二张表，执行仍按已捕获计划写入。"""
+    base = {"case_id": "AC-TARGET-DRIFT", "pass": False, "details": []}
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            base["details"].append(message)
+
+    require(result.get("drift_target_resolved") is True, "captured target could not be resolved")
+    require(
+        result.get("drift_selection_in_second_table") is True,
+        "the global selection did not drift into the second table before execution",
+    )
+    require(
+        str(result.get("drift_second_table_before") or "") != "",
+        "second table fingerprint was not captured before execution",
+    )
+    # 期望层独立比对指纹，不只信任宿主自报的 drift_second_table_untouched。
+    require(
+        str(result.get("drift_second_table_before") or "")
+        == str(result.get("drift_second_table_after") or ""),
+        "the second table fingerprint changed between capture and comparison",
+    )
+    require(
+        result.get("drift_second_table_untouched") is True,
+        "the second table changed during execution (execution followed the drifted selection)",
+    )
+    require(
+        int(result.get("drift_first_table_images", -1)) == 4,
+        f"expected 4 images in the captured target table, got {result.get('drift_first_table_images')}",
+    )
+    require(
+        int(result.get("inline_shape_count", -1)) == 4,
+        f"expected 4 inline shapes in the document, got {result.get('inline_shape_count')}",
+    )
+    require(
+        str(result.get("target_validation") or "") == "Revalidated",
+        f"target_validation must be observed as Revalidated, got {result.get('target_validation')!r}",
+    )
+    require(result.get("target_row") == 1, f"target_row must be the captured row, got {result.get('target_row')!r}")
+    require(
+        result.get("target_column") == 1,
+        f"target_column must be the captured column, got {result.get('target_column')!r}",
+    )
+    require(int(result.get("drift_table_count_before", 0)) == 2, "the document must contain two tables")
+
+    # 负向控制：目标本身失效时必须 fail-closed，否则「Revalidated」只是空话。
+    require(
+        result.get("drift_negative_target_resolved") is True,
+        "the negative-control target could not be captured",
+    )
+    require(
+        result.get("target_revalidation_rejected") is True,
+        "a stale target was not rejected: fail-closed revalidation is not proven",
+    )
+    require(
+        int(result.get("drift_negative_images_after", -1))
+        == int(result.get("drift_negative_images_before", -2)),
+        "the stale-target run still wrote images into the document",
+    )
+
+    base["pass"] = not base["details"]
     return base
 
 
