@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第九轮更新）
+**收据日期：** 2026-09-15（第十轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `be04843`（收据本身随本轮最后的文档提交更新）
+**本次收据对应提交：** `5ca0233`（收据本身随本轮最后的文档提交更新）
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -19,11 +19,11 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（35/35 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新 + 1 例 Selection 漂移复验） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（36/36 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 2 例编号刷新 + 1 例 Selection 漂移复验） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
-| Phase 2 接续插图与中间插行 | **PASS**（5/5 真实 Word 用例，含描述只写新增列与整次回滚；见 2.6d） |
+| Phase 2 接续插图与中间插行 | **PASS**（6/6 真实 Word 用例，含描述只写新增列、起始编号接续与整次回滚；见 2.6d、2.6k） |
 | Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
-| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 35/35，且已过 pytest 期望层分层门禁；真实 FlaUI 普通用例已通过、性能 A/B 已采集；风险确认门禁的倒计时/失焦两项被工作站锁屏 BLOCKED，见 2.6g） |
+| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 36/36，且已过 pytest 期望层分层门禁；真实 FlaUI 普通用例已通过、性能 A/B 已采集；风险确认门禁的倒计时/失焦两项被工作站锁屏 BLOCKED，见 2.6g） |
 | 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”，未改为 IMPLEMENTED。 |
 
 ---
@@ -274,6 +274,21 @@ Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变�
 `LogonUI.exe`（pid 30124）在运行。锁定会话下任何用户进程都无法把窗口切到前台，注入的 ALT 按键也会被丢弃，
 因此「累计前台激活 3 秒」这条门禁在物理上无法执行。
 
+**第十轮的复采证据（更硬）：** 再跑一次时环境状态在两次采样间会「闪」，
+因此把可用性判定改成 10 秒重试窗口，并把每次采样写进证据：
+
+```text
+risk_desktop_samples = 01:38:27.072:input=True,lockScreen=True
+                       01:38:28.084:input=True,lockScreen=True
+                       … 连续 11 次采样全部 input=True, lockScreen=True …
+                       01:38:37.159:input=True,lockScreen=True
+risk_desktop_available = false
+```
+
+即 11 秒内锁屏窗口**持续**占用前台（不是单次瞬时抖动），门禁判定为不可用并快速收尾
+（`risk_dialog_dismissed=true`，生产路径 fail-closed：未写入任何内容）。
+这条 10 秒重试也让「瞬时不可用」不会被误报成 BLOCKED。
+
 #### 已完成的实现
 - E2E 用例 `AC-UI-CONT-2`（`UiCasePlan` + 生产窗体预设）：第 1 列预置图片、光标停在第 2 列，2 张图片按每行 2 张接续
   → 必然插入 1 个图片行 → 触发高风险确认。
@@ -395,41 +410,45 @@ num_description_preserved = true                          （首格仍为 "1. 01
 结论：**生产编号刷新对 4 列插件输出是安全可用的**，因此按计划的 Step 3 条件分支
 **不拆分 `NumberingRefreshPipeline`**（794 行），只提交上述测试证据。
 
-**已记录的覆盖缺口：** 计划 Step 1 需要的 `NumberingRefreshPartialRowPolicyTests.cs` 未新增——
-管道内部的行扫描逻辑是内联 COM 代码，没有可测的纯函数接缝；按计划 Step 3「全部通过则只提交测试证据」
-的约定，本次以真实 Word 证据替代。
+**计划 Step 1 要求的纯策略测试已补齐：** `WordTools.Tests/NumberingRefreshPartialRowPolicyTests.cs`（11 例），
+覆盖「只有存在图片的列参与编号」「缺失图片的描述格不补写编号」「行序优先、列序其次连续编号」
+「已正确的格子不写入」「图片行下方不是描述行时不产生动作」「没有图片行时不接管」
+「无图片却有编号 → 标记为旧结构清理场景交回原路径」「不可读列不参与」「原生编号标记」。
+此前记录的「没有可测的纯函数接缝」在本轮已不成立：判定规则抽成纯计划器后有了接缝。
 
-**计划 Step 2 的「部分描述行」用例已补齐，并且实测失败：**
+**计划 Step 2 的「部分描述行」用例 `AC-NUM-PARTIAL`：空操作失败 → 按 Step 3 修复后 PASS。**
+
+第一阶段（未修复，DLL `d3a8ec28…` / E2E `87fa9e8f…`）：刷新为空操作，
+描述行 `["", "", "3. 03", "9. 04"]` 前后完全一致，也没有任何刷新完成提示。
+根因：旧管线以「第 1 列是否有编号」（`tbl.Cell(row,1)` 的正则）判定描述行，
+编号从第 3 列开始的部分行既进不了快速路径，也命不中慢速路径的补号/重编号分支。
+
+第二阶段（落纯 `NumberingRefreshPlanner` 之后）：
 
 ```powershell
-& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-NUM-PARTIAL" -SkipBuild   # 退出码 1（如实记录）
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-NUM-PARTIAL" -SkipBuild   # 退出码 0
 ```
 
-（复现时 DLL `d3a8ec28…`、E2E exe `87fa9e8f…`。）
+| 观察项 | 修复前 | 修复后（DLL `6b51a773…` / E2E `dc4d82e9…`） |
+|---|---|---|
+| 描述行文本 | `["", "", "3. 03", "9. 04"]` | **`["", "", "1. 03", "2. 04"]`** |
+| `num_partial_number_sequences` | `[3, 9]` | **`[1, 2]`** |
+| `num_partial_no_number_without_image` | true | true（无图片的两格仍保持为空） |
+| `num_partial_texts_preserved` | true | true |
+| `num_refresh_attempted` / `num_refresh_failure_count` | 0 / 0（空操作） | **2 / 0**（确实写了 2 个编号） |
+| 进度回调 | — | `编号刷新完成！(计划路径, 更新2个编号, …)` |
 
-场景：用生产链路生成 4 列图片 + 文件名描述表，然后删掉第 1、2 列的图片并清空对应描述格，
-只保留第 3、4 列（`3. 03` 与故意破坏成 `9. 04`），光标回到第 1 行后调用
-`NumberingRefreshPipeline.RefreshTableNumberingWithResult`。
+实现要点：新增 `NumberingRefreshPlanner`（纯函数：输入行快照，输出待写的行列坐标与目标编号）
+与 `NumberingRefreshPlan`；管线在既有逻辑之前先建快照并执行计划（新增 `Step 0`），
+计划无法解释的表格（没有图片行、或存在「无图片却有编号」的孤立编号）仍回退到原路径，
+因此历史清理行为未被改写。**没有重写**清除、格式分类与 SEQ 写入服务（计划 Step 3 的约束），
+也没有拆分该文件。
 
-| 观察项 | 实测值 |
-|---|---|
-| `num_image_columns` | `[3, 4]`（第 1、2 列确实没有图片） |
-| `num_before_refresh`（描述行） | `["", "", "3. 03", "9. 04"]` |
-| `num_after_refresh`（描述行） | `["", "", "3. 03", "9. 04"]` —— **与刷新前完全一致** |
-| `num_description_texts_after` | 同上，`9. 04` 未被修回 |
-| `refresh_success_seen` | **false**（没有「表格编号已刷新完成」提示） |
-| `num_partial_no_number_without_image` | true（无图片的两格确实没被写编号） |
-| `num_partial_texts_preserved` | true |
+**回归：** 既有编号刷新 7 例（AC-N01 / N01b / N02 / N03 原生 / N04 撤销重做 + 两个守卫）全部仍然 PASS，
+`AC-NUM-NCOL-4` 也仍然 PASS（4 列完整行 `9. 04 → 4. 04`，计划路径更新 1 个编号）。
 
-结论：生产编号刷新对「编号从第 3 列开始的部分描述行」是**空操作**，既没有修复 `9 → 2`，
-也没有给出任何提示。按计划 Step 3 的条件分支，这属于「部分行用例失败」，
-应当**先落纯 `NumberingRefreshPlanner`**（依据图片/描述快照返回待更新的行列坐标），
-再让现有 Pipeline 只执行该计划；本次不重写清除、格式分类或 SEQ 写入服务。
-
-**该用例暂未加入 `e2e_tiers` 档位集合**：它当前必然失败，加入档位只会让档位变红，
-不能替代修好产品行为；复现命令如上，待 Planner 分支落地后再纳入档位。
-合并标题行（标题合并行参与编号的策略）同样仍未覆盖。
-Task 2.4 因此按 **PARTIAL（含一处已实证失败的计划项）** 记录，不写成完全通过。
+**仍未覆盖：** 合并标题行（标题合并行参与编号的策略）。Task 2.4 记为
+**PASS（部分描述行已修复并有真实 Word 证据；合并标题行仍缺覆盖）**。
 
 ### 2.6j Task 1.2 Step 5 `AC-TARGET-DRIFT` 真实 Word 用例 — PASS
 
@@ -508,6 +527,7 @@ Task 2.3 要求编号「按列号 1..N 写入」，接续时必须接上光标�
 
 **最终档位复跑（含本轮的 `AC-CONT-NUM` 与取消修复）：** 完整 standard 档位 **35/35、退出码 0**，
 DLL `d3a8ec28…`、E2E exe `87fa9e8f…`；`AC-B06` 稳定为 `cancelled=true`、插入 1 张、带取消提示。
+（再下一轮加入 `AC-NUM-PARTIAL` 后为 **36/36**，见 2.6i。）
 
 
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
@@ -707,6 +727,8 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `0693ee9` | `docs: record continuation numbering gate and cancel determinism fix` | 收据（2.6k / 2.6l） |
 | `be04843` | `test: add the partial-description-row numbering case` | Task 2.4 Step 2（实测未通过） |
 | `574e97e` | `docs: record the failing partial-row numbering refresh case` | 收据（2.6i / 第 5、7 节） |
+| `467e914` | `docs: link this round's commits in the receipt` | 收据 |
+| `5ca0233` | `fix: plan numbering refresh for partial N-column rows` | Task 2.4 Step 3（部分描述行修复） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -848,7 +870,7 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
 | Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
 | Task 2.3 定向描述与编号写入 | **PASS** | 描述/编号按列号 1..N 写入；接续起始编号「先读同一行前置列」已有真实 Word 用例 `AC-CONT-NUM`（7 → 8、9，前置格未被改写，见 2.6k） |
-| Task 2.4 编号刷新兼容 | **PARTIAL（含一处已实证失败的计划项）** | 既有 7 例编号刷新回归全通过；`AC-NUM-NCOL-4` 证明可修复 4 列完整行编号且保留描述；**新增 `AC-NUM-PARTIAL` 实测失败**：编号从第 3 列开始的部分描述行刷新为空操作（`9. 04` 未修、无成功提示），按计划 Step 3 需先落纯 `NumberingRefreshPlanner`（见 2.6i） |
+| Task 2.4 编号刷新兼容 | **PASS（合并标题行仍缺覆盖）** | 既有 7 例编号刷新回归 + `AC-NUM-NCOL-4` 全通过；`AC-NUM-PARTIAL`（编号从第 3 列开始的部分描述行）此前实测为空操作，本轮按计划 Step 3 落纯 `NumberingRefreshPlanner` 后 **PASS**（`3/9 → 1/2`，无图片的格子仍为空，写入 2 个编号 0 失败），并有 11 例纯策略单测（见 2.6i） |
 | Task 3.1 窗体与确认对话框 | **PASS（含人工项）** | 控件、行内提示、确认对话框、配置与自动化字段均已落地；DPI/Tab/屏幕阅读器为人工检查项 |
 | Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 审计字段与期望层断言已完成；FlaUI 侧风险确认用例已实现（`AC-UI-CONT-2`），「3 秒禁用 + 3 秒前无法触发 + fail-closed」已实测通过，**「等待 IsEnabled + 失焦不计入」因工作站锁屏 BLOCKED**（见 2.6g） |
 | `-Direct false` FlaUI 门禁 | PARTIAL | 普通用例（AC-UI-B03/B05）已通过并记录 `execution_mode=flaui`；风险确认用例前两项已通过，倒计时/失焦两项被锁屏阻塞（见 2.6g） |
@@ -897,11 +919,11 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   **`TableCellInspector` 把每个普通单元格误判为含嵌套表**（`Range.Tables` 返回外层表，应使用 `Cell.Tables`）、
   以及**接续描述因分组对象为空而写成空值**。
 
-量化证据：`dotnet test` **392/392 通过**；`automation` pytest **228 passed**（含 11 条闸门期望层测试、
+量化证据：`dotnet test` **403/403 通过**（含 11 例部分描述行编号纯策略测试）；`automation` pytest **228 passed**（含 11 条闸门期望层测试、
 35 条风险确认期望层测试、15 条目标漂移期望层测试与 14 条接续编号期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **35/35 用例一次性通过**
-（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新 + 1 例 Selection 漂移复验），
-**并通过 pytest 期望层分层门禁**（`--e2e-tier standard`，1 passed / 154s）；
+生产 MSBuild **0 error**；真实 Word headless **36/36 用例一次性通过**
+（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 2 例编号刷新 + 1 例 Selection 漂移复验），
+**并通过 pytest 期望层分层门禁**（`--e2e-tier standard`，1 passed / 248s）；
 编号刷新既有回归 **7/7 通过**；结构闸门 **9/9 PASS、退出码 0**；
 UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**
 （`AC-UI-B05` 在重构后复跑 PASS）；
@@ -912,14 +934,16 @@ UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_
 500ms 墙钟节流，导致小批量下取消可能发生在最后一张图片之后（`cancelled=true` 却没有取消提示）。
 已改为第 1 次转发即请求取消，复跑 3 次结果一致（见 2.6l）。
 
+本轮还**按计划的 Step 3 条件分支修掉一处真实功能缺陷**：编号从第 3 列开始的部分描述行刷新为空操作。
+新增纯 `NumberingRefreshPlanner`/`NumberingRefreshPlan`，由计划器按「图片 → 描述」配对给出待写坐标，
+管线只负责执行；既有 7 例编号回归与 4 列用例全部保持通过（见 2.6i）。
+
 **但仍不能表述为功能已完成或可发布：** 风险确认的 `-Direct false` FlaUI 门禁
 已实现并跑通「3 秒禁用 + 3 秒前无法触发 + fail-closed」，但「等待 `IsEnabled=true` 后点击」与
 「失焦不计入」被工作站锁屏阻塞，**判 BLOCKED**（见 2.6g）；
-编号刷新对「编号从第 3 列开始的部分描述行」的空操作失败已实证，需按计划 Step 3 先落
-`NumberingRefreshPlanner`（见 2.6i）；合并标题行仍未覆盖；
-「接续 + 文件夹名/手动描述」的成功路径仍无真实 Word 用例；
+编号刷新的合并标题行仍无覆盖（部分描述行已修复）；「接续 + 文件夹名/手动描述」的成功路径仍无真实 Word 用例；
 DPI/Tab/屏幕阅读器人工检查未做。
 
 收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS；Phase 3 PASS（含人工项）；
-Phase 4 PARTIAL（真实 Word headless、生产结构复验、编号刷新与性能已通过；
+Phase 4 PARTIAL（真实 Word headless 36/36 且过期望层分层门禁、生产结构复验、编号刷新与性能已通过；
 FlaUI 风险确认门禁：测试侧已完成，倒计时/失焦两项 BLOCKED——工作站锁屏）。**
