@@ -102,6 +102,7 @@
     <Compile Include="Services\Abstractions\IWordApplicationContext.cs" />
     <Compile Include="Services\Abstractions\IUndoRecordContext.cs" />
     <Compile Include="Services\Abstractions\IOperationRecoveryContext.cs" />
+    <Compile Include="Services\Abstractions\IBatchInsertRiskConfirmationService.cs" />
     <Compile Include="Services\Adapters\ProgressFormAdapter.cs" />
     <Compile Include="Services\Adapters\FailureDetailsFormAdapter.cs" />
     <Compile Include="Services\Adapters\MessageBoxNotificationService.cs" />
@@ -129,6 +130,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRecoverySession.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertRiskSummary.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
@@ -173,6 +175,10 @@
     <Compile Include="Services\Tables\TableRowSnapshot.cs" />
     <Compile Include="Services\Tables\TableCellClassifier.cs" />
     <Compile Include="Services\Tables\TableCellInspector.cs" />
+    <Compile Include="Services\Tables\TableStructureChangeResult.cs" />
+    <Compile Include="Services\Tables\TableStructureService.cs" />
+    <Compile Include="Services\Tables\TableRowFormatSnapshot.cs" />
+    <Compile Include="Services\Tables\TableRowFormatService.cs" />
     <Compile Include="Services\InsertPhotosOrchestrator.cs" />
     <Compile Include="Services\NumberingRefreshService.cs" />
     <Compile Include="Services\TableService.cs" />

@@ -12,6 +12,12 @@ namespace WordTools.Services
         public INotificationService NotificationService { get; set; }
         public IFailureDetailsPresenter FailureDetailsPresenter { get; set; }
 
+        /// <summary>
+        /// 高风险结构变更确认服务。为空时 Coordinator 必须拒绝需要确认的计划，
+        /// 而不是跳过确认继续写入。
+        /// </summary>
+        public IBatchInsertRiskConfirmationService RiskConfirmationService { get; set; }
+
         public static InsertPhotosExecutionServices CreateHeadless(int totalFiles, int cancelAfterUpdateCount = 0)
         {
             return new InsertPhotosExecutionServices
