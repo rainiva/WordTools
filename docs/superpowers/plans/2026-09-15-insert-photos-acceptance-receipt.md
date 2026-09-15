@@ -19,11 +19,11 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（22/22 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（26/26 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 4 例接续） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
-| Phase 2 接续插图与中间插行 | **NOT IMPLEMENTED**（计划器算法与拒绝矩阵已就绪，执行链未接入） |
+| Phase 2 接续插图与中间插行 | **PASS（有限制）**（4/4 真实 Word 用例，含整次回滚；接续+描述的成功路径尚无 E2E，见 2.6d 限制） |
 | Phase 3 UI / 自动化收口 | **PARTIAL**（纯状态机、配置落点、headless 结果字段已落地；窗体控件与 FlaUI 未做） |
-| Phase 4 分层验收 | **BLOCKED**（`-Direct false` FlaUI、性能对比未运行；生产路径结构复验未做） |
+| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 已 26/26；`-Direct false` FlaUI 与性能对比未运行） |
 | 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”，未改为 IMPLEMENTED。 |
 
 ---
@@ -177,6 +177,45 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 改用不带 `Platform` 的构建输出到脚本约定路径后复跑，才得到上表的真实结果。
 **结论：本轮 N 列结论以上表为准，首轮结果作废。**
 
+### 2.6d Phase 2 接续插图真实 Word 验证 — PASS（含整次回滚）
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-CONT-2;AC-CONT-NA;AC-CONT-REJECT-TEXT;AC-CONT-CANCEL" -SkipBuild
+```
+
+结果：`"pass": true`，退出码 `0`。被测产物 `wordtools_dll_sha256 = fe1ad159de52c64279d9983434283805c27d2f068f1cc7ae5191cc75bb67426f`。
+
+用例构造：模板表第 1 行第 1 列预置一张图片形成「已有图片行」，光标落在第 2 列。
+
+| 用例 | 场景 | 结果字段 | 判定 |
+|---|---|---|---|
+| AC-CONT-2 | 从第 2 列接续 2 张（每行 2 张） | shapes 1→3、success=2、`cont_start_cell_text="/"`、新增 1 个图片行、`cont_downstream_preserved=true`、`cont_risk_confirmation_asked=true` | PASS |
+| AC-CONT-NA | 起始格为纯文本 `N/A` 占位，接续 1 张 | shapes 1→2、success=1、占位被图片替换、`cont_downstream_preserved=true`、**不需要**二次确认、`cont_na_count=0` | PASS |
+| AC-CONT-REJECT-TEXT | 起始格为普通文字 `hello` | 未写入：shapes=1、success=0、文字保持 `hello`，提示「接续只接受空白格或内容为 N/A 的占位格，不会覆盖你的文字」 | PASS |
+| AC-CONT-CANCEL | 3 张、需中间插行，执行中被取消 | `cancelled=true`、success=0、shapes 恢复为 1、行数 12→12、`cont_downstream_restored=true`、`cont_rollback_notified=true`、`cont_rollback_verified=true` | PASS |
+
+关键结论：
+
+- **接续不写新的 N/A**（四个用例 `cont_na_count` 全为 0），且不触碰起始列左侧的前置列。
+- **下游内容整体下移且逐行一致**（AC-CONT-2：插行后下游文本序列与插入前完全相同）。
+- **只有需要插行或加列时才要求二次确认**：AC-CONT-2/CANCEL 记录到 `cont_risk_confirmation_asked=true`，
+  仅填充当前行的 AC-CONT-NA 为 `false`——与规格 B-05 的「仅高风险触发」一致。
+- **接续取消整次回滚已由真实 Word 证明**：这也第一次验证了修复后的生产恢复适配器
+  （`Document.Undo` + 自定义记录）在 Word 16 上确实能恢复整次操作，闭合了 2.7.2 遗留的「生产回滚未验证」。
+  回滚后 `success_count` 记为 0，避免把「回滚前插入过」误读成「保留成功项」。
+
+**已知限制（必须在下一轮闭合）：** 接续 + 描述要求目标图片行下方已存在可识别的描述行，
+否则以 `TARGET_DESCRIPTION_ROW_MISSING` 拒绝（不猜测插入点）。因此「接续 + 文件名/文件夹名/手动描述」
+的成功路径尚未有真实 Word 用例，Task 2.3 的起始编号读取也还没有 E2E 覆盖。
+
+### 2.6e 本轮发现并修复的检查器缺陷
+
+接续首轮三条用例全部被拒为「受保护内容」。定位到 `TableCellInspector` 用
+`cell.Range.Tables.Count > 0` 判断嵌套表，而 Word 实测对**普通表格单元格**该值为 1
+（返回的是**外层**表格自身，其 `Range` 与外层表 `Range` 相同），于是每个单元格都被误判成含嵌套表。
+正确 API 是 `Cell.Tables.Count`（实测：普通格 0，真正嵌套时为 1），已修复。
+该缺陷属于「不可读/受保护对象判定过宽」，会让接续功能整体不可用，是真实 Word 用例才暴露出来的。
+
 
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
@@ -328,6 +367,10 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `b87e12d` | `test: gate Word table structure changes and rollback` | Task 0.3 |
 | `52ca1c1` | `fix: roll back via document-scoped undo instead of application undo` | Task 1.6 跟进（闸门发现） |
 | `95d030a` | `fix: resolve matrix repo root with a plain string path under strict mode` | 基础设施修复（闸门发现） |
+| `239ed99` | `fix: require a description row and insert after the continuation block` | Task 1.4/2.2 跟进 |
+| `5044d3d` | `feat: continue image insertion from selected table cell` | Task 2.2 |
+| `1442cda` | `test: cover continuation insertion paths in headless E2E` | Task 3.2（headless 部分） |
+| `6c2a24d` | `test: verify continuation cancellation restores the pre-run document` | Task 2.2 Step 4/5 |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -466,11 +509,11 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 1.5 生产路径结构能力复验（Step 7） | NOT RUN | 闸门只证明了 Word COM 技术路线，未证明生产服务接线 |
 | Task 1.2 `AC-TARGET-DRIFT` E2E | NOT RUN | 需真实 Word 运行环境 |
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
-| Task 2.2 接续首行与中间插行 | NOT IMPLEMENTED | 计划器已有算法与拒绝矩阵，但执行链未接入；且受闸门约束 |
-| Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入（`InsertFileNameDescriptionRow`、`WriteDescriptionNumbering` 参数化）；起始编号仍读固定两列 |
+| Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
+| Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入；接续起始编号已实现「先读同一行前置列再向前回退」，但无 E2E 覆盖 |
 | Task 2.4 编号刷新兼容 | NOT RUN | — |
-| Task 3.1 窗体与确认对话框 | PARTIAL | 仅纯状态机 |
-| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 已有 `images_per_row`/`last_image_row_cells`/`ncol_*` 与期望层断言；FlaUI 与 `rollback_*`、`risk_confirm_*` 字段未做 |
+| Task 3.1 窗体与确认对话框 | PARTIAL | 纯状态机 + 配置落点已完成；窗体控件、确认对话框、DPI/键盘/可访问性未做 |
+| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 已有 `images_per_row`/`last_image_row_cells`/`ncol_*`/`cont_*` 与期望层断言；FlaUI 与 `risk_confirm_*` 字段未做 |
 | `-Direct false` FlaUI 门禁 | NOT RUN | 控件未实现 |
 | 性能 A/B 中位数对比 | NOT RUN | 未采集基线 |
 | `Application.Undo` 后期绑定在真实 Word 的可用性 | 未验证 | 需 TSG-07 证明；闸门首轮已暴露该调用失败 |
@@ -482,18 +525,22 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 1. **闸门已放行自动加列，但产品路径尚未接线。** 在 Task 1.5 Step 7 用生产服务复验之前，
    产品路径保持列数严格匹配；这是有意的顺序，不是功能缺失。
 2. **`Application.Undo` 不存在，撤销是文档级。** 生产适配器已改为 `Document.Undo()`（已由 PIA 反射核实），
-   但**修正后的接续回滚尚未在真实 Word 端到端验证**；接续功能实现时必须补这条证据。
-3. **执行器只按计划写入是下一大步。** 完成后才能启用 Task 1.3 Step 5 的 `GetCellAvailability` 只读化
-   与 Task 1.5 Step 4 的风险确认接线，并让 `BatchInsertPlan` 真正成为唯一写入来源。
-4. **编号撤销记录与操作恢复记录必须先统一再启用普通模式 Required。**
-5. **2 列路径的“零漂移”依赖显式分支。** `FindNextSuitableImageRow` / `GetCellAvailabilityForRow`
+   并已在真实 Word 中由 AC-CONT-CANCEL 端到端验证整次回滚（形状数、行数、下游内容全部恢复）。
+3. **接续 + 描述需要已存在的描述行。** 当前以 `TARGET_DESCRIPTION_ROW_MISSING` fail-closed 拒绝，
+   因此「接续 + 文件名/文件夹名/手动描述」与 Task 2.3 的起始编号读取仍缺少真实 Word 用例。
+4. **执行器只按计划写入仍只覆盖接续路径。** 普通模式仍使用既有行搜索，因此 Task 1.3 Step 5 的
+   `GetCellAvailability` 只读化与 Task 1.5 Step 4 的普通模式风险确认仍未启用。
+5. **编号撤销记录与操作恢复记录必须先统一再启用普通模式 Required。**
+6. **2 列路径的“零漂移”依赖显式分支。** `FindNextSuitableImageRow` / `GetCellAvailabilityForRow`
    在 `imagesPerRow == 2` 时走既有实现；后续若要合并为单一路径，必须重跑 2 列真实 Word 回归与性能对比。
-6. **E2E 构建输出路径陷阱：** `Matrix.*.ps1` 读取 `bin\Release\net48\`，
+7. **E2E 构建输出路径陷阱：** `Matrix.*.ps1` 读取 `bin\Release\net48\`，
    而 `/p:Platform=x64` 会输出到 `bin\x64\Release\net48\`。构建 E2E 时不要传 `Platform`，
    否则脚本会运行过期 exe 并可能产生假 PASS（本轮已实际发生并纠正）。
-7. **合并表结构差异（闸门新发现）：** 含横向合并标题行时 `Columns.Add()` 的落列位置与普通表不同；
+8. **合并表结构差异（闸门发现）：** 含横向合并标题行时 `Columns.Add()` 的落列位置与普通表不同；
    自动加列接线时必须复用闸门里已验证的合并守卫，不能只看总列数。
-8. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
+9. **E2E 断言顺序陷阱（已修）：** 断言必须在「默认 pass=true」之后运行，否则断言结果会被覆盖
+   （本轮曾出现 `cont_ok=false` 却 `pass=true`）。
+10. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
 
 ---
 
@@ -503,18 +550,21 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 
 - **Phase 0 全部 PASS**：开工判定、文档重基线、九用例真实 Word 结构闸门（退出码 0，两项能力均通过，已独立复跑）。
 - Phase 1 的全部架构使能组件（请求收敛、稳定目标、只读 N 列状态、纯放置计划、结构化结构变更、操作级恢复边界）。
-- **Phase 2 的普通模式 1–4 列执行（Task 2.1）**，有 6 例真实 Word 逐列证据。
+- **Phase 2 的普通模式 1–4 列执行（Task 2.1）** 与**接续插图 / 中间插行 / 整次回滚（Task 2.2）**，
+  有 6 + 4 例真实 Word 逐项证据。
 - Phase 3 的纯状态机、配置落点与 headless 结果字段扩展。
-- 闸门暴露并修复的两个真实缺陷：**生产回滚用错了撤销作用域**（`Application.Undo` 在 Word 15/16 PIA 中不存在，
-  已改为文档级 `Document.Undo()`），以及 **`Get-MatrixRepoRoot` 在 StrictMode 下的路径属性错误**。
+- 闸门暴露并修复的真实缺陷：**生产回滚用错了撤销作用域**（`Application.Undo` 在 Word 15/16 PIA 中不存在，
+  已改为文档级 `Document.Undo()` 并经真实 Word 验证）、**`Get-MatrixRepoRoot` 在 StrictMode 下的路径属性错误**、
+  以及 **`TableCellInspector` 把每个普通单元格误判为含嵌套表**（`Range.Tables` 返回外层表，应使用 `Cell.Tables`）。
 
-量化证据：`dotnet test` **380/380 通过**；`automation` pytest **161/161 通过**（含 11 条闸门期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **22/22 用例一次性通过**（16 例 2 列兼容 + 6 例 1–4 列矩阵）；
-结构闸门 **9/9 PASS、退出码 0**；期望层负向控制确认回滚与接续失败会被判为阻断。
+量化证据：`dotnet test` **382/382 通过**；`automation` pytest **161/161 通过**（含 11 条闸门期望层测试）；
+生产 MSBuild **0 error**；真实 Word headless **26/26 用例一次性通过**
+（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 4 例接续，含取消整次回滚）；结构闸门 **9/9 PASS、退出码 0**；
+期望层负向控制确认回滚与接续失败会被判为阻断。
 
-**但仍不能表述为功能已完成或可发布：** 接续插图执行链（Task 2.2）、生产路径结构复验（Task 1.5 Step 7）、
-窗体控件（Task 3.1）、`-Direct false` FlaUI 与性能门禁（Task 4.1）均未完成；
-修正后的生产回滚也尚未在真实 Word 端到端验证。
+**但仍不能表述为功能已完成或可发布：** 窗体控件与确认对话框（Task 3.1）、`-Direct false` FlaUI 与性能门禁
+（Task 4.1）、编号刷新兼容（Task 2.4）、生产路径结构复验（Task 1.5 Step 7）均未完成；
+接续 + 描述的成功路径与起始编号读取尚无真实 Word 用例。
 
-收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PARTIAL（普通模式 1–4 列 PASS，接续未实现）；
-Phase 3 PARTIAL；Phase 4 BLOCKED（FlaUI 与性能门禁未运行）。**
+收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS（有限制：接续+描述成功路径未覆盖）；
+Phase 3 PARTIAL；Phase 4 PARTIAL（真实 Word headless 已通过，FlaUI 与性能未运行）。**
