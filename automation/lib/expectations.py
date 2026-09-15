@@ -39,10 +39,11 @@ CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
     "AC-CONT-REJECT-TEXT": 0,
     "AC-CONT-CANCEL": 3,
     "AC-CONT-DESC": 2,
+    "AC-CONT-NUM": 2,
 }
 
 # 需要中间插行的接续用例：必须真的走到高风险二次确认。
-CONTINUATION_INSERTS_ROWS = frozenset({"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC"})
+CONTINUATION_INSERTS_ROWS = frozenset({"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC", "AC-CONT-NUM"})
 
 # Task 3.2 Step 1 要求的可审计字段：每份 headless 结果都必须携带。
 # 这些字段让收据能区分「严格列匹配降级」与「自动加列已启用」，并核对 N/A 插入/替换语义。
@@ -393,6 +394,24 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             ok = ok and result.get("cont_risk_confirmation_asked") is True
         elif not rejected:
             ok = ok and result.get("cont_risk_confirmation_asked") is False
+
+        if case_id == "AC-CONT-NUM":
+            # 接续起始编号必须接上同一图片行前置描述格里已有的编号（7 → 8、9），
+            # 且既有描述格与前置列不得被改写。
+            numbering_ok = (
+                str(result.get("cont_num_existing_description") or "") == "7. 已有描述"
+                and str(result.get("cont_num_same_row_cell") or "") == "8. 01"
+                and str(result.get("cont_num_new_row_cell") or "") == "9. 02"
+            )
+            ok = ok and numbering_ok
+            if not numbering_ok:
+                base["details"].append(
+                    "expected continuation numbering to continue from the preceding description cell "
+                    "(existing='7. 已有描述', row2col2='8. 01', new description row='9. 02'), got "
+                    f"{result.get('cont_num_existing_description')!r}/"
+                    f"{result.get('cont_num_same_row_cell')!r}/"
+                    f"{result.get('cont_num_new_row_cell')!r}"
+                )
 
         base["pass"] = ok
         if not ok:

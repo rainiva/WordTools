@@ -393,6 +393,7 @@ namespace BatchInsertE2E
                 case "AC-CONT-REJECT-TEXT":
                 case "AC-CONT-CANCEL":
                 case "AC-CONT-DESC":
+                case "AC-CONT-NUM":
                     // 光标落在已有图片行的第 2 列（空白或 N/A 占位）。
                     table.Cell(1, 2).Range.Select();
                     return;
@@ -465,7 +466,12 @@ namespace BatchInsertE2E
                     "WordTools.dll is outdated (missing InsertPhotosExecutionServices.CreateHeadless). Rebuild WordTools Release.");
             }
 
-            var cancelAfter = caseId == "AC-B06" ? 2 : (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+            // BatchInsertStatusReporter 对进度转发做了 500ms 墙钟节流，因此「第 N 次更新后取消」
+            // 在小批量下是不确定的：可能到全部图片插完才轮到第 2 次转发。取 1 表示第一次转发即请求
+            // 取消（第一次转发必然发生），与 AC-CONT-CANCEL 使用同一取值，用例因此可复现。
+            var cancelAfter = caseId == "AC-B06"
+                ? 1
+                : (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
             return createHeadless.Invoke(null, new object[] { 10, cancelAfter });
         }
 
@@ -609,6 +615,19 @@ namespace BatchInsertE2E
                     Set("ContinueFromCursor", true);
                     break;
 
+                case "AC-CONT-NUM":
+                    // 接续 + 文件名描述 + 自动编号：验证起始编号接上前置描述列的既有编号。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", true);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", true);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", true);
+                    break;
+
                 case "AC-TARGET-DRIFT":
                     // 漂移复验只关心「写入是否落在已捕获的目标」，因此用最简参数：
                     // 不写描述、不编号、每行 2 张。
@@ -690,7 +709,8 @@ namespace BatchInsertE2E
 
                 Set("SelectedFiles", files.ToArray());
             }
-            else if (string.Equals(profileCaseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(profileCaseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(profileCaseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase))
             {
                 // 2 张图片、起始列第 2 列：首行放 1 张，另 1 张需要新图片行 + 新描述行。
                 Set("SelectedFiles", new[]
@@ -935,6 +955,7 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-CONT-NA", StringComparison.OrdinalIgnoreCase)) return 1;
             if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 3;
             if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase)) return 0;
             return 0;
         }
@@ -948,6 +969,7 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)) return 1;
             if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 1;
             if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase)) return 2;
             return 0;
         }
 
@@ -979,8 +1001,16 @@ namespace BatchInsertE2E
                 // 既有描述行：第 1 列已有描述，接续必须在第 2 列写入且不得改动这一格。
                 table.Cell(2, 1).Range.Text = "existing-desc";
             }
+            else if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase))
+            {
+                // 既有描述行带编号 7：接续起始编号必须接着它（8、9），且这一格不得被改写。
+                table.Cell(2, 1).Range.Text = "7. 已有描述";
+            }
 
-            _continuationDownstreamStart = string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+            _continuationDownstreamStart = string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase)
+                ? 3
+                : 2;
             _continuationDownstreamBefore = CaptureRowTexts(table, _continuationDownstreamStart);
             _continuationRowCountBefore = table.Rows.Count;
         }
@@ -1131,6 +1161,25 @@ namespace BatchInsertE2E
                         string.Join("\u0001", _continuationDownstreamBefore.ToArray())
                         == string.Join("\u0001", downstreamAfter.ToArray());
                     ok = ok && (bool)payload["cont_downstream_preserved"];
+                }
+
+                if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase) && table != null)
+                {
+                    // 接续起始编号必须接上同一图片行前置描述格里已有的编号（7 → 8、9），
+                    // 且既有描述格不得被改写。
+                    var existingDescription = Normalize(table.Cell(2, 1).Range.Text);
+                    var sameRowNewCell = Normalize(table.Cell(2, 2).Range.Text);
+                    var newRowCell = Normalize(table.Cell(4, 1).Range.Text);
+
+                    payload["cont_num_existing_description"] = existingDescription;
+                    payload["cont_num_same_row_cell"] = sameRowNewCell;
+                    payload["cont_num_new_row_cell"] = newRowCell;
+                    payload["cont_num_leading_numbers"] = ReadLeadingNumbers(table);
+
+                    ok = ok
+                        && existingDescription == "7. 已有描述"
+                        && sameRowNewCell == "8. 01"
+                        && newRowCell == "9. 02";
                 }
 
                 if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase) && table != null)
