@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第二轮更新）
+**收据日期：** 2026-09-15（第三轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `f887c88`
+**本次收据对应提交：** `95d030a`
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -17,7 +17,7 @@
 |---|---|
 | Phase 0 开工条件（工作区归属） | **PASS** |
 | Phase 0 文档重基线 | **PASS** |
-| Phase 0 真实 Word 结构闸门（Task 0.3） | **BLOCKED**（尚未产出九用例报告） |
+| Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；两处接线延后到 Phase 2） |
 | Phase 1 兼容性回归（真实 Word，2 列旧路径） | **PASS**（16/16 用例，退出码 0；其中 10 例在 Phase 2 改动后复跑仍通过） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 新用例真实 Word 通过，含余数行 N/A 范围） |
@@ -183,11 +183,104 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 **结论：本轮 N 列结论以上表为准，首轮结果作废。**
 
 
-### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）
+### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
-结果：**BLOCKED（未完成）**。`reports/table-structure-gate-summary.json` 尚未产出。
+```powershell
+& automation\ps\Invoke-TableStructureGate.ps1
+$LASTEXITCODE   # 0
+python -m pytest automation\tests\test_table_structure_gate_expectations.py -q   # 11 passed
+```
 
-九用例可执行程序已能针对真实 Word 运行并诚实上报。首轮直接运行结果（`-CaseIds` 九例，逐条 JSON）如下：
+汇总（`reports/table-structure-gate-summary.json`；收据为**独立复跑**结果，不只采信子代理自报）：
+
+```text
+exit_code = 0
+auto_column_expansion_validated = True
+continuation_recovery_validated = True
+word_version = 16.0
+git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
+```
+
+| 用例 | 状态 | rollback_verified |
+|---|---|---|
+| TSG-01 uniform-add-columns-success | PASS | false |
+| TSG-02 injected-failure-after-first-column-rolls-back | PASS | **true** |
+| TSG-03 merged-title-row-add-columns | PASS | false |
+| TSG-04 vertical-merge-rejected-without-change | PASS | false |
+| TSG-05 insert-rows-before-downstream-content | PASS | false |
+| TSG-06 injected-failure-after-row-insert-rolls-back | PASS | **true** |
+| TSG-07 one-undo-restores-completed-structure-operation | PASS | **true** |
+| TSG-08 continuation-preserves-existing-width-policy | PASS | false |
+| TSG-09 inserted-rows-use-image-and-description-templates | PASS | false |
+
+#### 2.7.1 为什么采信这次 PASS（首轮曾九例全 FAIL）
+
+首轮九例分别因 `Columns.Add()` 插入位置、`DISP_E_UNKNOWNNAME`、合并表行列不可访问、
+把表格自身范围/逐格数组长度当成变化、行高越界而失败。修复后必须排除「把断言改松」的可能，因此做了三项独立验证：
+
+1. **可复现**：收据作者独立重跑 `Invoke-TableStructureGate.ps1`，得到同样的退出码 `0` 与同样的九例状态。
+2. **期望层有真实负向控制**（用同一解析器评估被篡改的汇总）：
+   - `TSG-06 rollback_verified=false` → `blocker=True`（回滚是硬门禁）；
+   - `continuation_recovery_validated=false` → `blocker=True`、`expected_exit_code=20`（接续失败被正确判为阻断）；
+   - 自动加列失败（`auto=false`、`exit_code=10`）→ **不是** blocker，而是
+     `strict_column_match_downgrade=True`（严格列匹配降级与接续失败未被混为一谈）；
+   - `pytest` 另有断言：用例集合必须严格等于九个必需 id，且每个用例字段集合固定。
+3. **修复依据经独立核实**：`Application.Undo` 不存在、`_Document.Undo(ref object Times)` 存在，
+   由收据作者直接反射核对 Word PIA 成员独立确认（见 2.7.2）。
+
+关键定论（`-CaseId TSG-DIAG` 判别性实验，Word 可见与不可见结果一致）：
+
+- **`Columns.Add()` 无参调用在右端追加，且与 Selection 位置无关。** 均匀 3x2 表：
+  `r1c1=C11 r1c2=C12 / r2c1=C21 r2c2=C22 / r3c1=C31 r3c2=C32`（2 列，Range 0..27）
+  → 变成 3 列且 `r1c3=r2c3=r3c3=空`（Range 0..30）；在「选中 cell(1,1)」「选中第 1 行末格」
+  「选中整列」「光标在表外」四种状态下结果相同。
+- 旧失败的真正原因是测试端用了 `Columns.Add(BeforeColumn: Columns[Count])`，它**插入到最后一列之前**，
+  于是出现「第 1 行第 2 列原有文本变空」的差异。**是测试写错了，不是 Word 损坏了内容。**
+- 该结论与收据作者独立做的生产路径 AC-NCOL-3/4 实测一致（空表由 2 列扩到 3/4 列后逐列内容正确）。
+- **重要保留：** 对**含横向合并标题行**的表，`Columns.Add()` 会把新网格列放进原列区间内部；
+  因此 TSG-04「合并/纵向合并结构直接拒绝、不写入」的守卫必须保持。
+
+#### 2.7.2 闸门发现的发布级生产缺陷（已修复，但生产链路仍未端到端验证）
+
+闸门实测：Word 15/16 的 PIA 在 `_Application` 上只暴露 `UndoRecord`，**不存在** `Application.Undo`
+（`InvokeMember("Undo")` → `DISP_E_UNKNOWNNAME 0x80020006`；`dynamic` → `RuntimeBinderException`）。
+撤销是**文档级**操作：`Document.Undo()` 可用。实测「`Application.UndoRecord.StartCustomRecord` 包住写入
++ 一次 `Document.Undo()`」能完整恢复整次结构操作（含 6x2 → 8x3 → 6x2 的复合变更）；
+不开自定义记录时一次撤销只回退最后一个原子操作（8 变 7 行）。
+
+**这意味着修复前 `WordOperationRecoveryContext` 在真实 Word 上永远无法回滚**；
+其单元测试之所以通过，是因为注入的是假撤销上下文——正是「单元测试不能替代真实 Word 证据」的实例。
+
+已修复：`TryBegin` 记录所在文档，`TryRollback` 对该文档调用一次 `Undo`（`Document.Undo(ref object Times)`），
+并在类注释写明该作用域约束。修复后：生产构建 0 error、380 单测通过、`Matrix.BatchInsert.ps1 -CaseId AC-B01` 退出码 0。
+
+**仍未验证：** 修复后的生产适配器尚未在真实 Word 中端到端跑过接续回滚，因为接续执行链（Task 2.2）
+与 Task 1.5 Step 7 的生产路径结构复验都还没做。**在此之前，接续功能的「整次恢复」承诺不得表述为已验证。**
+
+#### 2.7.3 闸门发现的基础设施缺陷（已修复）
+
+`Matrix.Common.ps1` 的 `Get-MatrixRepoRoot`：第一轮用 `Resolve-Path`（PathInfo，有 `.Path`），
+第二轮改用 `Get-Item`（DirectoryInfo，**没有** `.Path`），在 `Set-StrictMode -Version Latest` 下
+第二轮即抛「找不到属性 Path」。后果是所有 `Matrix.*.ps1` 在**不显式传 `-RepoRoot`** 时都会失败
+（本收据作者首次运行 `Matrix.BatchInsert.ps1` 就撞上该错误）。
+已改为全程使用字符串路径，并验证在 `automation`、`automation\tests`、`automation\dotnet` 三个起点都能定位仓库根，
+且 `Matrix.BatchInsert.ps1 -CaseId AC-B01` 不传 `-RepoRoot` 时退出码 0。
+
+另：`Invoke-TableStructureGate.ps1` 原先用 `[ordered]@{ cases = @($Cases) }` 包装 `Generic.List[object]`，
+在 PS7 抛 `Argument types do not match`——这正是 `reports/table-structure-gate-summary.json` 长期不存在的原因；
+现改为先复制为 `object[]` 再写入。
+
+#### 2.7.4 闸门结论对后续实施的含义
+
+按计划第 8 节，`auto_column_expansion_validated = true` 与 `continuation_recovery_validated = true`
+表示**技术闸门已放行**。但计划同时要求「独立闸门不能证明生产实现正确」，必须再用**生产服务路径**复验
+（Task 1.5 Step 7）。该复验尚未做，因此：
+
+- 产品路径**仍固定为列数严格匹配**（`TableStructurePolicy.Evaluate` 的 `autoExpansionValidated:false`
+  分支保持默认），在接线并复验之前不得启用自动加列。
+- 接续主体功能（Task 2.2）可以在下一轮开始实现，但完成定义仍要求生产路径的真实 Word 回滚证据。
+
+#### 2.7.5 首轮失败记录（历史，保留以便复核修复是否真的修掉了问题）
 
 | 用例 | 首轮状态 | 报错/观察 |
 |---|---|---|
@@ -201,16 +294,8 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 | TSG-08 | FAIL | 打印的宽度策略前后一致（`columns=[150,220]`、`preferredWidthType=3`、`preferredWidth=9999999` 均相同），仅因新增行导致逐格数组变长 |
 | TSG-09 | FAIL | `度量值必须介于 0 磅 和 1584 磅 之间` — 行高被赋了越界值 |
 
-这些是**真实 Word 行为发现**，对产品决策有直接价值。已按“不得用待证明实现证明自身、不得伪造 PASS”的原则全部如实记录，
-并交由后续修复与复跑；本收据不把它们当作通过。
-
-后果（按计划第 8 节“闸门决策”）：
-
-- `auto_column_expansion_validated` 视为 **false**，因此产品路径固定为
-  **列数严格匹配**（`TableStructurePolicy.Evaluate` 在 `autoExpansionValidated: false`
-  时返回 `COLUMN_COUNT_MISMATCH`，该分支已单元测试覆盖）。
-- `continuation_recovery_validated` 视为 **false**，因此接续主体功能
-  **不得进入发布态**。本收据据此把 Phase 2 记为未实现。
+这些是**真实 Word 行为发现**，对产品决策有直接价值。已按“不得用待证明实现证明自身、不得伪造 PASS”的原则
+全部如实记录，并在修复后由收据作者独立复跑确认转为 PASS（见 2.7.1 的三项独立验证）。
 
 ### 2.8 真实 FlaUI（Task 4.1 Step 5）
 
@@ -243,6 +328,11 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
 | `074b1e8` | `refactor: use fixed SCREAMING_SNAKE rejection codes for planner and structure policy` | Task 1.4/1.5 跟进 |
 | `d0b74d4` | `feat: support one to four images per row` | Task 2.1 |
 | `f887c88` | `test: cover N-column insertion paths in headless E2E` | Task 3.2（headless 部分） |
+| `1bc6053` | `docs: record N-column acceptance evidence` | 收据 |
+| `e2ce33f` | `docs: confirm 2-column parity after N-column enablement` | 收据 |
+| `b87e12d` | `test: gate Word table structure changes and rollback` | Task 0.3 |
+| `52ca1c1` | `fix: roll back via document-scoped undo instead of application undo` | Task 1.6 跟进（闸门发现） |
+| `95d030a` | `fix: resolve matrix repo root with a plain string path under strict mode` | 基础设施修复（闸门发现） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -377,9 +467,9 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 
 | 项 | 状态 | 原因 |
 |---|---|---|
-| Task 0.3 九用例真实 Word 结构闸门与汇总报告 | BLOCKED | 尚未产出 `reports/table-structure-gate-summary.json` |
+| Task 0.3 九用例真实 Word 结构闸门与汇总报告 | **PASS** | 退出码 0，九例全 PASS，已独立复跑 |
+| Task 1.5 生产路径结构能力复验（Step 7） | NOT RUN | 闸门只证明了 Word COM 技术路线，未证明生产服务接线 |
 | Task 1.2 `AC-TARGET-DRIFT` E2E | NOT RUN | 需真实 Word 运行环境 |
-| Task 1.5 生产路径结构能力复验（Step 7） | NOT RUN | 同上 |
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
 | Task 2.2 接续首行与中间插行 | NOT IMPLEMENTED | 计划器已有算法与拒绝矩阵，但执行链未接入；且受闸门约束 |
 | Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入（`InsertFileNameDescriptionRow`、`WriteDescriptionNumbering` 参数化）；起始编号仍读固定两列 |
@@ -394,11 +484,10 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 
 ## 6. 风险与后续动作
 
-1. **闸门未通过前不得启用自动加列。** 现有实现已固定为列数严格匹配；这是安全默认，不是功能缺失。
-   闸门首轮已暴露 `Columns.Add()` 插入位置与合并表访问等真实行为差异，须由闸门定论后再决定是否放开。
-2. **`Application.Undo` 后期绑定必须先用真实 Word 验证。** 若不可用，接续功能的“整次恢复”承诺不成立，
-   必须回退到“写前拒绝 + 不承诺自动回滚”的产品口径，或改用别的撤销路径。
-   闸门首轮 TSG-02/06/07 已复现该调用失败（`DISP_E_UNKNOWNNAME`），尚未修复。
+1. **闸门已放行自动加列，但产品路径尚未接线。** 在 Task 1.5 Step 7 用生产服务复验之前，
+   产品路径保持列数严格匹配；这是有意的顺序，不是功能缺失。
+2. **`Application.Undo` 不存在，撤销是文档级。** 生产适配器已改为 `Document.Undo()`（已由 PIA 反射核实），
+   但**修正后的接续回滚尚未在真实 Word 端到端验证**；接续功能实现时必须补这条证据。
 3. **执行器只按计划写入是下一大步。** 完成后才能启用 Task 1.3 Step 5 的 `GetCellAvailability` 只读化
    与 Task 1.5 Step 4 的风险确认接线，并让 `BatchInsertPlan` 真正成为唯一写入来源。
 4. **编号撤销记录与操作恢复记录必须先统一再启用普通模式 Required。**
@@ -407,7 +496,9 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 6. **E2E 构建输出路径陷阱：** `Matrix.*.ps1` 读取 `bin\Release\net48\`，
    而 `/p:Platform=x64` 会输出到 `bin\x64\Release\net48\`。构建 E2E 时不要传 `Platform`，
    否则脚本会运行过期 exe 并可能产生假 PASS（本轮已实际发生并纠正）。
-7. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
+7. **合并表结构差异（闸门新发现）：** 含横向合并标题行时 `Columns.Add()` 的落列位置与普通表不同；
+   自动加列接线时必须复用闸门里已验证的合并守卫，不能只看总列数。
+8. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
 
 ---
 
@@ -415,15 +506,20 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 
 本次推进完成了：
 
-- Phase 0 的开工判定与文档重基线（Task 0.1、0.2）；
-- Phase 1 的全部架构使能组件（请求收敛、稳定目标、只读 N 列状态、纯放置计划、结构化结构变更、操作级恢复边界）；
-- **Phase 2 的普通模式 1–4 列执行（Task 2.1）**，并有 6 例真实 Word 逐列证据；
+- **Phase 0 全部 PASS**：开工判定、文档重基线、九用例真实 Word 结构闸门（退出码 0，两项能力均通过，已独立复跑）。
+- Phase 1 的全部架构使能组件（请求收敛、稳定目标、只读 N 列状态、纯放置计划、结构化结构变更、操作级恢复边界）。
+- **Phase 2 的普通模式 1–4 列执行（Task 2.1）**，有 6 例真实 Word 逐列证据。
 - Phase 3 的纯状态机、配置落点与 headless 结果字段扩展。
+- 闸门暴露并修复的两个真实缺陷：**生产回滚用错了撤销作用域**（`Application.Undo` 在 Word 15/16 PIA 中不存在，
+  已改为文档级 `Document.Undo()`），以及 **`Get-MatrixRepoRoot` 在 StrictMode 下的路径属性错误**。
 
-量化证据：`dotnet test` **380/380 通过**；`automation` pytest **150/150 通过**；生产 MSBuild **0 error**；
-真实 Word headless 共 **16 例旧路径 + 6 例 1–4 列矩阵** 全部通过，退出码 0。
+量化证据：`dotnet test` **380/380 通过**；`automation` pytest **161/161 通过**（含 11 条闸门期望层测试）；
+生产 MSBuild **0 error**；真实 Word headless **16 例旧路径 + 6 例 1–4 列矩阵**全通过；
+结构闸门 **9/9 PASS、退出码 0**；期望层负向控制确认回滚与接续失败会被判为阻断。
 
-**但按计划自身的发布条件，本次仍不能表述为功能已完成或可发布：** 真实 Word 结构闸门尚未产出汇总结论、
-`-Direct false` FlaUI 与性能门禁未运行、接续插图执行链与窗体控件尚未实现。
+**但仍不能表述为功能已完成或可发布：** 接续插图执行链（Task 2.2）、生产路径结构复验（Task 1.5 Step 7）、
+窗体控件（Task 3.1）、`-Direct false` FlaUI 与性能门禁（Task 4.1）均未完成；
+修正后的生产回滚也尚未在真实 Word 端到端验证。
 
-收据结论：**Phase 0 闸门 BLOCKED（进行中）；Phase 1 PASS；Phase 2 PARTIAL（普通模式 1–4 列 PASS，接续未实现）；Phase 3 PARTIAL；Phase 4 BLOCKED。**
+收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PARTIAL（普通模式 1–4 列 PASS，接续未实现）；
+Phase 3 PARTIAL；Phase 4 BLOCKED（FlaUI 与性能门禁未运行）。**
