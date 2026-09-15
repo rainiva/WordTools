@@ -209,7 +209,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                PrepareSelection(doc, plan.CaseId);
+                PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
                 Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION", "1");
                 Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION_CONFIG_FILE", configPath);
@@ -255,6 +255,23 @@ namespace BatchInsertUIE2E
             return (string)target.Automation_ReadInsertPhotosFormState();
         }
 
+        /// <summary>
+        /// 执行后回读窗体真实控件状态（不弹窗）：证明「每行图片数 / 接续」确实是
+        /// 通过生产窗体与自动化预设生效的，而不是只写在计划对象里。
+        /// </summary>
+        private static void CaptureFormStateEcho(Application word, Dictionary<string, object> payload)
+        {
+            try
+            {
+                var json = InvokeAutomationReadInsertPhotosFormState(word);
+                ReadPeekSnapshotIntoPayload(json, payload);
+            }
+            catch (Exception ex)
+            {
+                payload["form_state_error"] = ex.Message;
+            }
+        }
+
         private static void ReadPeekSnapshotIntoPayload(string json, Dictionary<string, object> payload)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -267,6 +284,8 @@ namespace BatchInsertUIE2E
             payload["peek_include_subfolder_images"] = ReadJsonBoolField(json, "include_subfolder_images");
             payload["peek_use_filename_as_description"] = ReadJsonBoolField(json, "use_filename_as_description");
             payload["peek_auto_numbering"] = ReadJsonBoolField(json, "auto_numbering");
+            payload["peek_images_per_row"] = ReadJsonStringField(json, "images_per_row");
+            payload["peek_continue_from_cursor"] = ReadJsonBoolField(json, "continue_from_cursor");
         }
 
         private static string ReadJsonStringField(string json, string fieldName)
@@ -353,7 +372,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                PrepareSelection(doc, plan.CaseId);
+                PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
                 plan.WriteAutomationConfigFile(configPath);
                 InvokeAutomationDirectExecute(word);
@@ -438,7 +457,7 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                PrepareSelection(doc, plan.CaseId);
+                PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
@@ -502,10 +521,16 @@ namespace BatchInsertUIE2E
             {
                 doc = word.Documents.Open(templatePath);
                 doc.Activate();
-                PrepareSelection(doc, plan.CaseId);
+                PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
+                payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
+
+                if (plan.HandleRiskConfirmation)
+                {
+                    RiskConfirmationFlow.StartWatchdog(payload, plan);
+                }
 
                 flaUiThread = new Thread(() => RunFlaUiSteps(payload, plan))
                 {
@@ -515,9 +540,17 @@ namespace BatchInsertUIE2E
                 Thread.Sleep(firstCase ? 500 : 200);
 
                 InvokeAutomationEntry(word);
+                payload["com_flow_returned"] = true;
                 WaitForUiPipelineCompletion(payload, flaUiThread, doc, plan);
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
+                if (plan.HandleRiskConfirmation)
+                {
+                    CaptureFormStateEcho(word, payload);
+                }
+
+                // 主线程走到这里说明整次插入（含模态确认框）已经收尾，可以解除看门狗。
+                payload["risk_flow_completed"] = true;
                 return payload;
             }
             catch (Exception ex)
@@ -661,6 +694,12 @@ namespace BatchInsertUIE2E
                     break;
                 }
 
+                if (!flaUiThread.IsAlive && IsTrue(payload, "com_flow_returned"))
+                {
+                    // 界面线程已结束且插件调用已返回：不会再有新的图片或对话框出现。
+                    break;
+                }
+
                 Thread.Sleep(50);
             }
 
@@ -752,6 +791,14 @@ namespace BatchInsertUIE2E
                 var desktop = automation.GetDesktop();
                 var deadline = DateTime.UtcNow.Add(plan.CompletionTimeout);
 
+                if (plan.HandleRiskConfirmation)
+                {
+                    // 点击「选择文件」之后插件会同步跑完整次插入（含模态确认框），
+                    // 所以只在这之前做 UIA 查找，确认框本身交给 Win32 流程处理。
+                    ClickFormActionButton(desktop, payload, plan, DateTime.UtcNow.AddSeconds(60));
+                    RiskConfirmationFlow.Handle(payload, plan);
+                }
+
                 while (DateTime.UtcNow < deadline)
                 {
                     RunFlaUiFormSteps(desktop, payload, plan);
@@ -761,9 +808,74 @@ namespace BatchInsertUIE2E
                         break;
                     }
 
+                    if (IsTrue(payload, "com_flow_returned"))
+                    {
+                        // 主线程的 COM 调用已经返回：整次插入收尾完毕，缺的界面状态不会再出现，
+                        // 继续空转到 deadline 只会把失败用例拖成十分钟级。
+                        break;
+                    }
+
                     Thread.Sleep(75);
                 }
             }
+        }
+
+        private static bool IsTrue(Dictionary<string, object> payload, string key)
+        {
+            return payload.TryGetValue(key, out var value) && value is bool flag && flag;
+        }
+
+        private static AutomationElement FindFormActionButton(AutomationElement form, UiCasePlan plan)
+        {
+            if (plan.FormAction == UiFormAction.InsertFromFolder)
+            {
+                return form.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Button).And(cf.ByName("btnInsertFromFolder")))
+                    ?? form.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.Button).And(cf.ByName("插入文件夹")));
+            }
+
+            return form.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("btnSelectFiles")))
+                ?? form.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Button).And(cf.ByName("选择文件")));
+        }
+
+        /// <summary>
+        /// 只等窗体并点击动作按钮，点完立刻返回：之后插件会同步执行整次插入并弹出模态确认框，
+        /// 此时再做 UIA 桌面遍历有阻塞风险，因此不再复用 <see cref="RunFlaUiFormSteps"/>。
+        /// </summary>
+        private static bool ClickFormActionButton(
+            AutomationElement desktop,
+            Dictionary<string, object> payload,
+            UiCasePlan plan,
+            DateTime deadline)
+        {
+            while (DateTime.UtcNow < deadline)
+            {
+                if ((bool)payload["form_clicked"])
+                {
+                    return true;
+                }
+
+                var form = desktop.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图工具")));
+                if (form != null)
+                {
+                    var actionButton = FindFormActionButton(form, plan);
+                    if (actionButton != null)
+                    {
+                        actionButton.AsButton().Invoke();
+                        payload["form_clicked"] = true;
+                        return true;
+                    }
+                }
+
+                Thread.Sleep(75);
+            }
+
+            payload["risk_confirm_error"] = "insert photos form action button not found within 60s";
+            return false;
         }
 
         private static void RunFlaUiFormSteps(AutomationElement desktop, Dictionary<string, object> payload, UiCasePlan plan)
@@ -772,21 +884,7 @@ namespace BatchInsertUIE2E
                 cf.ByControlType(ControlType.Window).And(cf.ByName("批量插图工具")));
             if (form != null && !(bool)payload["form_clicked"])
             {
-                AutomationElement actionButton = null;
-                if (plan.FormAction == UiFormAction.InsertFromFolder)
-                {
-                    actionButton = form.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("btnInsertFromFolder")))
-                        ?? form.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("插入文件夹")));
-                }
-                else
-                {
-                    actionButton = form.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("btnSelectFiles")))
-                        ?? form.FindFirstDescendant(cf =>
-                            cf.ByControlType(ControlType.Button).And(cf.ByName("选择文件")));
-                }
+                var actionButton = FindFormActionButton(form, plan);
 
                 if (actionButton != null)
                 {
@@ -953,7 +1051,7 @@ namespace BatchInsertUIE2E
             }
         }
 
-        private static void PrepareSelection(Document doc, string caseId)
+        private static void PrepareSelection(Document doc, string caseId, string assetsRoot)
         {
             if (doc.Tables.Count == 0)
             {
@@ -969,6 +1067,12 @@ namespace BatchInsertUIE2E
                     outsideTable.Select();
                     return;
                 case "AC-UI-B02":
+                    table.Cell(1, 2).Range.Select();
+                    return;
+                case "AC-UI-CONT-2":
+                    // 接续场景：第 1 列已有图片，光标停在同行第 2 列空白格。
+                    table.Cell(1, 1).Range.InlineShapes.AddPicture(
+                        Path.Combine(assetsRoot, "images", "single", "01.jpg"));
                     table.Cell(1, 2).Range.Select();
                     return;
                 default:

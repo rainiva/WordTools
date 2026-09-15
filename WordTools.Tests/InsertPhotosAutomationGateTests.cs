@@ -113,6 +113,20 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void ResolveFormPreset_cont2_continues_without_description()
+        {
+            // 高风险确认门禁用例：接续 + 每行 2 张 + 不写描述，
+            // 这样 2 张图片从第 2 列开始必然触发中间插行。
+            var preset = InsertPhotosAutomationGate.ResolveFormPreset("AC-UI-CONT-2");
+            Assert.True(preset.ContinueFromCursor);
+            Assert.Equal(2, preset.ImagesPerRow);
+            Assert.False(preset.UseFileNameAsDescription);
+            Assert.False(preset.UseFolderNameAsDescription);
+            Assert.False(preset.NeedDescription);
+            Assert.False(preset.NeedAutoNumbering);
+        }
+
+        [Fact]
         public void GetCaseId_reads_from_config_file_when_env_points_to_file()
         {
             var configPath = Path.Combine(Path.GetTempPath(), "wordtools-gate-test-" + Guid.NewGuid().ToString("N") + ".json");

@@ -85,6 +85,9 @@ def expected_ui_case_count(case_id: str, root: Path) -> int:
         return 0
     if case_id == "AC-UI-CANCEL":
         return 4
+    if case_id == "AC-UI-CONT-2":
+        # 接续用例：第 1 列预置 1 张，本次再插入 2 张。
+        return 2
     if case_id == "AC-CFG-01":
         return count_for_scope(root, include_root=True, include_subfolders=False)
     if case_id == "AC-UI-B07":

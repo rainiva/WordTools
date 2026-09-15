@@ -151,6 +151,22 @@ namespace WordTools.Services
                     // 4 列 + 3 个文件 → 末行余数 1 格，用于验证 N/A 范围
                     return FilenamePreset(imagesPerRow: 4);
 
+                case "AC-UI-CONT-2":
+
+                    // 接续 + 每行 2 张、不写描述：2 张图片从第 2 列开始必然触发中间插行，
+                    // 用于真实 FlaUI 验证高风险确认的 3 秒前台倒计时。
+                    return new InsertPhotosAutomationFormPreset
+                    {
+                        UseFileNameAsDescription = false,
+                        UseFolderNameAsDescription = false,
+                        NeedDescription = false,
+                        NeedAutoNumbering = false,
+                        IncludeRootImages = true,
+                        IncludeSubFolderImages = true,
+                        ImagesPerRow = 2,
+                        ContinueFromCursor = true,
+                    };
+
                 default:
 
                     return FilenamePreset();

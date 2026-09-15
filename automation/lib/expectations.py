@@ -557,6 +557,14 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
 
     ui_flow_ok = ui_flow_ok and bool(result.get("progress_seen"))
 
+    if case_id == "AC-UI-CONT-2":
+        # 真实 FlaUI 高风险确认门禁：3 秒前台倒计时、未满 3 秒无法触发、
+        # 失焦不计入，且必须走状态等待而不是固定 Sleep。
+        failures = _ui_risk_continuation_failures(result)
+        base["pass"] = not failures
+        base["details"].extend(failures)
+        return base
+
     handlers = {
         "AC-UI-B03": _eval_ui_b03,
         "AC-UI-B04": _eval_ui_count_only,
@@ -608,6 +616,140 @@ def _eval_ui_cancel(result: dict[str, Any], ui_flow_ok: bool, inline_shape_count
     if dialog_text:
         warnings.append(dialog_text)
     return any("操作已取消" in warning for warning in warnings)
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:
+    """AC-UI-CONT-2：真实 FlaUI 高风险确认倒计时门禁的逐项断言。"""
+    failures: list[str] = []
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    require(
+        str(result.get("execution_mode") or "") == "flaui",
+        f"execution_mode must be flaui (real user path), got {result.get('execution_mode')!r}",
+    )
+    require(bool(result.get("risk_dialog_seen")), "risk confirmation dialog was never observed")
+    require(
+        not result.get("risk_confirm_error"),
+        f"risk confirmation flow reported an error: {result.get('risk_confirm_error')!r}",
+    )
+    require(
+        result.get("risk_confirm_watchdog_fired") is not True,
+        "risk watchdog fired: the FlaUI flow stalled on the modal dialog",
+    )
+    require(
+        result.get("risk_desktop_available") is not False,
+        "interactive desktop was unavailable (workstation locked): the foreground gate could not run",
+    )
+
+    # 1) 累计前台时间未满 3 秒：主按钮必须处于禁用状态。
+    observed_ms = _as_int(result.get("risk_confirm_initial_observed_ms"))
+    require(
+        0 <= observed_ms < 3000,
+        f"initial observation was not made before 3s of focused time: {observed_ms}ms",
+    )
+    require(
+        result.get("risk_confirm_enabled_before_3s") is False,
+        "primary button was already enabled before 3s of focused time",
+    )
+    if result.get("risk_confirm_uia_initial_available") is True:
+        require(
+            result.get("risk_confirm_uia_enabled_before_3s") is False,
+            "UIA IsEnabled reported the primary button enabled before 3s",
+        )
+
+    # 2) 未满 3 秒时尝试继续：必须无法触发执行。
+    require(result.get("risk_confirm_premature_attempted") is True, "premature continue was not attempted")
+    attempted_ms = _as_int(result.get("risk_confirm_premature_attempted_ms"))
+    require(
+        0 <= attempted_ms < 3000,
+        f"premature continue was attempted only after the 3s threshold: {attempted_ms}ms",
+    )
+    require(result.get("risk_confirm_premature_blocked") is True, "premature continue was not blocked")
+    require(
+        result.get("risk_confirm_premature_enabled") is False,
+        "primary button became enabled during the premature attempt",
+    )
+
+    # 3) 失焦超过 3 秒：倒计时必须暂停，失焦时间不得计入。
+    blur_ms = _as_int(result.get("risk_confirm_blur_ms"))
+    require(result.get("risk_confirm_blur_confirmed") is True, "could not move the foreground away from the dialog")
+    require(
+        result.get("risk_confirm_foreground_while_blurred") is True,
+        "the test focus sink never owned the foreground during the blur window",
+    )
+    require(blur_ms >= 3000, f"blur window too short to prove the focus pause: {blur_ms}ms")
+    require(
+        result.get("risk_confirm_enabled_while_blurred") is False,
+        "primary button was already enabled while the dialog was blurred (blur time was counted)",
+    )
+    require(
+        str(result.get("risk_confirm_text_while_blurred") or "") != "确认并开始",
+        "primary button text reached the confirm state during the blur window",
+    )
+    require(result.get("risk_confirm_refocus_confirmed") is True, "could not return the foreground to the dialog")
+
+    # 4) 状态等待而不是固定 Sleep。
+    require(result.get("risk_confirm_enabled_after_wait") is True, "primary button never became enabled")
+    require(
+        _as_int(result.get("risk_confirm_wait_polls")) >= 2,
+        "enabled state was not reached through a state wait",
+    )
+    elapsed_ms = _as_int(result.get("risk_confirm_elapsed_ms"))
+    require(
+        elapsed_ms >= 3000 + blur_ms - 1000,
+        f"elapsed {elapsed_ms}ms does not contain the {blur_ms}ms blur window plus 3 focused seconds",
+    )
+    require(elapsed_ms <= 60000, f"elapsed {elapsed_ms}ms is implausible for a 3 second countdown")
+    require(
+        str(result.get("risk_confirm_final_text") or "") == "确认并开始",
+        f"final primary button text was {result.get('risk_confirm_final_text')!r}",
+    )
+    if result.get("risk_confirm_uia_final_available") is True:
+        require(
+            result.get("risk_confirm_uia_enabled_after_wait") is True,
+            "UIA IsEnabled still reported the primary button disabled after the state wait",
+        )
+
+    # 5) 次按钮始终可用，主按钮点击后确认框关闭。
+    require(
+        str(result.get("risk_confirm_secondary_text") or "") == "返回检查",
+        f"secondary button text changed: {result.get('risk_confirm_secondary_text')!r}",
+    )
+    require(result.get("risk_confirm_secondary_enabled") is True, "secondary button was disabled")
+    require(result.get("risk_confirm_clicked") is True, "primary button was never clicked")
+    require(result.get("risk_dialog_dismissed") is True, "risk dialog did not close after confirmation")
+
+    # 6) 真实窗体状态回读 + 实际执行结果。
+    require(
+        str(result.get("peek_images_per_row") or "") == "2",
+        f"form state echo did not report images_per_row=2: {result.get('peek_images_per_row')!r}",
+    )
+    require(
+        result.get("peek_continue_from_cursor") is True,
+        "form state echo did not report continue_from_cursor=true",
+    )
+    inline_shape_count = _as_int(result.get("inline_shape_count"))
+    require(
+        inline_shape_count == 3,
+        f"expected 3 inline shapes (1 pre-existing + 2 continued), got {inline_shape_count}",
+    )
+    rows_before = _as_int(result.get("table_row_count_before"))
+    rows_after = _as_int(result.get("table_row_count"))
+    require(
+        rows_after == rows_before + 1,
+        f"expected exactly one inserted image row: {rows_before} -> {rows_after}",
+    )
+    return failures
 
 
 def _eval_ui_guard(

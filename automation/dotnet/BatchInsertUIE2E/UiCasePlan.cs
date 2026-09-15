@@ -52,6 +52,15 @@ namespace BatchInsertUIE2E
 
         public bool RequiresLargeBatchConfirm { get; private set; }
 
+        /// <summary>
+        /// 真实 FlaUI 用例：本次执行会触发高风险结构确认对话框，
+        /// 由测试侧在对话框期间接管交互（此时插件占着 Word 的 UI 线程）。
+        /// </summary>
+        public bool HandleRiskConfirmation { get; private set; }
+
+        /// <summary>确认框需要失焦保持的时长；Zero 表示不做失焦验证。</summary>
+        public TimeSpan RiskBlurDuration { get; private set; }
+
         public string[] SubfolderTitleHints { get; private set; } = Array.Empty<string>();
 
 
@@ -250,6 +259,36 @@ namespace BatchInsertUIE2E
 
 
 
+                case "AC-UI-CONT-2":
+
+                    if (rootImages.Length < 2)
+
+                    {
+
+                        throw new InvalidOperationException("AC-UI-CONT-2 requires at least 2 root images.");
+
+                    }
+
+
+
+                    // 第 1 列预置 1 张图片，光标停在第 2 列：2 张图片按每行 2 张接续时
+                    // 首行只能放 1 张，必然触发中间插行，从而弹出高风险确认。
+                    return BuildSelected(
+
+                        caseId,
+
+                        rootImages.Take(2).ToArray(),
+
+                        3, // 预置 1 张 + 本次插入 2 张
+
+                        TimeSpan.FromMinutes(6),
+
+                        handleRiskConfirmation: true,
+
+                        riskBlurDuration: TimeSpan.FromSeconds(4));
+
+
+
                 default:
 
                     throw new NotSupportedException("Unsupported UI case: " + caseId);
@@ -266,7 +305,9 @@ namespace BatchInsertUIE2E
             int expectedCount,
             TimeSpan timeout,
             bool expectZeroImages = false,
-            bool clickProgressCancel = false)
+            bool clickProgressCancel = false,
+            bool handleRiskConfirmation = false,
+            TimeSpan? riskBlurDuration = null)
 
         {
 
@@ -285,6 +326,10 @@ namespace BatchInsertUIE2E
                 ExpectZeroImages = expectZeroImages,
 
                 ClickProgressCancel = clickProgressCancel,
+
+                HandleRiskConfirmation = handleRiskConfirmation,
+
+                RiskBlurDuration = riskBlurDuration ?? TimeSpan.Zero,
 
                 _selectedFiles = selectedFiles,
 
@@ -481,6 +526,10 @@ namespace BatchInsertUIE2E
             payload["requires_large_batch_confirm"] = RequiresLargeBatchConfirm;
 
             payload["subfolder_title_hints"] = SubfolderTitleHints;
+
+            payload["handle_risk_confirmation"] = HandleRiskConfirmation;
+
+            payload["risk_blur_ms_requested"] = (int)RiskBlurDuration.TotalMilliseconds;
 
         }
 

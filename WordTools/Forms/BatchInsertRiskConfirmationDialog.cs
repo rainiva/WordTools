@@ -100,7 +100,10 @@ namespace WordTools.Forms
             _primaryButton = new Button
             {
                 Name = "btnRiskConfirm",
-                AccessibleName = "风险确认主按钮",
+                // 辅助功能名称跟随主按钮文案，屏幕阅读器才能读出倒计时与可确认状态；
+                // 固定语义放在 AccessibleDescription 里，避免两者互相覆盖。
+                AccessibleName = _state.PrimaryButtonText,
+                AccessibleDescription = "风险确认主按钮",
                 Text = _state.PrimaryButtonText,
                 Size = new Size(160, 34),
                 Location = new Point(ClientSize.Width - 172, ClientSize.Height - 60),
@@ -138,7 +141,9 @@ namespace WordTools.Forms
 
         private void RefreshPrimaryButton()
         {
-            _primaryButton.Text = _state.PrimaryButtonText;
+            var text = _state.PrimaryButtonText;
+            _primaryButton.Text = text;
+            _primaryButton.AccessibleName = text;
             _primaryButton.Enabled = _state.CanConfirm;
         }
 
