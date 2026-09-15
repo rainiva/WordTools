@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第五轮更新）
+**收据日期：** 2026-09-15（第六轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `3064880`
+**本次收据对应提交：** `bb19093`
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -19,7 +19,7 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（27/27 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（32/32 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
 | Phase 2 接续插图与中间插行 | **PASS**（5/5 真实 Word 用例，含描述只写新增列与整次回滚；见 2.6d） |
 | Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
@@ -270,6 +270,37 @@ Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变�
 - 结论：**该门禁仍未完成**。下一步需要先把对话框交互与主线程 COM 访问解耦
   （例如对话框期间停止读取文档、或在独立线程中完成对话框交互），而不是继续在现有循环里叠加。
 
+### 2.6h Task 1.5 Step 7 生产路径结构复验 — PASS
+
+计划的硬性要求：「独立 `TableStructureGateE2E` 只能证明 Word COM 技术路线，不能证明生产服务已经正确接线。
+必须在 `BatchInsertE2E` 中调用实际 `TableStructureService`、`TableRowFormatService` 和恢复适配器」。
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-STRUCT-COLUMNS;AC-STRUCT-REJECT-DELETE;AC-STRUCT-REJECT-STRICT;AC-STRUCT-ROWS;AC-STRUCT-ROLLBACK" -SkipBuild
+```
+
+结果：5/5 通过，退出码 0。这些用例**不经过 Orchestrator**，直接反射调用生产内部服务。
+
+| 用例 | 调用的生产 API | 关键证据 |
+|---|---|---|
+| AC-STRUCT-COLUMNS | `TableStructureService.TryEnsureColumns(2→4, gate=true)` | `IsSuccess=true`、`Changed=true`、`AfterColumnCount=4`、实际列数 2→4、**既有文本 R1C1/R1C2/R3C2 原列不变**、列宽 `207,207 → 207,207,207,207` |
+| AC-STRUCT-REJECT-DELETE | 先扩到 4 列，再要求 2 列 | `COLUMN_DELETE_FORBIDDEN`、`Changed=false`、前后快照完全一致（不删列） |
+| AC-STRUCT-REJECT-STRICT | `TryEnsureColumns(2→4, gate=false)` | `COLUMN_COUNT_MISMATCH`、前后快照完全一致 |
+| AC-STRUCT-ROWS | `TableStructureService.TryInsertRowsBefore(row3, 2)` | 行数 12→14、**下游文本顺序完全一致**、列宽 `207,207` 保持不变 |
+| AC-STRUCT-ROLLBACK | 生产 `WordOperationRecoveryContext` + `BatchInsertRecoverySession`（Required） | `TryBegin=true`、真实加列后列数 2→4、注入失败后 `TryComplete` 返回 true、**完整快照恢复到 `cols=2 / rows=12 / 文本一致 / 宽 207,207`** |
+
+结论：**生产服务接线与 Phase 0 独立闸门的能力声明一致**（加列、插行、下游保持、列宽保持、注入失败整次恢复）。
+
+顺带修掉一个真实契约缺陷：`TableStructureChangeResult` 原先在插行路径把**行数塞进 `BeforeColumnCount/AfterColumnCount`**，
+与计划固定的字段语义不符。已新增 `BeforeRowCount/AfterRowCount` 与 `SuccessRows(...)`，插行结果不再占用列计数字段
+（实测 `struct_rows_before_columns=0 / after_columns=0`，行数走新字段）。
+
+**关于是否启用自动加列：** 计划规定「只有 Phase 0 闸门通过才允许自动加列」，而闸门与生产复验现在都已通过，
+即技术前置条件已满足。但本次**仍将产品路径保持为列数严格匹配**（`column_policy=strict-match`），
+理由是：TSG-03 已证明含横向合并标题行时 `Columns.Add()` 的落列位置与普通表不同，
+把它接进产品路径需要额外的复杂结构判定与用户确认链路；这属于产品策略选择，不是技术阻塞。
+该取舍已显式记录，未把它算作功能缺失。
+
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
 ```powershell
@@ -455,6 +486,8 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `8c7505a` | `feat: write continuation descriptions for new columns only` | Task 2.3 |
 | `b92904a` | `feat: add image row count and continuation controls` | Task 3.1 |
 | `b798ae6` | `test: record auditable execution fields in batch insert results` | Task 3.2 Step 1 |
+| `29d7be2` | `docs: record same-commit performance A/B and FlaUI dialog blocker` | Task 4.1 Step 6 + FlaUI 记录 |
+| `bb19093` | `test: verify production table structure services and rollback` | Task 1.5 Step 7 |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -590,7 +623,7 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | 项 | 状态 | 原因 |
 |---|---|---|
 | Task 0.3 九用例真实 Word 结构闸门与汇总报告 | **PASS** | 退出码 0，九例全 PASS，已独立复跑 |
-| Task 1.5 生产路径结构能力复验（Step 7） | NOT RUN | 闸门只证明了 Word COM 技术路线，未证明生产服务接线 |
+| Task 1.5 生产路径结构能力复验（Step 7） | **PASS** | 5 例直接调用生产结构服务与恢复适配器，加列/插行/下游保持/列宽保持/整次回滚全部一致 |
 | Task 1.2 `AC-TARGET-DRIFT` E2E | NOT RUN | 需真实 Word 运行环境 |
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
 | Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
@@ -645,15 +678,15 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   以及**接续描述因分组对象为空而写成空值**。
 
 量化证据：`dotnet test` **390/390 通过**；`automation` pytest **163/163 通过**（含 11 条闸门期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **27/27 用例一次性通过**
-（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续，含取消整次回滚）；结构闸门 **9/9 PASS、退出码 0**；
+生产 MSBuild **0 error**；真实 Word headless **32/32 用例一次性通过**
+（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验）；结构闸门 **9/9 PASS、退出码 0**；
 UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**；
 **性能 A/B 已采集**（`add_picture_count` 与图片数一致，4 列未变慢）；
 期望层负向控制确认回滚与接续失败会被判为阻断。
 
 **但仍不能表述为功能已完成或可发布：** 风险确认的 `-Direct false` FlaUI 门禁
 （3 秒禁用 / 状态等待 / 失焦不计入）实现失败并已回退（见 2.6g）、编号刷新兼容（Task 2.4）、
-生产路径结构复验（Task 1.5 Step 7）与 DPI/Tab/屏幕阅读器人工检查仍未完成。
+DPI/Tab/屏幕阅读器人工检查仍未完成。
 
 收据结论：**Phase 0 PASS；Phase 1 PASS；Phase 2 PASS；Phase 3 PASS（含人工项）；
-Phase 4 PARTIAL（真实 Word headless 与性能已通过；FlaUI 风险确认门禁缺失）。**
+Phase 4 PARTIAL（真实 Word headless、生产结构复验与性能已通过；FlaUI 风险确认门禁缺失）。**
