@@ -5,7 +5,9 @@ using System.Windows.Forms;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Numbering;
+using WordTools.Services.Tables;
 
 namespace WordTools.Services
 {
@@ -21,6 +23,7 @@ namespace WordTools.Services
         private readonly HighPerformanceModeController _perfController;
         private readonly InsertionResultPresenter _resultPresenter;
         private readonly BatchInsertExecutor _executor;
+        private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
         private int _refreshInterval = 10;
         private int _memoryCleanInterval = 50;
         private int _saveInterval = 200;
@@ -31,11 +34,13 @@ namespace WordTools.Services
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
             IFailureDetailsPresenter failureDetailsPresenter,
-            INotificationService notificationService)
+            INotificationService notificationService,
+            IBatchInsertRiskConfirmationService riskConfirmationService = null)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _notificationService = notificationService;
+            _riskConfirmationService = riskConfirmationService;
             _escapeMonitor = new EscapeKeyMonitor(appContext);
             _perfController = new HighPerformanceModeController(appContext);
             _resultPresenter = new InsertionResultPresenter(notificationService, failureDetailsPresenter, appContext);
@@ -140,31 +145,19 @@ namespace WordTools.Services
                     return;
                 }
 
+                if (options.ContinueFromCursor)
+                {
+                    // 接续模式与普通模式是两条独立策略：接续只按纯计划器的坐标写入，
+                    // 不搜索「下一个可覆盖行」，不写新的 N/A，取消或异常整次回滚。
+                    RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError);
+                    return;
+                }
+
                 if (options.NeedAutoNumbering)
                 {
                     numberingUndoSession = new NumberingUndoSession(
                         new WordUndoRecordContext(_appContext.Application));
                 }
-
-                // 操作级恢复边界必须先于任何写入建立。
-                // 目前只有接续模式要求整次恢复；普通模式的结构调整分支在计划接入后一并启用，
-                // 以免与下面的编号撤销记录形成嵌套自定义记录。
-                if (options.ContinueFromCursor)
-                {
-                    recoverySession = new BatchInsertRecoverySession(
-                        new WordOperationRecoveryContext(_appContext.Application),
-                        BatchInsertRecoveryMode.Required);
-                    string recoveryStartError;
-                    if (!recoverySession.TryBegin(out recoveryStartError))
-                    {
-                        _notificationService?.ShowWarning(
-                            "无法开始撤销记录，已停止且未做任何修改：" + recoveryStartError, "提示");
-                        return;
-                    }
-                }
-
-                // 从这一行起开始真实写入文档。
-                recoverySession?.RecordWrite();
 
                 if (folderMode)
                 {
@@ -488,6 +481,229 @@ namespace WordTools.Services
                 });
 
                 numberingUndoSession?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// 接续模式执行链。顺序固定为：
+        /// 文件有效性校验 → 读取目标行快照 → 纯计划 → 风险确认 → 建立恢复会话
+        /// → 按计划执行 → 提交；取消或任一步失败则整次回滚。
+        ///
+        /// 注意：所有失败都必须发生在恢复会话建立之前或触发回滚，
+        /// 不存在「已经写了一半但只提示一下」的路径。
+        /// </summary>
+        private void RunContinuation(
+            BatchInsertRequest request,
+            BatchInsertTarget target,
+            Table table,
+            int targetRow,
+            int targetColumn,
+            Stopwatch sw,
+            string sourcePath,
+            ref string benchmarkStatus,
+            ref string benchmarkError)
+        {
+            var options = request.Options;
+            var batchContext = new ImageInsertionBatchContext(new InsertionPerformanceDiagnostics());
+
+            // 1) 文件有效性必须在计划之前完成：没有有效图片时不得产生任何写入。
+            var failedFiles = new List<(string fileName, string errorReason)>();
+            var validFiles = new List<string>();
+            for (int g = 0; g < request.Groups.Count; g++)
+            {
+                var group = request.Groups[g];
+                if (group?.Files == null || group.Files.Length == 0)
+                {
+                    continue;
+                }
+
+                validFiles.AddRange(FileService.BatchValidateImageFiles(group.Files, failedFiles));
+            }
+
+            if (validFiles.Count == 0)
+            {
+                benchmarkStatus = "Rejected";
+                _notificationService?.ShowWarning(
+                    "没有可用的图片文件，未做任何修改。", "提示");
+                return;
+            }
+
+            // 2) 目标行（以及描述行）的只读快照。
+            var rows = new List<TableRowSnapshot>();
+            try
+            {
+                rows.Add(TableCellInspector.Inspect(table, targetRow, options.ImagesPerRow));
+                if (options.NeedDescription)
+                {
+                    rows.Add(TableCellInspector.Inspect(table, targetRow + 1, options.ImagesPerRow));
+                }
+            }
+            catch (Exception ex)
+            {
+                benchmarkStatus = "Rejected";
+                benchmarkError = ex.Message;
+                _notificationService?.ShowWarning(
+                    "无法读取目标行状态，已停止且未做任何修改：" + ex.Message, "提示");
+                return;
+            }
+
+            // 3) 纯计划；失败即拒绝，文档保持原样。
+            var planningInput = new BatchInsertPlanningInput(
+                options,
+                target.Identity,
+                rows,
+                new[] { new BatchInsertPlanningGroup(string.Empty, validFiles, false) },
+                tableUsesFixedColumnWidth: true,
+                autoColumnExpansionValidated: false);
+
+            var planResult = BatchInsertPlanner.CreatePlan(planningInput);
+            if (!planResult.IsSuccess)
+            {
+                benchmarkStatus = "Rejected";
+                benchmarkError = planResult.RejectionCode;
+                _notificationService?.ShowWarning(planResult.Message, "提示");
+                return;
+            }
+
+            var plan = planResult.Plan;
+
+            // 4) 高风险结构变更必须经确认服务；服务缺失一律拒绝并保持文档不变。
+            var riskSummary = BatchInsertRiskSummary.FromPlan(
+                plan, targetRow, targetColumn, isContinuation: true, currentColumnCount: table.Columns.Count);
+            if (riskSummary.RequiresConfirmation)
+            {
+                var confirmation = _riskConfirmationService;
+                if (confirmation == null || !confirmation.Confirm(riskSummary))
+                {
+                    benchmarkStatus = "Rejected";
+                    _notificationService?.ShowWarning(
+                        "未确认表格结构变更，已停止且未做任何修改。", "提示");
+                    return;
+                }
+            }
+
+            // 5) 恢复会话：接续模式始终要求整次可恢复。
+            var recoverySession = new BatchInsertRecoverySession(
+                new WordOperationRecoveryContext(_appContext.Application),
+                BatchInsertRecoveryMode.Required);
+            string recoveryStartError;
+            if (!recoverySession.TryBegin(out recoveryStartError))
+            {
+                benchmarkStatus = "Rejected";
+                _notificationService?.ShowWarning(
+                    "无法开始撤销记录，已停止且未做任何修改：" + recoveryStartError, "提示");
+                return;
+            }
+
+            int startNumber = 1;
+            if (options.NeedAutoNumbering && targetRow > 1)
+            {
+                startNumber = TableNumberingService.CalculateNextSequenceNumber(table, targetRow);
+            }
+
+            WdParagraphAlignment alignment;
+            switch (options.NumberAlignment)
+            {
+                case 1: alignment = WdParagraphAlignment.wdAlignParagraphLeft; break;
+                case 3: alignment = WdParagraphAlignment.wdAlignParagraphRight; break;
+                default: alignment = WdParagraphAlignment.wdAlignParagraphCenter; break;
+            }
+
+            var executionContext = new BatchInsertContext(
+                request,
+                table,
+                target.Document,
+                "SelectedFiles",
+                sourcePath,
+                validFiles.Count,
+                DateTime.Now,
+                batchContext,
+                null,
+                new NumberingOperationResult(),
+                batchContext.Diagnostics,
+                _appContext,
+                _progressReporter,
+                _escapeMonitor);
+            executionContext.Target = target;
+            executionContext.RecoverySession = recoverySession;
+            executionContext.RowIndex = targetRow;
+            executionContext.CurrentNumber = startNumber;
+            executionContext.NumberAlignment = alignment;
+
+            int precheckFailed = failedFiles.Count;
+            executionContext.FailCount = precheckFailed;
+            executionContext.FailedFiles.AddRange(failedFiles);
+
+            var executor = new BatchInsertContinuationExecutor(
+                _appContext, _progressReporter, _escapeMonitor);
+
+            // 与普通模式一致：接续也必须驱动进度上报，否则进度窗口与自动化结果口径不一致。
+            _progressReporter?.Show();
+            _appContext.DoEvents();
+
+            string executionError;
+            bool succeeded;
+            try
+            {
+                recoverySession.RecordWrite();
+                succeeded = executor.Execute(executionContext, plan, out executionError);
+            }
+            catch (Exception ex)
+            {
+                succeeded = false;
+                executionError = ex.Message;
+            }
+
+            _progressReporter?.ShowCompletion(
+                executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
+
+            bool cancelled = _escapeMonitor.IsCancelled;
+            string completionError;
+            if (!recoverySession.TryComplete(cancelled, failed: !succeeded, out completionError))
+            {
+                benchmarkStatus = "RollbackFailed";
+                benchmarkError = completionError;
+                _notificationService?.ShowError(
+                    "本次接续未能恢复到执行前状态，请手工检查文档：\n" + completionError, "错误");
+                return;
+            }
+
+            recoverySession.Dispose();
+
+            if (!succeeded)
+            {
+                benchmarkStatus = cancelled ? "Cancelled" : "Rollbacked";
+                benchmarkError = executionError;
+                _notificationService?.ShowWarning(
+                    (cancelled ? "已取消本次接续。" : "本次接续失败。")
+                    + "文档已恢复到执行前的状态。\n原因：" + (executionError ?? "未知错误"),
+                    "提示");
+                return;
+            }
+
+            benchmarkStatus = executionContext.FailCount > 0 ? "CompletedWithFailures" : "Completed";
+            string message = string.Format(
+                "接续完成：成功 {0} 张，失败 {1} 张，新增 {2} 个图片行、{3} 个描述行。\n耗时: {4:F1}秒",
+                executionContext.SuccessCount,
+                executionContext.FailCount,
+                plan.InsertedImageRowCount,
+                plan.InsertedDescriptionRowCount,
+                sw.Elapsed.TotalSeconds);
+
+            if (executionContext.FailCount > 0)
+            {
+                _resultPresenter.ShowInsertionSummary(
+                    executionContext.SuccessCount,
+                    executionContext.FailCount,
+                    string.Format("{0:F1}秒", sw.Elapsed.TotalSeconds),
+                    string.Empty,
+                    executionContext.FailedFiles,
+                    executionContext.MergedCellRows,
+                    executionContext.OverwriteWarnings);
+            }
+            else
+            {
+                _notificationService?.ShowInformation(message, "完成");
             }
         }
 

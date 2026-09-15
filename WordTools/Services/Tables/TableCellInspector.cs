@@ -107,7 +107,11 @@ namespace WordTools.Services.Tables
             bool hasBookmark = CountOrZero(() => range.Bookmarks.Count) > 0;
             bool hasComment = CountOrZero(() => range.Comments.Count) > 0;
             bool hasRevision = CountOrZero(() => range.Revisions.Count) > 0;
-            bool hasNestedTable = CountOrZero(() => range.Tables.Count) > 0;
+
+            // 嵌套表必须用 Cell.Tables 判断：Range.Tables 对普通表格单元格会返回
+            // **外层**表格自身（实测 Count=1、其 Range 与外层表 Range 相同），
+            // 用它会把每个普通单元格都误判成「含嵌套表」。
+            bool hasNestedTable = CountOrZero(() => cell.Tables.Count) > 0;
 
             bool hasSeqField = false;
             bool hasOtherField = false;

@@ -109,6 +109,7 @@
     <Compile Include="Services\Adapters\HeadlessProgressReporter.cs" />
     <Compile Include="Services\Adapters\CapturingNotificationService.cs" />
     <Compile Include="Services\Adapters\CapturingFailureDetailsPresenter.cs" />
+    <Compile Include="Services\Adapters\CapturingRiskConfirmationService.cs" />
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
@@ -130,6 +131,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRecoverySession.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertContinuationExecutor.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRiskSummary.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertStatusReporter.cs" />

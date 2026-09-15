@@ -14,13 +14,15 @@ namespace WordTools.Services
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
             IFailureDetailsPresenter failureDetailsPresenter,
-            INotificationService notificationService)
+            INotificationService notificationService,
+            IBatchInsertRiskConfirmationService riskConfirmationService = null)
         {
             _coordinator = new BatchInsertRunCoordinator(
                 appContext,
                 progressReporter,
                 failureDetailsPresenter,
-                notificationService);
+                notificationService,
+                riskConfirmationService);
         }
 
         /// <summary>

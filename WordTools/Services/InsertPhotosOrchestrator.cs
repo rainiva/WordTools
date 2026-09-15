@@ -99,7 +99,8 @@ namespace WordTools.Services
                 appContext,
                 services.ProgressReporter,
                 services.FailureDetailsPresenter,
-                services.NotificationService);
+                services.NotificationService,
+                services.RiskConfirmationService);
 
             progressService.Run(BuildBatchInsertRequest(request));
         }
