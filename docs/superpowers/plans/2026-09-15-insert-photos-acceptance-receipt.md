@@ -683,12 +683,33 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 & automation\ps\Matrix.BatchInsertUI.ps1 -Direct $false
 ```
 
-结果：**PASS（风险确认用例）**。普通 UI 用例已通过真实 FlaUI 并记录 `execution_mode=flaui`；
+结果：**PASS（风险确认用例 + 参数矩阵）**。普通 UI 用例已通过真实 FlaUI 并记录 `execution_mode=flaui`；
 结构风险用例（3 秒禁用 / 状态等待 / 失焦不计入）在第十一轮工作站解锁后按原命令复跑，
 **四条硬性要求全部通过**（见 2.6g 的证据表），期望层 30+ 项断言同时通过。
-未运行的是**可选的完整 UI FlaUI 矩阵**（`Matrix.BatchInsertUI.ps1 -Direct false` 全量档位）：
-它需要长时间独占前台（约 20 分钟），会打断使用者；计划只要求「真实 FlaUI 门禁」，
-该门禁已由 `AC-UI-B05`（普通路径）与 `AC-UI-CONT-2`（风险确认路径）两条真实用例覆盖并留证。
+
+**同一次解锁窗口内还跑了 FlaUI 参数矩阵（6 例一个 Word 会话）：**
+
+```powershell
+& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B09;AC-UI-B10;AC-UI-B12;AC-UI-B14;AC-UI-B15" -Direct false -SkipBuild
+```
+
+`batch.pass=true`、退出码 0，6/6 全部 `execution_mode=flaui`，每例 4 张图片且特征正确：
+
+| 用例 | 关键证据 |
+|---|---|
+| AC-UI-B03 | `has_numbered_description=true`、居中编号描述 |
+| AC-UI-B09 | 无描述（`has_numbered_description=false`）、4 张图片 |
+| AC-UI-B10 | `has_number_after_description=true`、居中 |
+| AC-UI-B12 | 手动描述 + 编号 |
+| AC-UI-B14 | `has_left_aligned_numbered_description=true`（编号在前 + 靠左） |
+| AC-UI-B15 | 固定高度 3cm、4 张图片 |
+
+**未跑的 FlaUI 用例：** `AC-UI-B04` / `B08` / `B11`（批量文件夹，单例 CompletionTimeout 25 分钟）
+与 `AC-UI-CANCEL`。它们已由 direct 层与 headless 层覆盖；在 FlaUI 模式下运行需要长时间独占前台，
+会持续打断使用者，因此**明确不跑**而不是静默省略。
+
+> 关于凭据：生产 DLL 的 SHA-256（`6b51a773…`）是内容指纹，多次重建保持一致；
+> UI E2E exe 的 SHA-256 每次重建都会变（PE 头时间戳），因此只作为当次运行的记录，不用作内容比对。
 
 ### 2.9 性能对比（Task 4.1 Step 6）— PASS（同提交 A/B，中位数）
 
@@ -768,6 +789,7 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `c47f04e` | `docs: record the partial-row numbering planner fix` | 收据（2.6i / 第 5、7 节） |
 | `2d75a83` | `test: cover merged title rows in the numbering refresh` | Task 2.4 Step 2（标题合并行） |
 | `b1d7cbc` | `docs: record the merged-title-row numbering coverage` | 收据（2.6i / 第 5、7 节） |
+| `e68ec31` | `docs: close the FlaUI risk-confirmation gate after unlocking` | 收据（2.6g 由 BLOCKED 改 PASS、2.8 矩阵、规格状态） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -964,9 +986,10 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 （16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 3 例编号刷新 + 1 例 Selection 漂移复验），
 **并通过 pytest 期望层分层门禁**（`--e2e-tier standard`，1 passed / 211s）；
 编号刷新既有回归 **7/7 通过**；结构闸门 **9/9 PASS、退出码 0**；
-UI 自动化 direct 3/3；**真实 FlaUI 门禁 PASS**：普通用例（`AC-UI-B05`）与风险确认用例
-（`AC-UI-CONT-2`：3 秒禁用 + 3 秒前无法触发 + 状态等待后点击 + 失焦不计入，退出码 0）均记录 `execution_mode=flaui`
-（DLL `6b51a773…`、UI E2E exe `5a496101…`）；
+UI 自动化 direct 3/3；**真实 FlaUI 门禁 PASS**：普通用例（`AC-UI-B05`）、风险确认用例
+（`AC-UI-CONT-2`：3 秒禁用 + 3 秒前无法触发 + 状态等待后点击 + 失焦不计入，退出码 0）
+与参数矩阵 6/6（`AC-UI-B03/B09/B10/B12/B14/B15`，`batch.pass=true`）均记录 `execution_mode=flaui`
+（DLL `6b51a773…`；批量文件夹三例与取消用例在 FlaUI 模式下明确未跑，见 2.8）；
 **性能 A/B 已采集**（`add_picture_count` 与图片数一致，4 列未变慢）；
 期望层负向控制确认回滚与接续失败会被判为阻断。
 
