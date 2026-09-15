@@ -228,6 +228,12 @@ namespace BatchInsertE2E
 
         private static int _continuationRowCountBefore;
 
+        /// <summary>
+        /// 下游比对起始行：接续块 = 图片行（+ 描述行），其后的第一行才是「原下游内容」。
+        /// 若把接续块自己的描述行也算进下游，描述写入会被误判成「下游被改动」。
+        /// </summary>
+        private static int _continuationDownstreamStart = 2;
+
         private static object _riskConfirmationStub;
 
         private static void AttachRiskConfirmationStub(Assembly wordToolsAssembly, object services, bool accept)
@@ -321,6 +327,7 @@ namespace BatchInsertE2E
                 case "AC-CONT-NA":
                 case "AC-CONT-REJECT-TEXT":
                 case "AC-CONT-CANCEL":
+                case "AC-CONT-DESC":
                     // 光标落在已有图片行的第 2 列（空白或 N/A 占位）。
                     table.Cell(1, 2).Range.Select();
                     return;
@@ -524,6 +531,19 @@ namespace BatchInsertE2E
                     Set("ContinueFromCursor", true);
                     break;
 
+                case "AC-CONT-DESC":
+                    // 接续 + 文件名描述：目标图片行下方已有描述行，只写新增列。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", true);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", true);
+                    break;
+
                 default:
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
@@ -591,6 +611,15 @@ namespace BatchInsertE2E
 
                 Set("SelectedFiles", files.ToArray());
             }
+            else if (string.Equals(profileCaseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase))
+            {
+                // 2 张图片、起始列第 2 列：首行放 1 张，另 1 张需要新图片行 + 新描述行。
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                });
+            }
             else if (IsContinuationCase(profileCaseId))
             {
                 Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
@@ -607,7 +636,20 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-NA", StringComparison.OrdinalIgnoreCase)) return 1;
             if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase)) return 0;
+            return 0;
+        }
+
+        /// <summary>
+        /// 接续用例预期的下游行位移：只有需要中间插行的用例才会改变行数。
+        /// 描述模式下每个新图片行还带一个描述行，所以位移是插入行数的 2 倍。
+        /// </summary>
+        private static int InsertedRowsForContinuationCase(string caseId)
+        {
+            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
             return 0;
         }
 
@@ -634,8 +676,14 @@ namespace BatchInsertE2E
             {
                 table.Cell(1, 2).Range.Text = "hello";
             }
+            else if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase))
+            {
+                // 既有描述行：第 1 列已有描述，接续必须在第 2 列写入且不得改动这一格。
+                table.Cell(2, 1).Range.Text = "existing-desc";
+            }
 
-            _continuationDownstreamBefore = CaptureRowTexts(table, 2);
+            _continuationDownstreamStart = string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+            _continuationDownstreamBefore = CaptureRowTexts(table, _continuationDownstreamStart);
             _continuationRowCountBefore = table.Rows.Count;
         }
 
@@ -727,8 +775,7 @@ namespace BatchInsertE2E
 
             // AC-CONT-2 有 2 张图片、起始列为第 2 列，首行只能放 1 张，必然插入 1 个图片行；
             // AC-CONT-CANCEL 同理（3 张图片），但取消后整次恢复，不应留下任何变化。
-            var insertedRows = (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)
-                || cancelled) ? 1 : 0;
+            var insertedRows = InsertedRowsForContinuationCase(caseId);
 
             if (rejected)
             {
@@ -750,7 +797,9 @@ namespace BatchInsertE2E
                 var shapesRestored = inlineShapes == preExistingShapes;
                 var rowsRestored = rowCountAfter == _continuationRowCountBefore;
 
-                var downstreamAfterCancel = table != null ? CaptureRowTexts(table, 2) : new List<string>();
+                var downstreamAfterCancel = table != null
+                    ? CaptureRowTexts(table, _continuationDownstreamStart)
+                    : new List<string>();
                 var downstreamRestored = _continuationDownstreamBefore != null
                     && string.Join("\u0001", _continuationDownstreamBefore.ToArray())
                         == string.Join("\u0001", downstreamAfterCancel.ToArray());
@@ -777,7 +826,7 @@ namespace BatchInsertE2E
                 // 下游内容必须整体下移且逐行保持一致。
                 if (table != null && _continuationDownstreamBefore != null)
                 {
-                    downstreamAfter = CaptureRowTexts(table, 2 + insertedRows);
+                    downstreamAfter = CaptureRowTexts(table, _continuationDownstreamStart + insertedRows);
                     payload["cont_downstream_before"] = _continuationDownstreamBefore;
                     payload["cont_downstream_after"] = downstreamAfter;
                     payload["cont_downstream_preserved"] =
@@ -785,20 +834,39 @@ namespace BatchInsertE2E
                         == string.Join("\u0001", downstreamAfter.ToArray());
                     ok = ok && (bool)payload["cont_downstream_preserved"];
                 }
+
+                if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase) && table != null)
+                {
+                    // 既有描述行第 1 列不得被改动；新增描述只写到第 2 列与新描述行。
+                    var existingDescription = Normalize(table.Cell(2, 1).Range.Text);
+                    var newDescriptionSameRow = Normalize(table.Cell(2, 2).Range.Text);
+                    var newDescriptionRow = Normalize(table.Cell(4, 1).Range.Text);
+
+                    payload["cont_existing_description"] = existingDescription;
+                    payload["cont_new_description_same_row"] = newDescriptionSameRow;
+                    payload["cont_new_description_row"] = newDescriptionRow;
+
+                    ok = ok
+                        && existingDescription == "existing-desc"
+                        && newDescriptionSameRow == "01"
+                        && newDescriptionRow == "02";
+                }
             }
 
             payload["cont_ok"] = ok;
             payload["cont_risk_confirmation_asked"] = RiskConfirmationWasAsked();
 
             // 需要中间插行的接续必须真的走到二次确认；只填当前行的用例不应触发第二次确认。
-            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)
-                || cancelled)
+            if (!rejected)
             {
-                ok = ok && RiskConfirmationWasAsked();
-            }
-            else if (!rejected)
-            {
-                ok = ok && !RiskConfirmationWasAsked();
+                if (insertedRows > 0)
+                {
+                    ok = ok && RiskConfirmationWasAsked();
+                }
+                else
+                {
+                    ok = ok && !RiskConfirmationWasAsked();
+                }
             }
 
             payload["cont_ok"] = ok;

@@ -301,7 +301,7 @@ namespace WordTools.Services.BatchInsert.Planning
                     // 接续首行只产生起始列及其右侧实际新增图片对应的描述/编号动作；
                     // 前置列（< startColumn）绝不写入。
                     descriptions.Add(new PlannedCellWrite(
-                        targetRow + 1, column, BuildDescriptionValue(input, null, i), PlannedCellWriteKind.Description));
+                        targetRow + 1, column, BuildContinuationDescriptionValue(input, files[i]), PlannedCellWriteKind.Description));
                     if (options.NeedAutoNumbering)
                     {
                         numberings.Add(new PlannedCellWrite(
@@ -334,7 +334,7 @@ namespace WordTools.Services.BatchInsert.Planning
                         if (options.NeedDescription)
                         {
                             descriptions.Add(new PlannedCellWrite(
-                                newRowIndex + 1, column, BuildDescriptionValue(input, null, fileIndex), PlannedCellWriteKind.Description));
+                                newRowIndex + 1, column, BuildContinuationDescriptionValue(input, files[fileIndex]), PlannedCellWriteKind.Description));
                             if (options.NeedAutoNumbering)
                             {
                                 numberings.Add(new PlannedCellWrite(
@@ -551,6 +551,38 @@ namespace WordTools.Services.BatchInsert.Planning
             }
         }
 
+        /// <summary>
+        /// 接续模式的描述值：接续只有一个「选择文件」分组，直接按文件路径生成，
+        /// 不再经由分组下标查找（接续路径没有分组对象，传 null 会得到空描述）。
+        /// </summary>
+        private static string BuildContinuationDescriptionValue(
+            BatchInsertPlanningInput input, string filePath)
+        {
+            switch (input.Options.DescriptionMode)
+            {
+                case BatchDescriptionMode.FileName:
+                    return BuildFileNameDescriptionForPath(input, filePath);
+                case BatchDescriptionMode.FolderName:
+                    // 接续不支持文件夹模式，标题取第一个分组的标题（选择文件模式下为父目录名）。
+                    return CleanGroupTitle(input.Groups.Count > 0 ? input.Groups[0].Title : string.Empty);
+                default:
+                    return string.Empty;
+            }
+        }
+
+        private static string BuildFileNameDescriptionForPath(
+            BatchInsertPlanningInput input, string filePath)
+        {
+            // 与历史 InsertFileNameDescriptionRow 一致：描述取「去掉扩展名的文件名」。
+            string fileName = FileService.GetFileNameWithoutExtension(filePath);
+            if (input.Options.RemoveFilenameNumberPrefix)
+            {
+                fileName = FileService.StripLeadingNumberPrefix(fileName);
+            }
+
+            return fileName;
+        }
+
         private static string BuildFileNameDescription(
             BatchInsertPlanningInput input, BatchInsertPlanningGroup group, int fileIndexWithinGroup)
         {
@@ -559,14 +591,7 @@ namespace WordTools.Services.BatchInsert.Planning
                 return string.Empty;
             }
 
-            // 与历史 InsertFileNameDescriptionRow 一致：描述取「去掉扩展名的文件名」。
-            string fileName = FileService.GetFileNameWithoutExtension(group.Files[fileIndexWithinGroup]);
-            if (input.Options.RemoveFilenameNumberPrefix)
-            {
-                fileName = FileService.StripLeadingNumberPrefix(fileName);
-            }
-
-            return fileName;
+            return BuildFileNameDescriptionForPath(input, group.Files[fileIndexWithinGroup]);
         }
 
         private static string CleanGroupTitle(string title)

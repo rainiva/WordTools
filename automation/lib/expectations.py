@@ -38,7 +38,11 @@ CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
     "AC-CONT-NA": 1,
     "AC-CONT-REJECT-TEXT": 0,
     "AC-CONT-CANCEL": 3,
+    "AC-CONT-DESC": 2,
 }
+
+# 需要中间插行的接续用例：必须真的走到高风险二次确认。
+CONTINUATION_INSERTS_ROWS = frozenset({"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC"})
 
 
 def evaluate_host_probe(probe: dict[str, Any], expected_hosts: dict[str, Any]) -> dict[str, Any]:
@@ -325,7 +329,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                 and result.get("cont_downstream_preserved") is True
             )
 
-        if case_id in ("AC-CONT-2", "AC-CONT-CANCEL"):
+        if case_id in CONTINUATION_INSERTS_ROWS:
             ok = ok and result.get("cont_risk_confirmation_asked") is True
         elif not rejected:
             ok = ok and result.get("cont_risk_confirmation_asked") is False

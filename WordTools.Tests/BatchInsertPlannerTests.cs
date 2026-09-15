@@ -516,8 +516,74 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Continuation_rejects_when_descriptions_are_required_but_no_description_row_follows()
+        public void Continuation_writes_filename_descriptions_for_new_columns_only()
         {
+            // 起始列为第 2 列，首行容量 1：第 1 个描述写到既有描述行的第 2 列，
+            // 其余描述写到新插入的描述行；起始列左侧（第 1 列）绝不写入。
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                2, 2, fileCount: 3, columnCount: 2, targetRow: targetRow, mode: BatchDescriptionMode.FileName);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Equal(3, result.Plan.Descriptions.Count);
+
+            // 第一条描述落在既有描述行 (targetRow+1) 的第 2 列
+            var first = result.Plan.Descriptions[0];
+            Assert.Equal(5, first.RowIndex);
+            Assert.Equal(2, first.ColumnIndex);
+            Assert.Equal("01", first.Value);
+
+            // 其余描述落在新插入的描述行 (beforeRow = 4 + 2 = 6，描述行在 7)，占满 1..N 列
+            Assert.Equal(7, result.Plan.Descriptions[1].RowIndex);
+            Assert.Equal(1, result.Plan.Descriptions[1].ColumnIndex);
+            Assert.Equal("02", result.Plan.Descriptions[1].Value);
+            Assert.Equal(7, result.Plan.Descriptions[2].RowIndex);
+            Assert.Equal(2, result.Plan.Descriptions[2].ColumnIndex);
+            Assert.Equal("03", result.Plan.Descriptions[2].Value);
+
+            Assert.All(result.Plan.Descriptions, x => Assert.False(string.IsNullOrEmpty(x.Value)));
+            // 起始列左侧的既有描述格不得被写入
+            Assert.DoesNotContain(result.Plan.Descriptions, x => x.RowIndex == 5 && x.ColumnIndex < 2);
+        }
+
+        [Fact]
+        public void Continuation_folder_name_descriptions_use_the_selected_group_title()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                2, 2, fileCount: 1, columnCount: 2, targetRow: targetRow, mode: BatchDescriptionMode.FolderName);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Single(result.Plan.Descriptions);
+            Assert.Equal("selected", result.Plan.Descriptions[0].Value);
+        }
+
+        [Fact]
+        public void Continuation_manual_description_produces_empty_values_not_missing_writes()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                2, 2, fileCount: 1, columnCount: 2, targetRow: targetRow, mode: BatchDescriptionMode.Manual);
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Single(result.Plan.Descriptions);
+            Assert.Equal(string.Empty, result.Plan.Descriptions[0].Value);
+        }
+
+        [Fact]
+        public void Continuation_rejects_when_descriptions_are_required_but_no_description_row_follows()        {
             var targetRow = Row(4,
                 TableCellContentKind.InlineImage,
                 TableCellContentKind.Empty,
