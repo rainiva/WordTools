@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\WordTools\Forms\FailureDetailsForm.cs" Link="Forms\FailureDetailsForm.cs" />
+    <Compile Include="..\WordTools\Forms\BatchInsertRiskConfirmationDialog.cs" Link="Forms\BatchInsertRiskConfirmationDialog.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IDocumentContext.cs" Link="Services\Abstractions\IDocumentContext.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IFailureDetailsPresenter.cs" Link="Services\Abstractions\IFailureDetailsPresenter.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\INotificationService.cs" Link="Services\Abstractions\INotificationService.cs" />

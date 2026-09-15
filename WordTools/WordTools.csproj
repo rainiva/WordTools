@@ -110,6 +110,7 @@
     <Compile Include="Services\Adapters\CapturingNotificationService.cs" />
     <Compile Include="Services\Adapters\CapturingFailureDetailsPresenter.cs" />
     <Compile Include="Services\Adapters\CapturingRiskConfirmationService.cs" />
+    <Compile Include="Services\Adapters\BatchInsertRiskConfirmationDialogAdapter.cs" />
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
@@ -195,6 +196,7 @@
     <Compile Include="Forms\InsertPhotosForm.cs" />
     <Compile Include="Forms\InsertPhotosRequest.cs" />
     <Compile Include="Forms\ProgressForm.cs" />
+    <Compile Include="Forms\BatchInsertRiskConfirmationDialog.cs" />
     <Compile Include="Forms\FailureDetailsForm.cs" />
     <Compile Include="Theme.cs" />
     <Compile Include="UiToolkit.cs" />

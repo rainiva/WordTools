@@ -48,6 +48,9 @@ namespace WordTools.Forms
         private RadioButton optNumberAfterDesc;
         private RadioButton optAlignLeft;
         private RadioButton optAlignCenter;
+        private NumericUpDown numImagesPerRow;
+        private CheckBox chkContinueFromCursor;
+        private Label lblContinueHint;
 
         private float dpiScale;
         private int MARGIN;
@@ -97,6 +100,8 @@ namespace WordTools.Forms
                 ["auto_numbering"] = chkAutoNumbering.Checked,
                 ["number_alignment_center"] = optAlignCenter.Checked,
                 ["number_after_description"] = optNumberAfterDesc.Checked,
+                ["images_per_row"] = (int)numImagesPerRow.Value,
+                ["continue_from_cursor"] = chkContinueFromCursor.Checked,
             };
         }
 
@@ -145,6 +150,7 @@ namespace WordTools.Forms
             int currentTop = MARGIN;
             CreateFolderPathRow(ref currentTop);
             CreateScopeRow(ref currentTop);
+            CreateLayoutOptionsRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateHeightRow(ref currentTop);
             CreateDivider(ref currentTop);
@@ -154,6 +160,9 @@ namespace WordTools.Forms
             CreateAlignmentOptionsRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateActionButtonsRow(ref currentTop);
+
+            // 按钮在选项行之后才创建，因此这里再套用一次联动状态。
+            UpdateContinueFromCursorState();
 
             _controlsBelowRemoveNumberPrefixRow = Controls.Cast<Control>()
                 .Where(c => c != chkRemoveNumberPrefix && c.Location.Y > _removeNumberPrefixRowTop)
@@ -249,6 +258,140 @@ namespace WordTools.Forms
             Controls.Add(lblScopeNote);
 
             topPos += LINE_SPACING;
+        }
+
+        /// <summary>
+        /// 每行图片数 + 接续插图的选项行。
+        /// 接续勾选后必须禁用「插入文件夹」（分组标题行与「从当前行中间继续」结构冲突），
+        /// 并常驻显示通俗提示；这里不做模态提示，避免打断批量操作。
+        /// </summary>
+        private void CreateLayoutOptionsRow(ref int topPos)
+        {
+            var lblImagesPerRow = new Label
+            {
+                Text = "每行图片:",
+                Location = new DrawingPoint(S(15), topPos),
+                Size = new Size(S(75), CTRL_HEIGHT),
+                Font = Theme.Fonts.Bold,
+                ForeColor = Theme.Colors.Text,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            Controls.Add(lblImagesPerRow);
+
+            numImagesPerRow = new NumericUpDown
+            {
+                Name = "numImagesPerRow",
+                AccessibleName = "每行图片数量",
+                Location = new DrawingPoint(S(95), topPos),
+                Size = new Size(S(50), CTRL_HEIGHT),
+                Minimum = 1,
+                Maximum = 4,
+                Value = InsertPhotosLayoutUiState.DefaultImagesPerRow,
+                TabIndex = 4,
+                TextAlign = HorizontalAlignment.Center,
+                Font = Theme.Fonts.Default,
+                BackColor = Theme.Colors.Background,
+                ForeColor = Theme.Colors.Text
+            };
+            numImagesPerRow.ValueChanged += ImagesPerRow_ValueChanged;
+            Controls.Add(numImagesPerRow);
+
+            var lblImagesPerRowUnit = new Label
+            {
+                Text = "张（1–4）",
+                Location = new DrawingPoint(S(150), topPos),
+                Size = new Size(S(90), CTRL_HEIGHT),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.TextLight,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            Controls.Add(lblImagesPerRowUnit);
+
+            chkContinueFromCursor = new CheckBox
+            {
+                Name = "chkContinueFromCursor",
+                AccessibleName = "从光标位置接续插图",
+                Text = "从光标位置接续（仅选择文件）",
+                Location = new DrawingPoint(S(15), topPos + LINE_SPACING),
+                Size = new Size(S(300), CTRL_HEIGHT),
+                TabIndex = 5,
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.Text,
+                BackColor = Theme.Colors.Background
+            };
+            chkContinueFromCursor.CheckedChanged += ContinueFromCursor_CheckedChanged;
+            Controls.Add(chkContinueFromCursor);
+
+            lblContinueHint = new Label
+            {
+                Name = "lblContinueHint",
+                AccessibleName = "接续插图说明",
+                Text = InsertPhotosLayoutUiState.ContinueHintText,
+                Location = new DrawingPoint(S(28), topPos + LINE_SPACING * 2),
+                Size = new Size(S(FORM_WIDTH - 45), LINE_SPACING * 3),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.TextLight,
+                BackColor = Theme.Colors.Background,
+                TextAlign = ContentAlignment.TopLeft,
+                Visible = false
+            };
+            Controls.Add(lblContinueHint);
+
+            // 始终占位，避免勾选时整窗跳动；未勾选时只是隐藏文字。
+            topPos += LINE_SPACING * 3;
+            UpdateContinueFromCursorState();
+        }
+
+        private void ImagesPerRow_ValueChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                ConfigService.SaveImagesPerRow((int)numImagesPerRow.Value);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[InsertPhotosForm] SaveImagesPerRow error: {ex.Message}");
+            }
+        }
+
+        private void ContinueFromCursor_CheckedChanged(object sender, EventArgs e)
+        {
+            UpdateContinueFromCursorState();
+        }
+
+        /// <summary>
+        /// 接续模式的控件联动：禁用「插入文件夹」、显示行内提示。
+        /// 联动逻辑集中在 InsertPhotosLayoutUiState，窗体只负责套用结果。
+        /// </summary>
+        private void UpdateContinueFromCursorState()
+        {
+            if (chkContinueFromCursor == null)
+            {
+                return;
+            }
+
+            var state = InsertPhotosLayoutUiState.Create(
+                chkContinueFromCursor.Checked,
+                numImagesPerRow != null ? (int)numImagesPerRow.Value : InsertPhotosLayoutUiState.DefaultImagesPerRow);
+
+            if (btnInsertFromFolder != null)
+            {
+                btnInsertFromFolder.Enabled = state.InsertFolderEnabled;
+            }
+
+            if (lblContinueHint != null)
+            {
+                lblContinueHint.Visible = state.ContinueHintVisible;
+            }
+
+            if (_toolTip != null && btnInsertFromFolder != null)
+            {
+                _toolTip.SetToolTip(
+                    btnInsertFromFolder,
+                    state.InsertFolderEnabled
+                        ? string.Empty
+                        : "接续插图仅支持「选择文件」：插入文件夹会生成分组标题行，无法从当前行中间安全接续。");
+            }
         }
 
         private void CreateHeightRow(ref int topPos)
@@ -582,6 +725,10 @@ namespace WordTools.Forms
 
                 chkRemoveNumberPrefix.Checked = ConfigService.GetRemoveFilenameNumberPrefix(doc);
 
+                // 每行图片数持久化；接续开关每次打开窗体一律默认关闭（不持久化）。
+                numImagesPerRow.Value = ConfigService.GetImagesPerRow();
+                chkContinueFromCursor.Checked = false;
+
                 chkIncludeRoot.Checked = ConfigService.GetIncludeRootImages(doc);
                 chkIncludeSubFolder.Checked = ConfigService.GetIncludeSubFolderImages(doc);
                 chkAutoNumbering.Checked = ConfigService.GetAutoNumbering();
@@ -631,6 +778,7 @@ namespace WordTools.Forms
                 ConfigService.SaveAutoNumbering(chkAutoNumbering.Checked);
                 ConfigService.SaveUseNativeNumbering(chkUseNativeNumbering.Checked);
                 ConfigService.SaveNumberAlignment(optAlignCenter.Checked ? 2 : 1);
+                ConfigService.SaveImagesPerRow((int)numImagesPerRow.Value);
             }
             catch (Exception ex)
             {
@@ -780,6 +928,11 @@ namespace WordTools.Forms
 
             chkRemoveNumberPrefix.Checked = preset.RemoveFilenameNumberPrefix;
 
+            // 每行图片数与接续开关来自预设；UI peek 与 RequestBuilder 必须输出同值。
+            numImagesPerRow.Value = InsertPhotosLayoutUiState.NormalizeImagesPerRow(preset.ImagesPerRow);
+            chkContinueFromCursor.Checked = preset.ContinueFromCursor;
+            UpdateContinueFromCursorState();
+
             // 高度：默认留空自适应；特定用例可注入固定 cm
             if (preset.MinHeightCm.HasValue && preset.MinHeightCm.Value > 0)
             {
@@ -844,6 +997,15 @@ namespace WordTools.Forms
                     return;
                 }
 
+                if (chkContinueFromCursor.Checked)
+                {
+                    // 双保险：按钮在接续勾选时已被禁用，但键盘路径也要在扫描前拒绝。
+                    _notificationService.ShowWarning(
+                        "接续插图目前仅支持「选择文件」。插入文件夹会生成分组标题，无法从当前行中间安全接续。",
+                        "提示");
+                    return;
+                }
+
                 float minHeight;
                 if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
                 {
@@ -881,7 +1043,9 @@ namespace WordTools.Forms
                     NeedAutoNumbering = needAutoNumbering,
                     UseNativeNumbering = useNativeNumbering,
                     NumberAlignment = numberAlignment,
-                    NumberPosition = numberPosition
+                    NumberPosition = numberPosition,
+                    ImagesPerRow = (int)numImagesPerRow.Value,
+                    ContinueFromCursor = false
                 };
 
                 DialogResult = DialogResult.OK;
@@ -949,7 +1113,9 @@ namespace WordTools.Forms
                     NeedAutoNumbering = needAutoNumbering,
                     UseNativeNumbering = useNativeNumbering,
                     NumberAlignment = numberAlignment,
-                    NumberPosition = numberPosition
+                    NumberPosition = numberPosition,
+                    ImagesPerRow = (int)numImagesPerRow.Value,
+                    ContinueFromCursor = chkContinueFromCursor.Checked
                 };
 
                 DialogResult = DialogResult.OK;
