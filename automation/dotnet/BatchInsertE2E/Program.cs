@@ -491,6 +491,7 @@ namespace BatchInsertE2E
                 case "AC-B11":
                 case "AC-PREFLIGHT-EMPTY":
                 case "AC-PREFLIGHT-DECLINE":
+                case "AC-NUM-MERGED":
                     ConfigureFolderRequest(request, requestType, folderMode, assetsRoot, caseId);
                     break;
                 case "AC-B05":
@@ -1787,6 +1788,13 @@ namespace BatchInsertE2E
             object services,
             Dictionary<string, object> payload)
         {
+            if (string.Equals(caseId, "AC-NUM-MERGED", StringComparison.OrdinalIgnoreCase))
+            {
+                // 标题合并行用例走文件夹模式（会产生横向合并的分组标题行），因此单独一条设置路径。
+                RunMergedTitleNumberingCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
+                return;
+            }
+
             // 1) 生产链路生成 4 列图片 + 文件名描述表。
             doc.Tables[1].Cell(1, 1).Range.Select();
             var request = BuildRequest(wordToolsAssembly, "AC-NCOL-4", assetsRoot);
@@ -1858,23 +1866,10 @@ namespace BatchInsertE2E
             // 3) 光标回到第 1 行，使扫描覆盖整表。
             table.Cell(1, 1).Range.Select();
 
-            // 注意：文件在 Numbering 目录下，但类型声明在 WordTools.Services 命名空间。
-            var pipelineType = wordToolsAssembly.GetType(
-                "WordTools.Services.NumberingRefreshPipeline", throwOnError: true);
-            var refreshMethod = pipelineType.GetMethod(
-                "RefreshTableNumberingWithResult",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             // 传进度回调并接住返回值：这样「刷新真的写了几个编号、有没有失败」
             // 来自生产结果对象本身，而不是靠通知文案猜。
             var progressMessages = new List<string>();
-            var refreshArgs = new object[]
-            {
-                table,
-                doc,
-                2,
-                (Action<string>)(message => progressMessages.Add(message ?? string.Empty)),
-            };
-            var refreshResult = refreshMethod.Invoke(null, refreshArgs);
+            var refreshResult = InvokeNumberingRefresh(wordToolsAssembly, table, doc, progressMessages);
 
             payload["num_after_refresh"] = ReadLeadingNumbers(table);
             payload["num_description_texts_after"] = ReadDescriptionRowTexts(table);
@@ -1908,6 +1903,148 @@ namespace BatchInsertE2E
             }
         }
 
+        /// <summary>调用生产编号刷新管线：接住结果对象，并把进度文案收集起来。</summary>
+        private static object InvokeNumberingRefresh(
+            Assembly wordToolsAssembly,
+            Table table,
+            Document doc,
+            List<string> progressMessages)
+        {
+            // 注意：文件在 Numbering 目录下，但类型声明在 WordTools.Services 命名空间。
+            var pipelineType = wordToolsAssembly.GetType(
+                "WordTools.Services.NumberingRefreshPipeline", throwOnError: true);
+            var refreshMethod = pipelineType.GetMethod(
+                "RefreshTableNumberingWithResult",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            var refreshArgs = new object[]
+            {
+                table,
+                doc,
+                2,
+                (Action<string>)(message => progressMessages.Add(message ?? string.Empty)),
+            };
+            return refreshMethod.Invoke(null, refreshArgs);
+        }
+
+        /// <summary>
+        /// Task 2.4 Step 2 的「标题合并行」用例：文件夹模式会产生横向合并的分组标题行，
+        /// 刷新编号必须跳过标题行，并给有图片的描述行连续编号。
+        /// </summary>
+        private static void RunMergedTitleNumberingCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            doc.Tables[1].Cell(1, 1).Range.Select();
+            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+
+            var table = doc.Tables[1];
+            payload["num_columns"] = table.Columns.Count;
+            payload["num_rows"] = table.Rows.Count;
+            payload["num_image_count"] = doc.InlineShapes.Count;
+            payload["num_title_rows"] = ReadMergedTitleRows(table);
+            payload["num_title_texts_before"] = ReadTitleRowTexts(table);
+            payload["num_before_refresh"] = ReadLeadingNumbers(table);
+            payload["num_corrupted_cell"] = CorruptLastNumberedCell(table);
+
+            table.Cell(1, 1).Range.Select();
+            var progressMessages = new List<string>();
+            var refreshResult = InvokeNumberingRefresh(wordToolsAssembly, table, doc, progressMessages);
+            payload["num_refresh_progress"] = progressMessages;
+            payload["num_refresh_attempted"] = GetIntProperty(refreshResult, "Attempted");
+            payload["num_refresh_succeeded"] = GetIntProperty(refreshResult, "Succeeded");
+            payload["num_refresh_failure_count"] = CountFailures(refreshResult);
+
+            payload["num_after_refresh"] = ReadLeadingNumbers(table);
+            payload["num_title_texts_after"] = ReadTitleRowTexts(table);
+            payload["num_row_texts_after"] = CaptureRowTexts(table, 1);
+        }
+
+        /// <summary>横向合并的分组标题行：按列读取时会读不满，因此行号可据此识别。</summary>
+        private static List<int> ReadMergedTitleRows(Table table)
+        {
+            var rows = new List<int>();
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                var readable = 0;
+                for (var col = 1; col <= table.Columns.Count; col++)
+                {
+                    try
+                    {
+                        var cell = table.Cell(row, col);
+                        if (cell != null)
+                        {
+                            readable++;
+                        }
+                    }
+                    catch
+                    {
+                        // 合并后按列读取会抛异常：这正是标题行的特征。
+                    }
+                }
+
+                if (readable < table.Columns.Count)
+                {
+                    rows.Add(row);
+                }
+            }
+
+            return rows;
+        }
+
+        /// <summary>标题行文本（行号 + 首格文本），用于核对刷新不碰标题。</summary>
+        private static List<string> ReadTitleRowTexts(Table table)
+        {
+            var texts = new List<string>();
+            foreach (var row in ReadMergedTitleRows(table))
+            {
+                try
+                {
+                    texts.Add(row + ":" + Normalize(table.Cell(row, 1).Range.Text));
+                }
+                catch
+                {
+                    texts.Add(row + ":<unreadable>");
+                }
+            }
+
+            return texts;
+        }
+
+        /// <summary>把最后一个有编号的格子破坏成 9，用于验证刷新会修回连续编号。</summary>
+        private static string CorruptLastNumberedCell(Table table)
+        {
+            for (var row = table.Rows.Count; row >= 1; row--)
+            {
+                string text;
+                try
+                {
+                    text = Normalize(table.Cell(row, 1).Range.Text);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                var match = System.Text.RegularExpressions.Regex.Match(text, @"^(\d+)\.\s*(.*)$");
+                if (!match.Success)
+                {
+                    continue;
+                }
+
+                var corrupted = "9. " + match.Groups[2].Value.Trim();
+                table.Cell(row, 1).Range.Text = corrupted;
+                return row + ":" + corrupted;
+            }
+
+            return string.Empty;
+        }
+
         private static void ApplyNumberingAssertions(Dictionary<string, object> payload, string caseId)
         {
             if (!IsNumberingCase(caseId))
@@ -1918,6 +2055,12 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-NUM-PARTIAL", StringComparison.OrdinalIgnoreCase))
             {
                 ApplyPartialNumberingAssertions(payload);
+                return;
+            }
+
+            if (string.Equals(caseId, "AC-NUM-MERGED", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyMergedTitleNumberingAssertions(payload);
                 return;
             }
 
@@ -1958,6 +2101,107 @@ namespace BatchInsertE2E
                     string.Join(",", before.ToArray()),
                     string.Join(",", after.ToArray()),
                     string.Join(",", expected.ToArray()));
+            }
+        }
+
+        /// <summary>
+        /// 标题合并行的刷新断言：标题行不得被编号、不得被改写；
+        /// 有图片的描述行编号必须是从 1 开始的连续序列，数量与图片数一致；
+        /// 被破坏的 9 必须被修回。
+        /// </summary>
+        private static void ApplyMergedTitleNumberingAssertions(Dictionary<string, object> payload)
+        {
+            var columns = Convert.ToInt32(payload["num_columns"]);
+            var titleRows = payload["num_title_rows"] as List<int> ?? new List<int>();
+            var titleBefore = payload["num_title_texts_before"] as List<string> ?? new List<string>();
+            var titleAfter = payload["num_title_texts_after"] as List<string> ?? new List<string>();
+            var leadingAfter = payload["num_after_refresh"] as List<string> ?? new List<string>();
+            var imageCount = ReadInt(payload, "num_image_count");
+
+            var titlesUnchanged = string.Join("\u0001", titleBefore.ToArray())
+                == string.Join("\u0001", titleAfter.ToArray());
+
+            var titlesUnnumbered = true;
+            foreach (var row in titleRows)
+            {
+                for (var col = 0; col < columns; col++)
+                {
+                    var index = (row - 1) * columns + col;
+                    if (index >= leadingAfter.Count)
+                    {
+                        continue;
+                    }
+
+                    // 合并行按列读取会得到 "<unreadable>"：只有真的解析出数字才算「被编号」。
+                    int parsed;
+                    if (int.TryParse(leadingAfter[index], out parsed))
+                    {
+                        titlesUnnumbered = false;
+                    }
+                }
+            }
+
+            var sequences = new List<int>();
+            foreach (var value in leadingAfter)
+            {
+                int parsed;
+                if (int.TryParse(value, out parsed))
+                {
+                    sequences.Add(parsed);
+                }
+            }
+
+            var sequential = sequences.Count > 0 && sequences[0] == 1;
+            for (var i = 1; i < sequences.Count && sequential; i++)
+            {
+                sequential = sequences[i] == sequences[i - 1] + 1;
+            }
+
+            // 普通模式的历史插入会把整行描述格都写上编号（含没有图片的备用格），
+            // 因此编号数量允许大于图片数；但每个图片都必须有编号（数量不得少于图片数）。
+            var everyImageNumbered = imageCount > 0 && sequences.Count >= imageCount;
+            // 文件夹模式的图片数远小于 9，因此「编号里还留着 9」就说明破坏值没被修回。
+            var corruptedRepaired = !sequences.Contains(9);
+            var refreshOk = ReadInt(payload, "num_refresh_attempted") > 0
+                && ReadInt(payload, "num_refresh_failure_count") == 0;
+
+            var ok = titleRows.Count > 0
+                && titlesUnchanged
+                && titlesUnnumbered
+                && sequential
+                && everyImageNumbered
+                && corruptedRepaired
+                && refreshOk;
+
+            payload["num_merged_title_rows_unchanged"] = titlesUnchanged;
+            payload["num_merged_title_rows_unnumbered"] = titlesUnnumbered;
+            payload["num_merged_sequences"] = sequences;
+            payload["num_merged_sequential"] = sequential;
+            payload["num_merged_every_image_numbered"] = everyImageNumbered;
+            // 记录普通模式历史行为：备用描述格也会带编号（本例 6 个编号 / 5 张图片）。
+            payload["num_merged_spare_number_cells"] = sequences.Count - imageCount;
+            payload["num_merged_numbered_matches_images"] = sequences.Count == imageCount;
+            payload["num_merged_corrupted_repaired"] = corruptedRepaired;
+            payload["num_merged_refresh_ok"] = refreshOk;
+            // 与其它编号用例共用期望层字段。
+            payload["num_description_row_after"] = sequences.ConvertAll(number => number.ToString());
+            payload["num_repaired_first_row"] = sequential && corruptedRepaired;
+            payload["num_description_preserved"] = titlesUnchanged;
+            payload["num_ok"] = ok;
+
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "merged-title numbering refresh assertion failed: titleRows=[{0}] titlesUnchanged={1} titlesUnnumbered={2} sequential={3} sequences=[{4}] imageCount={5} refreshAttempted={6} failures={7}",
+                    string.Join(",", titleRows),
+                    titlesUnchanged,
+                    titlesUnnumbered,
+                    sequential,
+                    string.Join(",", sequences),
+                    imageCount,
+                    ReadInt(payload, "num_refresh_attempted"),
+                    ReadInt(payload, "num_refresh_failure_count"));
             }
         }
 

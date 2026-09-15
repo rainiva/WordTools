@@ -244,8 +244,32 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         return base
 
     if case_id.startswith("AC-NUM-"):
-        # 编号刷新兼容（Task 2.4）：由 E2E 用生产链路生成 4 列表后调用生产刷新管线。
+        # 编号刷新兼容（Task 2.4）：由 E2E 用生产链路生成表后调用生产刷新管线。
         # 期望层只复核关键字段，避免两套判定漂移。
+        if case_id == "AC-NUM-MERGED":
+            # 标题合并行（文件夹模式）：标题行不得被编号或改写，编号必须从 1 连续，
+            # 每张图片都要有编号，被破坏的 9 必须修回。
+            merged_ok = (
+                result.get("num_ok") is True
+                and result.get("num_merged_title_rows_unchanged") is True
+                and result.get("num_merged_title_rows_unnumbered") is True
+                and result.get("num_merged_sequential") is True
+                and result.get("num_merged_every_image_numbered") is True
+                and result.get("num_merged_corrupted_repaired") is True
+                and int(result.get("num_refresh_attempted", 0)) > 0
+                and int(result.get("num_refresh_failure_count", 0)) == 0
+            )
+            base["pass"] = merged_ok
+            if not merged_ok:
+                base["details"].append(
+                    "expected merged-title-row numbering refresh to skip titles and renumber sequentially; "
+                    "titlesUnchanged={0} titlesUnnumbered={1} sequences={2} images={3}".format(
+                        result.get("num_merged_title_rows_unchanged"),
+                        result.get("num_merged_title_rows_unnumbered"),
+                        result.get("num_merged_sequences"),
+                        result.get("num_image_count")))
+            return base
+
         ok = (
             result.get("num_ok") is True
             and result.get("num_columns") == 4
