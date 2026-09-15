@@ -32,6 +32,22 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void AutoNumbering_disabled_disables_number_alignment()
+        {
+            var state = new InsertPhotosNumberingUiState { AutoNumbering = false };
+
+            Assert.False(state.NumberAlignmentEnabled);
+        }
+
+        [Fact]
+        public void AutoNumbering_enabled_enables_number_alignment()
+        {
+            var state = new InsertPhotosNumberingUiState { AutoNumbering = true };
+
+            Assert.True(state.NumberAlignmentEnabled);
+        }
+
+        [Fact]
         public void Plain_text_allows_number_after()
         {
             var state = new InsertPhotosNumberingUiState

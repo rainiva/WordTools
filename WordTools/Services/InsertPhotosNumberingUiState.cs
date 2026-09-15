@@ -11,6 +11,8 @@ namespace WordTools.Services
 
         public bool NativeNumberingEnabled => AutoNumbering;
 
+        public bool NumberAlignmentEnabled => AutoNumbering;
+
         public bool NumberAfterDescEnabled => AutoNumbering && !UseNativeNumbering;
 
         public int EffectiveNumberPosition

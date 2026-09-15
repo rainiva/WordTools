@@ -53,6 +53,16 @@ namespace WordTools.Tests
             }
         }
 
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(true, false, true)]
+        [InlineData(false, true, true)]
+        [InlineData(true, true, true)]
+        public void Folder_scope_requires_at_least_one_range(bool includeRoot, bool includeSubFolder, bool expected)
+        {
+            Assert.Equal(expected, BatchInsertPreflight.IsFolderScopeValid(includeRoot, includeSubFolder));
+        }
+
         [Fact]
         public void Selected_request_is_one_non_title_group_and_keeps_input_order()
         {

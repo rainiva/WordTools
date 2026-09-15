@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services;
@@ -52,6 +54,10 @@ namespace WordTools.Forms
         private int CTRL_HEIGHT;
         private int LINE_SPACING;
         private int FORM_WIDTH;
+        private ToolTip _toolTip;
+        private int _removeNumberPrefixRowTop;
+        private bool _removeNumberPrefixRowVisible = true;
+        private List<Control> _controlsBelowRemoveNumberPrefixRow;
 
         private int S(int value)
         {
@@ -134,9 +140,13 @@ namespace WordTools.Forms
             Name = "InsertPhotosForm";
             ClientSize = new Size(FORM_WIDTH, S(400));
 
+            _toolTip = new ToolTip();
+
             int currentTop = MARGIN;
             CreateFolderPathRow(ref currentTop);
-            CreateHeightAndScopeRow(ref currentTop);
+            CreateScopeRow(ref currentTop);
+            CreateDivider(ref currentTop);
+            CreateHeightRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateDescriptionOptionsRow(ref currentTop);
             CreateRemoveNumberPrefixRow(ref currentTop);
@@ -144,6 +154,13 @@ namespace WordTools.Forms
             CreateAlignmentOptionsRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateActionButtonsRow(ref currentTop);
+
+            _controlsBelowRemoveNumberPrefixRow = Controls.Cast<Control>()
+                .Where(c => c != chkRemoveNumberPrefix && c.Location.Y > _removeNumberPrefixRowTop)
+                .ToList();
+
+            AcceptButton = btnInsertFromFolder;
+            CancelButton = btnCancel;
 
             ClientSize = new Size(FORM_WIDTH, currentTop + MARGIN);
             ResumeLayout(false);
@@ -157,7 +174,7 @@ namespace WordTools.Forms
             {
                 Text = "文件夹:",
                 Location = new DrawingPoint(S(15), topPos),
-                Size = new Size(S(55), CTRL_HEIGHT),
+                Size = new Size(S(60), CTRL_HEIGHT),
                 Font = Theme.Fonts.Bold,
                 ForeColor = Theme.Colors.Text,
                 TextAlign = ContentAlignment.MiddleLeft
@@ -167,25 +184,80 @@ namespace WordTools.Forms
             txtFolderPath = Theme.CreateTextBox();
             txtFolderPath.Location = new DrawingPoint(S(75), topPos);
             txtFolderPath.Size = new Size(S(300), CTRL_HEIGHT);
+            txtFolderPath.TabIndex = 0;
             Theme.CenterTextVertically(txtFolderPath);
             Controls.Add(txtFolderPath);
 
-            btnBrowseFolder = UiToolkit.CreateButton("浏览...", UiToolkit.ButtonStyle.Default);
+            btnBrowseFolder = UiToolkit.CreateButton("浏览...(&B)", UiToolkit.ButtonStyle.Default);
             btnBrowseFolder.Location = new DrawingPoint(S(385), topPos);
             btnBrowseFolder.Size = new Size(S(75), CTRL_HEIGHT);
+            btnBrowseFolder.TabIndex = 1;
             btnBrowseFolder.Click += BtnBrowseFolder_Click;
             Controls.Add(btnBrowseFolder);
 
             topPos += LINE_SPACING;
         }
 
-        private void CreateHeightAndScopeRow(ref int topPos)
+        private void CreateScopeRow(ref int topPos)
+        {
+            var lblScope = new Label
+            {
+                Text = "范围:",
+                Location = new DrawingPoint(S(15), topPos),
+                Size = new Size(S(60), CTRL_HEIGHT),
+                Font = Theme.Fonts.Bold,
+                ForeColor = Theme.Colors.Text,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            Controls.Add(lblScope);
+
+            chkIncludeRoot = new CheckBox
+            {
+                Text = "根目录",
+                Location = new DrawingPoint(S(75), topPos),
+                Size = new Size(S(75), CTRL_HEIGHT),
+                Checked = true,
+                TabIndex = 2,
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.Text,
+                BackColor = Theme.Colors.Background
+            };
+            Controls.Add(chkIncludeRoot);
+
+            chkIncludeSubFolder = new CheckBox
+            {
+                Text = "子目录",
+                Location = new DrawingPoint(S(160), topPos),
+                Size = new Size(S(75), CTRL_HEIGHT),
+                Checked = true,
+                TabIndex = 3,
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.Text,
+                BackColor = Theme.Colors.Background
+            };
+            Controls.Add(chkIncludeSubFolder);
+
+            var lblScopeNote = new Label
+            {
+                Text = "（仅「插入文件夹」时生效）",
+                Location = new DrawingPoint(S(245), topPos),
+                Size = new Size(S(200), CTRL_HEIGHT),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.TextLight,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            Controls.Add(lblScopeNote);
+
+            topPos += LINE_SPACING;
+        }
+
+        private void CreateHeightRow(ref int topPos)
         {
             var lblHeight = new Label
             {
-                Text = "高度:",
+                Text = "最小高度:",
                 Location = new DrawingPoint(S(15), topPos),
-                Size = new Size(S(42), CTRL_HEIGHT),
+                Size = new Size(S(60), CTRL_HEIGHT),
                 Font = Theme.Fonts.Bold,
                 ForeColor = Theme.Colors.Text,
                 TextAlign = ContentAlignment.MiddleLeft
@@ -196,6 +268,7 @@ namespace WordTools.Forms
             txtImageHeight.Location = new DrawingPoint(S(75), topPos);
             txtImageHeight.Size = new Size(S(80), CTRL_HEIGHT);
             txtImageHeight.TextAlign = HorizontalAlignment.Center;
+            txtImageHeight.TabIndex = 4;
             Theme.CenterTextVertically(txtImageHeight);
             Controls.Add(txtImageHeight);
 
@@ -210,42 +283,18 @@ namespace WordTools.Forms
             };
             Controls.Add(lblUnit);
 
-            var lblScope = new Label
+            var lblHeightHint = new Label
             {
-                Text = "范围:",
-                Location = new DrawingPoint(S(200), topPos),
-                Size = new Size(S(42), CTRL_HEIGHT),
-                Font = Theme.Fonts.Bold,
-                ForeColor = Theme.Colors.Text,
+                Text = "留空 = 不限制高度，按原图比例显示",
+                Location = new DrawingPoint(S(190), topPos),
+                Size = new Size(FORM_WIDTH - MARGIN - S(190), CTRL_HEIGHT),
+                Font = Theme.Fonts.Default,
+                ForeColor = Theme.Colors.TextLight,
                 TextAlign = ContentAlignment.MiddleLeft
             };
-            Controls.Add(lblScope);
+            Controls.Add(lblHeightHint);
 
-            chkIncludeRoot = new CheckBox
-            {
-                Text = "根目录",
-                Location = new DrawingPoint(S(248), topPos),
-                Size = new Size(S(75), CTRL_HEIGHT),
-                Checked = true,
-                Font = Theme.Fonts.Default,
-                ForeColor = Theme.Colors.Text,
-                BackColor = Theme.Colors.Background
-            };
-            Controls.Add(chkIncludeRoot);
-
-            chkIncludeSubFolder = new CheckBox
-            {
-                Text = "子目录",
-                Location = new DrawingPoint(S(330), topPos),
-                Size = new Size(S(75), CTRL_HEIGHT),
-                Checked = true,
-                Font = Theme.Fonts.Default,
-                ForeColor = Theme.Colors.Text,
-                BackColor = Theme.Colors.Background
-            };
-            Controls.Add(chkIncludeSubFolder);
-
-            topPos += S(Theme.Layout.CtrlHeight + Theme.Layout.DividerPaddingTop);
+            topPos += LINE_SPACING;
         }
 
         private void CreateDivider(ref int topPos)
@@ -260,9 +309,9 @@ namespace WordTools.Forms
         {
             var lblDesc = new Label
             {
-                Text = "描述:",
+                Text = "图片描述:",
                 Location = new DrawingPoint(S(15), topPos),
-                Size = new Size(S(42), CTRL_HEIGHT),
+                Size = new Size(S(60), CTRL_HEIGHT),
                 Font = Theme.Fonts.Bold,
                 ForeColor = Theme.Colors.Text,
                 TextAlign = ContentAlignment.MiddleLeft
@@ -271,7 +320,7 @@ namespace WordTools.Forms
 
             var pnlDescription = new Panel
             {
-                Location = new DrawingPoint(S(70), topPos),
+                Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(300), CTRL_HEIGHT),
                 BackColor = Theme.Colors.Background
             };
@@ -280,9 +329,10 @@ namespace WordTools.Forms
             optNeedDescription = new RadioButton
             {
                 Text = "手动",
-                Location = new DrawingPoint(S(5), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
                 Checked = true,
+                TabIndex = 5,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -293,8 +343,9 @@ namespace WordTools.Forms
             optNoDescription = new RadioButton
             {
                 Text = "无",
-                Location = new DrawingPoint(S(70), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(65), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(50), S(20)),
+                TabIndex = 6,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -305,8 +356,9 @@ namespace WordTools.Forms
             optUseFilename = new RadioButton
             {
                 Text = "文件名",
-                Location = new DrawingPoint(S(125), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(120), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(75), S(20)),
+                TabIndex = 7,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -317,8 +369,9 @@ namespace WordTools.Forms
             optUseFolderName = new RadioButton
             {
                 Text = "文件夹名",
-                Location = new DrawingPoint(S(205), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(200), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(90), S(20)),
+                TabIndex = 8,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -331,11 +384,13 @@ namespace WordTools.Forms
 
         private void CreateRemoveNumberPrefixRow(ref int topPos)
         {
+            _removeNumberPrefixRowTop = topPos;
             chkRemoveNumberPrefix = new CheckBox
             {
                 Text = "去除文件名前序号",
-                Location = new DrawingPoint(S(70), topPos),
+                Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(150), CTRL_HEIGHT),
+                TabIndex = 9,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -350,8 +405,9 @@ namespace WordTools.Forms
             chkAutoNumbering = new CheckBox
             {
                 Text = "自动编号",
-                Location = new DrawingPoint(S(15), topPos),
+                Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(90), CTRL_HEIGHT),
+                TabIndex = 10,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -361,7 +417,7 @@ namespace WordTools.Forms
 
             var pnlNumberPos = new Panel
             {
-                Location = new DrawingPoint(S(110), topPos),
+                Location = new DrawingPoint(S(170), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
                 BackColor = Theme.Colors.Background
             };
@@ -370,9 +426,10 @@ namespace WordTools.Forms
             optNumberBeforeDesc = new RadioButton
             {
                 Text = "编号在前",
-                Location = new DrawingPoint(S(5), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(85), S(20)),
                 Checked = true,
+                TabIndex = 11,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -382,8 +439,9 @@ namespace WordTools.Forms
             optNumberAfterDesc = new RadioButton
             {
                 Text = "编号在后",
-                Location = new DrawingPoint(S(95), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(90), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(85), S(20)),
+                TabIndex = 12,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -395,14 +453,16 @@ namespace WordTools.Forms
             chkUseNativeNumbering = new CheckBox
             {
                 Text = "Word 原生编号（实验性）",
-                Location = new DrawingPoint(S(15), topPos),
+                Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
+                TabIndex = 13,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
             };
             chkUseNativeNumbering.CheckedChanged += NativeNumbering_CheckedChanged;
             Controls.Add(chkUseNativeNumbering);
+            _toolTip.SetToolTip(chkUseNativeNumbering, "使用 Word 原生 SEQ 域编号。限制：编号只能位于题注文字之前。");
 
             topPos += LINE_SPACING;
         }
@@ -411,9 +471,9 @@ namespace WordTools.Forms
         {
             var lblAlign = new Label
             {
-                Text = "对齐:",
+                Text = "编号对齐:",
                 Location = new DrawingPoint(S(15), topPos),
-                Size = new Size(S(42), CTRL_HEIGHT),
+                Size = new Size(S(60), CTRL_HEIGHT),
                 Font = Theme.Fonts.Bold,
                 ForeColor = Theme.Colors.Text,
                 TextAlign = ContentAlignment.MiddleLeft
@@ -422,7 +482,7 @@ namespace WordTools.Forms
 
             var pnlAlignment = new Panel
             {
-                Location = new DrawingPoint(S(70), topPos),
+                Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
                 BackColor = Theme.Colors.Background
             };
@@ -431,8 +491,9 @@ namespace WordTools.Forms
             optAlignLeft = new RadioButton
             {
                 Text = "靠左",
-                Location = new DrawingPoint(S(5), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
+                TabIndex = 14,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -442,9 +503,10 @@ namespace WordTools.Forms
             optAlignCenter = new RadioButton
             {
                 Text = "居中",
-                Location = new DrawingPoint(S(70), (CTRL_HEIGHT - S(20)) / 2),
+                Location = new DrawingPoint(S(65), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
                 Checked = true,
+                TabIndex = 15,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -456,25 +518,28 @@ namespace WordTools.Forms
 
         private void CreateActionButtonsRow(ref int topPos)
         {
-            btnInsertFromFolder = UiToolkit.CreateButton("插入文件夹", UiToolkit.ButtonStyle.Success);
+            btnInsertFromFolder = UiToolkit.CreateButton("插入文件夹(&I)", UiToolkit.ButtonStyle.Primary);
             btnInsertFromFolder.Name = "btnInsertFromFolder";
             btnInsertFromFolder.AccessibleName = "btnInsertFromFolder";
             btnInsertFromFolder.Location = new DrawingPoint(S(15), topPos);
             btnInsertFromFolder.Size = new Size(S(100), CTRL_HEIGHT);
+            btnInsertFromFolder.TabIndex = 16;
             btnInsertFromFolder.Click += BtnInsertFromFolder_Click;
             Controls.Add(btnInsertFromFolder);
 
-            btnSelectFiles = UiToolkit.CreateButton("选择文件", UiToolkit.ButtonStyle.Primary);
+            btnSelectFiles = UiToolkit.CreateButton("选择文件(&F)", UiToolkit.ButtonStyle.Default);
             btnSelectFiles.Name = "btnSelectFiles";
             btnSelectFiles.AccessibleName = "btnSelectFiles";
             btnSelectFiles.Location = new DrawingPoint(S(125), topPos);
             btnSelectFiles.Size = new Size(S(100), CTRL_HEIGHT);
+            btnSelectFiles.TabIndex = 17;
             btnSelectFiles.Click += BtnSelectFiles_Click;
             Controls.Add(btnSelectFiles);
 
-            btnCancel = UiToolkit.CreateButton("取消", UiToolkit.ButtonStyle.Default);
-            btnCancel.Location = new DrawingPoint(S(380), topPos);
+            btnCancel = UiToolkit.CreateButton("取消(&C)", UiToolkit.ButtonStyle.Default);
+            btnCancel.Location = new DrawingPoint(S(235), topPos);
             btnCancel.Size = new Size(S(80), CTRL_HEIGHT);
+            btnCancel.TabIndex = 18;
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
 
@@ -587,11 +652,31 @@ namespace WordTools.Forms
         {
             // 仅在“文件名”描述模式下可见；隐藏时清除勾选，避免隐藏状态被持久化或参与插图
             bool visible = optUseFilename.Checked;
+            if (visible != _removeNumberPrefixRowVisible)
+            {
+                ShiftControlsBelowRemoveNumberPrefixRow(visible);
+                _removeNumberPrefixRowVisible = visible;
+            }
             chkRemoveNumberPrefix.Visible = visible;
             if (!visible)
             {
                 chkRemoveNumberPrefix.Checked = false;
             }
+        }
+
+        // 隐藏/显示“去除文件名前序号”行时，同步收放该行占位空间，避免留下空行。
+        // 平移对象用构造期快照的固定列表：若按实时 Y 坐标筛选，塌陷后编号行恰好落在
+        // 行顶阈值上，展开时会被漏判，导致控件错位重叠。
+        private void ShiftControlsBelowRemoveNumberPrefixRow(bool expand)
+        {
+            int delta = expand ? LINE_SPACING : -LINE_SPACING;
+            SuspendLayout();
+            foreach (Control control in _controlsBelowRemoveNumberPrefixRow)
+            {
+                control.Location = new DrawingPoint(control.Location.X, control.Location.Y + delta);
+            }
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + delta);
+            ResumeLayout(true);
         }
 
         private void AutoNumbering_CheckedChanged(object sender, EventArgs e)
@@ -628,6 +713,10 @@ namespace WordTools.Forms
                 optNumberAfterDesc.Enabled = false;
                 optNumberBeforeDesc.ForeColor = Theme.Colors.TextDisabled;
                 optNumberAfterDesc.ForeColor = Theme.Colors.TextDisabled;
+                optAlignLeft.Enabled = false;
+                optAlignCenter.Enabled = false;
+                optAlignLeft.ForeColor = Theme.Colors.TextDisabled;
+                optAlignCenter.ForeColor = Theme.Colors.TextDisabled;
                 return;
             }
 
@@ -653,6 +742,11 @@ namespace WordTools.Forms
             optNumberAfterDesc.Enabled = uiState.NumberAfterDescEnabled;
             optNumberBeforeDesc.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
             optNumberAfterDesc.ForeColor = uiState.NumberAfterDescEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+
+            optAlignLeft.Enabled = uiState.NumberAlignmentEnabled;
+            optAlignCenter.Enabled = uiState.NumberAlignmentEnabled;
+            optAlignLeft.ForeColor = uiState.NumberAlignmentEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            optAlignCenter.ForeColor = uiState.NumberAlignmentEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
         }
 
         private void ApplyAutomationFormPreset(InsertPhotosAutomationFormPreset preset)
@@ -744,10 +838,18 @@ namespace WordTools.Forms
                     return;
                 }
 
+                if (!BatchInsertPreflight.IsFolderScopeValid(chkIncludeRoot.Checked, chkIncludeSubFolder.Checked))
+                {
+                    _notificationService.ShowWarning("请至少勾选「根目录」或「子目录」之一。", "提示");
+                    return;
+                }
+
                 float minHeight;
                 if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
                 {
                     _notificationService.ShowWarning("输入的高度无效，请输入大于 0 的数字。", "提示");
+                    txtImageHeight.Focus();
+                    txtImageHeight.SelectAll();
                     return;
                 }
 
@@ -818,6 +920,8 @@ namespace WordTools.Forms
                 if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
                 {
                     _notificationService.ShowWarning("输入的高度无效，请输入大于 0 的数字。", "提示");
+                    txtImageHeight.Focus();
+                    txtImageHeight.SelectAll();
                     return;
                 }
 

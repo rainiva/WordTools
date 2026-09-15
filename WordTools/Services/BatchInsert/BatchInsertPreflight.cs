@@ -5,6 +5,14 @@ namespace WordTools.Services
 {
     internal static class BatchInsertPreflight
     {
+        /// <summary>
+        /// 文件夹模式要求「根目录」「子目录」至少勾选一项，否则扫描结果必为空。
+        /// </summary>
+        public static bool IsFolderScopeValid(bool includeRootImages, bool includeSubFolderImages)
+        {
+            return includeRootImages || includeSubFolderImages;
+        }
+
         public static BatchInsertRequest CreateFolderRequest(
             string folderPath,
             bool includeRootImages,
