@@ -2,7 +2,7 @@
 
 **收据日期：** 2026-09-15（第八轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `22b74a5`（收据本身随本轮的文档提交更新）
+**本次收据对应提交：** `5b76243`（收据本身随本轮最后的文档提交更新）
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -19,11 +19,11 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（33/33 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（34/34 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新 + 1 例 Selection 漂移复验） |
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
 | Phase 2 接续插图与中间插行 | **PASS**（5/5 真实 Word 用例，含描述只写新增列与整次回滚；见 2.6d） |
 | Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
-| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 33/33；真实 FlaUI 普通用例已通过、性能 A/B 已采集；风险确认门禁的倒计时/失焦两项被工作站锁屏 BLOCKED，见 2.6g） |
+| Phase 4 分层验收 | **PARTIAL**（真实 Word headless 34/34；真实 FlaUI 普通用例已通过、性能 A/B 已采集；风险确认门禁的倒计时/失焦两项被工作站锁屏 BLOCKED，见 2.6g） |
 | 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”，未改为 IMPLEMENTED。 |
 
 ---
@@ -325,7 +325,7 @@ Tab 顺序、高对比度、屏幕阅读器朗读标题/正文/按钮状态变�
 - `AC-UI-B05`（`-Direct false`，未改动的既有 FlaUI 用例）在重构后仍 PASS（退出码 0，`inline_shape_count=1`），
   证明 `RunFlaUiFormSteps`/`FindFormActionButton` 提取与 `com_flow_returned` 收尾没有破坏既有 FlaUI 路径。
 - `dotnet test` 392/392（新增确认框可访问性/接线测试与 `AC-UI-CONT-2` 预设测试）；
-  `python -m pytest -q` 196 passed（含 35 例风险确认期望层测试）；生产 MSBuild 0 error（DLL `d3a8ec28…`）。
+  `python -m pytest -q` 214 passed（含 35 例风险确认与 15 例目标漂移期望层测试）；生产 MSBuild 0 error（DLL `d3a8ec28…`）。
 
 ### 2.6h Task 1.5 Step 7 生产路径结构复验 — PASS
 
@@ -399,6 +399,42 @@ num_description_preserved = true                          （首格仍为 "1. 01
 的约定，本次以真实 Word 证据替代。计划 Step 2 要求的部分描述行（只填第 3/4 列、第 1 列为空）
 与合并标题行仍未覆盖；「缺失图片对应的描述格不补写编号」也无直接用例。
 这一项按 **PARTIAL** 记录，不写成完全通过。
+
+### 2.6j Task 1.2 Step 5 `AC-TARGET-DRIFT` 真实 Word 用例 — PASS
+
+计划的硬性要求：「捕获目标后切换 Selection 到另一表格，再请求执行；期望原目标表按已捕获计划写入、
+第二张表指纹不变、`target_validation=Revalidated`。该用例证明执行不再依赖漂移后的全局 Selection。」
+
+用例已加入 `automation/dotnet/BatchInsertE2E/Program.cs`，并补了一条**负向控制**：
+目标本身失效时必须 fail-closed，否则 `Revalidated` 只是固定文案。
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-TARGET-DRIFT" -SkipBuild   # 退出码 0
+```
+
+| 观察项 | 实测值 | 判定 |
+|---|---|---|
+| `drift_table_count_before` | 2 | 文档确有两张表（第 2 张含 `drift-second-*` 文本） |
+| `drift_target_resolved` / `target_row` / `target_column` | true / 1 / 1 | 用生产 `BatchInsertTargetResolver.TryResolve` 捕获目标 |
+| `drift_selection_in_second_table` | true | 执行前全局 Selection 确实已漂移到第 2 张表 |
+| `drift_first_table_images` / `inline_shape_count` / `success_count` | 4 / 4 / 4 | 图片按已捕获计划写入**原目标表** |
+| `drift_second_table_before` / `_after` | `drift-second-11\|…22` 完全相同 | 第 2 张表指纹不变（期望层独立比对，不只信宿主自报） |
+| `target_validation` | `Revalidated` | 由观察结果推导，不再是无条件写死 |
+| 负向控制 `drift_negative_target_resolved` | true（第 6 行第 1 列） | 捕获第二个目标后，在第 1 行前插入一行使表格范围与单元格全部漂移 |
+| 负向控制警告 | `目标表格范围已发生变化，已停止写入。` | 复核失败时显示可执行提示 |
+| 负向控制 `drift_negative_images_before` / `_after` | 4 / 4 | **未写入任何内容**（fail-closed） |
+| `target_revalidation_rejected` | true | 负向控制成立 |
+
+**同一次全量回归（含本用例）**：`Matrix.BatchInsert.ps1` 跑完整 standard 档位 **34/34 通过、退出码 0**
+（原 33 例 + `AC-TARGET-DRIFT`），DLL `d3a8ec28…`、E2E exe `3a4e8086…`。
+
+**实现要点（两个坑）：**
+1. `BatchInsertRequest` 是**一次性对象**（第一次执行后文件列表即被消费）。负向控制若复用同一请求，
+   会先撞上「未选择任何图片文件！」而根本测不到复核逻辑——因此第二阶段重新构造请求。
+2. `FillResultPayload` 写入的 `warnings` 是 `string[]` 而不是 `List<string>`；
+   负向控制的告警判定改用既有的 `HasWarningContaining`，避免类型判断把「已拒绝」误判为「未拒绝」。
+   （这一版之前先失败过一次，`pass=false` 被收据如实保留在提交历史里。）
+
 
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）— PASS
 
@@ -591,6 +627,8 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `bb19093` | `test: verify production table structure services and rollback` | Task 1.5 Step 7 |
 | `10c0fd3` | `test: verify numbering refresh on four-column plug-in output` | Task 2.4 |
 | `22b74a5` | `feat: automate the high-risk confirmation gate in UI E2E` | Task 3.2 Step 3 / Task 4.1 Step 5 |
+| `44b2a9f` | `docs: record the blocked high-risk confirmation gate` | 收据（2.6g / 2.8） |
+| `5b76243` | `test: add the selection drift E2E case from the plan` | Task 1.2 Step 5 |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -626,14 +664,15 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 - Folder + 接续在请求边界以 `ArgumentException` fail-closed，且该拒绝发生在任何磁盘扫描之前（有专门测试）。
 - 测试证据：`BatchInsertOptionsTests`、更新后的 `BatchInsertPreflightTests`；全量 380 例通过。
 
-### 4.4 Task 1.2 稳定目标快照与写前复核 — PASS（E2E 用例未补）
+### 4.4 Task 1.2 稳定目标快照与写前复核 — PASS（含真实 Word 漂移用例）
 
 - 新增 `BatchInsertTargetIdentity` / `BatchInsertTarget` / `BatchInsertTargetResolver`。
 - 解析规则 fail-closed：不在表格、多格 Selection、行列号不可读、接续列超过 `ImagesPerRow`、普通模式非第 1 列，全部拒绝并给出可执行提示。
 - 写前复核 `TryRevalidate` 在**任何写入之前**调用，复核文档标识、表格范围与目标单元格。
 - 复核失败时显示具体提示并返回，文档未被修改。
 - 测试证据：`BatchInsertTargetIdentityTests`（含逐字段漂移与哈希一致性）。
-- **未完成：** 计划 Task 1.2 Step 5 的 `AC-TARGET-DRIFT` E2E 用例未加入 `automation/dotnet/BatchInsertE2E/Program.cs`（需要真实 Word 运行环境）。
+- **真实 Word 用例已补齐：** `AC-TARGET-DRIFT` 已加入 `automation/dotnet/BatchInsertE2E/Program.cs`
+  并通过（详见 2.6j），`target_validation` 也从固定文案改为由观察结果推导。
 
 ### 4.5 Task 1.3 只读 N 列状态模型 — PASS（含一处按计划文义的有意偏离）
 
@@ -727,7 +766,7 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 |---|---|---|
 | Task 0.3 九用例真实 Word 结构闸门与汇总报告 | **PASS** | 退出码 0，九例全 PASS，已独立复跑 |
 | Task 1.5 生产路径结构能力复验（Step 7） | **PASS** | 5 例直接调用生产结构服务与恢复适配器，加列/插行/下游保持/列宽保持/整次回滚全部一致 |
-| Task 1.2 `AC-TARGET-DRIFT` E2E | NOT RUN | 需真实 Word 运行环境 |
+| Task 1.2 `AC-TARGET-DRIFT` E2E | **PASS** | 真实 Word 漂移 + 负向控制均通过，见 2.6j |
 | Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
 | Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
 | Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入；接续起始编号已实现「先读同一行前置列再向前回退」，但无 E2E 覆盖 |
@@ -780,10 +819,10 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   **`TableCellInspector` 把每个普通单元格误判为含嵌套表**（`Range.Tables` 返回外层表，应使用 `Cell.Tables`）、
   以及**接续描述因分组对象为空而写成空值**。
 
-量化证据：`dotnet test` **392/392 通过**；`automation` pytest **196 passed**（含 11 条闸门期望层测试与
-35 条风险确认期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **33/33 用例一次性通过**
-（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新）；
+量化证据：`dotnet test` **392/392 通过**；`automation` pytest **214 passed**（含 11 条闸门期望层测试、
+35 条风险确认期望层测试与 15 条目标漂移期望层测试）；
+生产 MSBuild **0 error**；真实 Word headless **34/34 用例一次性通过**
+（16 例 2 列兼容 + 6 例 1–4 列矩阵 + 5 例接续 + 5 例生产结构复验 + 1 例 4 列编号刷新 + 1 例 Selection 漂移复验）；
 编号刷新既有回归 **7/7 通过**；结构闸门 **9/9 PASS、退出码 0**；
 UI 自动化 direct 3/3；**真实 FlaUI 普通用例通过并记录 `execution_mode=flaui`**
 （`AC-UI-B05` 在重构后复跑 PASS）；
