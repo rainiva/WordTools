@@ -68,6 +68,8 @@ namespace WordTools.Services.BatchInsert.Planning
                     return "光标所在单元格含有域。接续不会覆盖含域内容，请移动到空白格或纯文本 N/A 占位格。";
                 case BatchInsertRejectionCode.TargetRowUnrecognized:
                     return "无法把光标所在行识别为图片行或整行空白的图片行（可能位于描述行或标题行）。请移动到图片行中的空白或 N/A 格。";
+                case BatchInsertRejectionCode.TargetDescriptionRowMissing:
+                    return "本次需要写入描述，但光标所在图片行下方不是可识别的描述行，无法确定新行的插入位置。请先确认该图片行下方存在描述行，或改用不写描述的方式。";
                 default:
                     return "无法安全执行本次批量插图，已停止且未做任何修改。";
             }
@@ -92,7 +94,10 @@ namespace WordTools.Services.BatchInsert.Planning
         TargetHasImage,
         TargetTextNotPlaceholder,
         TargetFieldNotPlaceholder,
-        TargetRowUnrecognized
+        TargetRowUnrecognized,
+
+        /// <summary>接续需要写描述，但目标图片行下方不是可识别的描述行。</summary>
+        TargetDescriptionRowMissing
     }
 
     /// <summary>
@@ -117,6 +122,7 @@ namespace WordTools.Services.BatchInsert.Planning
                 case BatchInsertRejectionCode.TargetTextNotPlaceholder: return "TARGET_TEXT_NOT_PLACEHOLDER";
                 case BatchInsertRejectionCode.TargetFieldNotPlaceholder: return "TARGET_FIELD_NOT_PLACEHOLDER";
                 case BatchInsertRejectionCode.TargetRowUnrecognized: return "TARGET_ROW_UNRECOGNIZED";
+                case BatchInsertRejectionCode.TargetDescriptionRowMissing: return "TARGET_DESCRIPTION_ROW_MISSING";
                 default: return string.Empty;
             }
         }

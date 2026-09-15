@@ -260,6 +260,28 @@ namespace WordTools.Services.BatchInsert.Planning
 
             // 接续模式不得修改现有列宽、AutoFit 或整表宽度策略，因此不产生 FixColumnWidth。
 
+            // 接续块 = 本次填充的图片行 + 它自己的描述行。
+            // 新的图片行/描述行必须插在「接续块之后、原下游内容之前」，
+            // 否则会把新行插到图片行与它的描述行之间，破坏行配对。
+            int continuationBlockRows = options.NeedDescription ? 2 : 1;
+            if (options.NeedDescription)
+            {
+                // 需要描述就必须确认目标图片行后面确实是一条描述行；
+                // 无法确认时 fail-closed，而不是猜一个插入点。
+                TableRowSnapshot descriptionRowSnapshot;
+                if (!input.TryGetRow(targetRow + 1, out descriptionRowSnapshot))
+                {
+                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.TargetDescriptionRowMissing);
+                }
+
+                if (!IsDescriptionRow(descriptionRowSnapshot, columns))
+                {
+                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.TargetDescriptionRowMissing);
+                }
+            }
+
+            int beforeRow = targetRow + continuationBlockRows;
+
             var images = new List<PlannedImagePlacement>();
             var descriptions = new List<PlannedCellWrite>();
             var numberings = new List<PlannedCellWrite>();
@@ -292,8 +314,7 @@ namespace WordTools.Services.BatchInsert.Planning
             if (remaining > 0)
             {
                 // 下游内容整体下移：所有新行都插在同一插入点之前。
-                int beforeRow = targetRow + 1;
-                int rowUnit = options.NeedDescription ? 2 : 1;
+                int rowUnit = continuationBlockRows;
                 int insertedImageRows = (remaining + columns - 1) / columns;
 
                 for (int imageRow = 0; imageRow < insertedImageRows; imageRow++)
@@ -341,6 +362,38 @@ namespace WordTools.Services.BatchInsert.Planning
             }
 
             return files;
+        }
+
+        /// <summary>
+        /// 描述行判定：整行 1..N 列都没有图片、也没有受保护对象。
+        /// 描述行允许含文本、编号域或空白，但不允许出现图片。
+        /// </summary>
+        private static bool IsDescriptionRow(TableRowSnapshot row, int columns)
+        {
+            if (row == null)
+            {
+                return false;
+            }
+
+            int inspectColumns = Math.Min(columns, row.ColumnCount);
+            for (int column = 1; column <= inspectColumns; column++)
+            {
+                var kind = row.CellAt(column).Kind;
+                if (kind == TableCellContentKind.InlineImage
+                    || kind == TableCellContentKind.FloatingImage
+                    || kind == TableCellContentKind.Unreadable
+                    || kind == TableCellContentKind.Merged
+                    || kind == TableCellContentKind.ContentControl
+                    || kind == TableCellContentKind.Bookmark
+                    || kind == TableCellContentKind.Comment
+                    || kind == TableCellContentKind.Revision
+                    || kind == TableCellContentKind.NestedTable)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

@@ -107,7 +107,8 @@ namespace WordTools.Tests
             int columnCount,
             TableRowSnapshot targetRow,
             BatchDescriptionMode mode = BatchDescriptionMode.None,
-            IReadOnlyList<TableRowSnapshot> extraRows = null)
+            IReadOnlyList<TableRowSnapshot> extraRows = null,
+            bool appendDescriptionRow = true)
         {
             var files = new List<string>();
             for (int i = 0; i < fileCount; i++)
@@ -125,6 +126,12 @@ namespace WordTools.Tests
             for (int i = 1; i <= Math.Max(targetRow.RowIndex, 1); i++)
             {
                 rows.Add(i == targetRow.RowIndex ? targetRow : EmptyRow(i, columnCount));
+            }
+
+            // 需要写描述时，目标图片行下方必须存在一条可识别的描述行。
+            if (mode != BatchDescriptionMode.None && appendDescriptionRow)
+            {
+                rows.Add(EmptyRow(targetRow.RowIndex + 1, columnCount));
             }
 
             if (extraRows != null)
@@ -503,8 +510,59 @@ namespace WordTools.Tests
             Assert.True(result.IsSuccess);
             Assert.Equal(1, result.Plan.InsertedImageRowCount);
             Assert.Equal(1, result.Plan.InsertedDescriptionRowCount);
-            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.ImageRow && x.BeforeRowIndex == 5);
-            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == 5);
+            // 接续块 = 图片行(4) + 描述行(5)，新行插在 6 之前。
+            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.ImageRow && x.BeforeRowIndex == 6);
+            Assert.Contains(result.Plan.RowInsertions, x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == 6);
+        }
+
+        [Fact]
+        public void Continuation_rejects_when_descriptions_are_required_but_no_description_row_follows()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                4,
+                2,
+                fileCount: 7,
+                columnCount: 4,
+                targetRow: targetRow,
+                mode: BatchDescriptionMode.FileName,
+                appendDescriptionRow: false);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode);
+        }
+
+        [Fact]
+        public void Continuation_rejects_when_the_row_after_the_target_is_an_image_row()
+        {
+            var targetRow = Row(4,
+                TableCellContentKind.InlineImage,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty);
+            var nextRowIsImageRow = ImageRow(5, 4);
+
+            var input = ContinuationInput(
+                4,
+                2,
+                fileCount: 7,
+                columnCount: 4,
+                targetRow: targetRow,
+                mode: BatchDescriptionMode.FileName,
+                extraRows: new[] { nextRowIsImageRow },
+                appendDescriptionRow: false);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode);
         }
 
         [Fact]
