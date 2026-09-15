@@ -47,15 +47,24 @@ namespace WordTools.Services
         /// </summary>
         internal void Run(BatchInsertRequest request)
         {
+            Run(request, null);
+        }
+
+        /// <summary>
+        /// 使用调用方已解析的目标执行。
+        /// 用于「目标已捕获、全局 Selection 之后可能漂移」的场景；目标仍会在首次写入前复核。
+        /// </summary>
+        internal void Run(BatchInsertRequest request, BatchInsertTarget preResolvedTarget)
+        {
             if (request == null)
             {
                 throw new ArgumentNullException(nameof(request));
             }
 
-            RunBatchInsert(request);
+            RunBatchInsert(request, preResolvedTarget);
         }
 
-        private void RunBatchInsert(BatchInsertRequest request)
+        private void RunBatchInsert(BatchInsertRequest request, BatchInsertTarget preResolvedTarget)
         {
             var options = request.Options;
             bool folderMode = request.IsFolderMode;
@@ -81,27 +90,27 @@ namespace WordTools.Services
             DateTime startTime = DateTime.Now;
             Table tbl = null;
             int startRow = 0;
+            BatchInsertTarget target = null;
             NumberingUndoSession numberingUndoSession = null;
             var numberingResult = new NumberingOperationResult();
             BatchInsertContext executionContext = null;
 
             try
             {
-                var selection = _appContext.Application.Selection;
-                if (!TableService.IsSelectionInTable(selection))
+                target = preResolvedTarget;
+                if (target == null)
                 {
-                    _notificationService?.ShowWarning("请先选中一个表格！", "提示");
-                    return;
+                    string resolveError;
+                    if (!BatchInsertTargetResolver.TryResolve(
+                        _appContext.Application, options, out target, out resolveError))
+                    {
+                        _notificationService?.ShowWarning(resolveError, "提示");
+                        return;
+                    }
                 }
 
-                if (!TableService.IsSelectionInFirstColumn(selection))
-                {
-                    _notificationService?.ShowWarning("请将光标置于表格左侧单元格！", "提示");
-                    return;
-                }
-
-                tbl = TableService.GetCurrentTable(selection);
-                startRow = selection.Cells[1].RowIndex;
+                tbl = target.Table;
+                startRow = target.RowIndex;
                 if (totalFiles == 0)
                 {
                     _notificationService?.ShowWarning("未找到任何图片文件！", "提示");
@@ -120,6 +129,14 @@ namespace WordTools.Services
                         _escapeMonitor.Cancel();
                         return;
                     }
+                }
+
+                // 写前复核：目标可能已被用户或其它加载项改变，此处之后才开始修改文档。
+                string revalidateError;
+                if (!BatchInsertTargetResolver.TryRevalidate(target, out revalidateError))
+                {
+                    _notificationService?.ShowWarning(revalidateError, "提示");
+                    return;
                 }
 
                 if (options.NeedAutoNumbering)
@@ -238,7 +255,7 @@ namespace WordTools.Services
                 executionContext = new BatchInsertContext(
                     request,
                     tbl,
-                    null,
+                    target.Document,
                     runMode,
                     sourcePath,
                     totalFiles,
@@ -250,6 +267,7 @@ namespace WordTools.Services
                     _appContext,
                     _progressReporter,
                     _escapeMonitor);
+                executionContext.Target = target;
                 executionContext.RowIndex = startRow;
                 executionContext.CurrentNumber = currentNumber;
                 executionContext.IsFirstSeqField = isFirstSeqField;

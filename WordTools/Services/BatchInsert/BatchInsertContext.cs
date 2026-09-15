@@ -46,6 +46,12 @@ namespace WordTools.Services
         public BatchInsertRequest Request { get; }
         public Table Table { get; }
         public Document Document { get; }
+
+        /// <summary>
+        /// 本次运行解析一次并复核过的目标快照。
+        /// Executor 只允许使用它，不得再读取 <c>Application.Selection</c>。
+        /// </summary>
+        public BatchInsertTarget Target { get; set; }
         public string RunMode { get; }
         public string SourcePath { get; }
         public int TotalFiles { get; }

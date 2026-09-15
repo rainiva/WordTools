@@ -37,5 +37,18 @@ namespace WordTools.Services
 
             _coordinator.Run(request);
         }
+
+        /// <summary>
+        /// 使用调用方已解析的目标执行；目标仍会在首次写入前复核。
+        /// </summary>
+        internal void Run(BatchInsertRequest request, BatchInsertTarget target)
+        {
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
+
+            _coordinator.Run(request, target);
+        }
     }
 }

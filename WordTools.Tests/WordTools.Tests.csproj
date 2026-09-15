@@ -58,6 +58,7 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertGroup.cs" Link="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertOptions.cs" Link="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRequest.cs" Link="Services\BatchInsert\BatchInsertRequest.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTarget.cs" Link="Services\BatchInsert\BatchInsertTarget.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreflight.cs" Link="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertMemoryManager.cs" Link="Services\BatchInsert\BatchInsertMemoryManager.cs" />
