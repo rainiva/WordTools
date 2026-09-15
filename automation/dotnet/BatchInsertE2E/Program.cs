@@ -62,6 +62,14 @@ namespace BatchInsertE2E
                     {
                         doc = word.Documents.Open(templatePath);
                         doc.Activate();
+
+                        // 接续用例需要先构造「已有图片行」，再决定光标位置。
+                        if (IsContinuationCase(caseId))
+                        {
+                            PrepareContinuationTable(doc, caseId, assetsRoot);
+                            _continuationPreExistingShapes = doc.InlineShapes.Count;
+                        }
+
                         PrepareSelection(doc, caseId);
 
                         if (IsPreflightCase(caseId))
@@ -74,6 +82,12 @@ namespace BatchInsertE2E
                         }
 
                         var services = BuildServices(wordToolsAssembly, caseId);
+                        if (IsContinuationCase(caseId))
+                        {
+                            // 生产默认是「确认服务缺失即拒绝」，因此自动化必须显式注入替身，
+                            // 并记录是否真的被询问过，而不是让替身默默接受。
+                            AttachRiskConfirmationStub(wordToolsAssembly, services, accept: true);
+                        }
                         if (string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase))
                         {
                             SetQuestionResult(services, DialogResult.Cancel);
@@ -104,14 +118,23 @@ namespace BatchInsertE2E
                         {
                             ApplyAcF02SuccessCount(payload, services);
                         }
+
+                        // 先给出默认通过，再让显式断言有机会把它改回 false；
+                        // 顺序反了会把断言结果覆盖掉（曾导致 cont_ok=false 却 pass=true）。
+                        if (!IsPreflightCase(caseId))
+                        {
+                            payload["pass"] = true;
+                        }
+
                         if (IsNColumnCase(caseId))
                         {
                             ApplyNColumnAssertions(
                                 payload, doc, caseId, ImagesPerRowForCase(caseId), ExpectedImageCountForNColumnCase(caseId), ExpectedNaCountForNColumnCase(caseId));
                         }
-                        if (!IsPreflightCase(caseId))
+                        if (IsContinuationCase(caseId))
                         {
-                            payload["pass"] = true;
+                            ApplyContinuationAssertions(
+                                payload, doc, caseId, _continuationPreExistingShapes, ExpectedNewImagesForContinuationCase(caseId));
                         }
                     }
                     catch (Exception ex)
@@ -199,6 +222,42 @@ namespace BatchInsertE2E
             payload["saved_docx_path"] = SaveOutputDocument(doc, caseId);
         }
 
+        private static int _continuationPreExistingShapes;
+
+        private static List<string> _continuationDownstreamBefore;
+
+        private static object _riskConfirmationStub;
+
+        private static void AttachRiskConfirmationStub(Assembly wordToolsAssembly, object services, bool accept)
+        {
+            if (services == null)
+            {
+                return;
+            }
+
+            var stubType = wordToolsAssembly.GetType(
+                "WordTools.Services.Adapters.CapturingRiskConfirmationService", throwOnError: false);
+            if (stubType == null)
+            {
+                return;
+            }
+
+            var stub = Activator.CreateInstance(stubType, new object[] { accept });
+            services.GetType().GetProperty("RiskConfirmationService")?.SetValue(services, stub, null);
+            _riskConfirmationStub = stub;
+        }
+
+        private static bool RiskConfirmationWasAsked()
+        {
+            if (_riskConfirmationStub == null)
+            {
+                return false;
+            }
+
+            var value = _riskConfirmationStub.GetType().GetProperty("WasAsked")?.GetValue(_riskConfirmationStub, null);
+            return value is bool && (bool)value;
+        }
+
         private static Options ParseArgs(string[] args)
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -254,6 +313,12 @@ namespace BatchInsertE2E
                     outsideTable.Select();
                     return;
                 case "AC-B02":
+                    table.Cell(1, 2).Range.Select();
+                    return;
+                case "AC-CONT-2":
+                case "AC-CONT-NA":
+                case "AC-CONT-REJECT-TEXT":
+                    // 光标落在已有图片行的第 2 列（空白或 N/A 占位）。
                     table.Cell(1, 2).Range.Select();
                     return;
                 default:
@@ -441,6 +506,20 @@ namespace BatchInsertE2E
                     Set("ImagesPerRow", ImagesPerRowForCase(profileCaseId));
                     break;
 
+                case "AC-CONT-2":
+                case "AC-CONT-NA":
+                case "AC-CONT-REJECT-TEXT":
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", false);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", true);
+                    break;
+
                 default:
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
@@ -491,6 +570,224 @@ namespace BatchInsertE2E
                     Path.Combine(folder, "03.jpg"),
                 });
             }
+            else if (string.Equals(profileCaseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase))
+            {
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                });
+            }
+            else if (IsContinuationCase(profileCaseId))
+            {
+                Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
+            }
+        }
+
+        private static bool IsContinuationCase(string caseId)
+        {
+            return caseId != null && caseId.StartsWith("AC-CONT-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int ExpectedNewImagesForContinuationCase(string caseId)
+        {
+            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-CONT-NA", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase)) return 0;
+            return 0;
+        }
+
+        /// <summary>
+        /// 为接续用例准备一张「已有图片行」：第 1 行第 1 列放一张图片，
+        /// 第 2 列按用例放空白 / N/A / 普通文字，并记录下游内容供执行后比对。
+        /// </summary>
+        private static void PrepareContinuationTable(Document doc, string caseId, string assetsRoot)
+        {
+            if (doc.Tables.Count == 0)
+            {
+                return;
+            }
+
+            var table = doc.Tables[1];
+            var imagePath = Path.Combine(assetsRoot, "images", "single", "01.jpg");
+            table.Cell(1, 1).Range.InlineShapes.AddPicture(imagePath);
+
+            if (string.Equals(caseId, "AC-CONT-NA", StringComparison.OrdinalIgnoreCase))
+            {
+                table.Cell(1, 2).Range.Text = "N/A";
+            }
+            else if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase))
+            {
+                table.Cell(1, 2).Range.Text = "hello";
+            }
+
+            _continuationDownstreamBefore = CaptureRowTexts(table, 2);
+        }
+
+        /// <summary>从 fromRow 起逐行记录可见文本，用于验证下游整体下移而不被改动。</summary>
+        private static List<string> CaptureRowTexts(Table table, int fromRow)
+        {
+            var rows = new List<string>();
+            for (var row = fromRow; row <= table.Rows.Count; row++)
+            {
+                var parts = new List<string>();
+                try
+                {
+                    for (var i = 1; i <= table.Rows[row].Cells.Count; i++)
+                    {
+                        parts.Add(Normalize(table.Rows[row].Cells[i].Range.Text));
+                    }
+                }
+                catch
+                {
+                    parts.Add("<unreadable>");
+                }
+
+                rows.Add(string.Join("|", parts.ToArray()));
+            }
+
+            return rows;
+        }
+
+        private static string Normalize(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            return text.Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\a", string.Empty)
+                .Replace("\u0007", string.Empty)
+                .Replace("\u0001", string.Empty)
+                .Trim();
+        }
+
+        /// <summary>接续用例的显式断言：图片数、前置列不变、下游下移且内容一致、不写新 N/A。</summary>
+        private static void ApplyContinuationAssertions(
+            Dictionary<string, object> payload, Document doc, string caseId, int preExistingShapes, int expectedNewImages)
+        {
+            var table = doc.Tables.Count > 0 ? doc.Tables[1] : null;
+            var successCount = ReadInt(payload, "success_count");
+            var inlineShapes = ReadInt(payload, "inline_shape_count");
+
+            var firstCellHasImage = false;
+            var startCellText = string.Empty;
+            var naCount = 0;
+            var downstreamAfter = new List<string>();
+
+            if (table != null)
+            {
+                try
+                {
+                    firstCellHasImage = table.Cell(1, 1).Range.InlineShapes.Count > 0;
+                    startCellText = Normalize(table.Cell(1, 2).Range.Text);
+                    for (var row = 1; row <= table.Rows.Count; row++)
+                    {
+                        for (var i = 1; i <= table.Rows[row].Cells.Count; i++)
+                        {
+                            if (string.Equals(Normalize(table.Rows[row].Cells[i].Range.Text), "N/A", StringComparison.Ordinal))
+                            {
+                                naCount++;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            var expectedShapes = preExistingShapes + expectedNewImages;
+            payload["cont_pre_existing_shapes"] = preExistingShapes;
+            payload["cont_expected_new_images"] = expectedNewImages;
+            payload["cont_first_cell_has_image"] = firstCellHasImage;
+            payload["cont_start_cell_text"] = startCellText;
+            payload["cont_na_count"] = naCount;
+
+            var rejected = string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase);
+            var ok = inlineShapes == expectedShapes && firstCellHasImage && naCount == 0;
+
+            // AC-CONT-2 有 2 张图片、起始列为第 2 列，首行只能放 1 张，
+            // 因此必然会插入 1 个图片行，下游整体下移 1 行。
+            var insertedRows = string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+
+            if (rejected)
+            {
+                // 拒绝路径：不得有任何新图片，且必须给出具体提示。
+                ok = inlineShapes == preExistingShapes
+                    && successCount == 0
+                    && startCellText == "hello"
+                    && HasWarningContaining(payload, "文字");
+                payload["cont_rejected"] = true;
+            }
+            else
+            {
+                ok = ok && successCount == expectedNewImages;
+                payload["cont_rejected"] = false;
+
+                // 下游内容必须整体下移且逐行保持一致。
+                if (table != null && _continuationDownstreamBefore != null)
+                {
+                    downstreamAfter = CaptureRowTexts(table, 2 + insertedRows);
+                    payload["cont_downstream_before"] = _continuationDownstreamBefore;
+                    payload["cont_downstream_after"] = downstreamAfter;
+                    payload["cont_downstream_preserved"] =
+                        string.Join("\u0001", _continuationDownstreamBefore.ToArray())
+                        == string.Join("\u0001", downstreamAfter.ToArray());
+                    ok = ok && (bool)payload["cont_downstream_preserved"];
+                }
+            }
+
+            payload["cont_ok"] = ok;
+            payload["cont_risk_confirmation_asked"] = RiskConfirmationWasAsked();
+
+            // AC-CONT-2 需要中间插行，因此必须真的走到二次确认；
+            // 其余接续用例只填充当前行，不应触发第二次确认。
+            if (string.Equals(caseId, "AC-CONT-2", StringComparison.OrdinalIgnoreCase))
+            {
+                ok = ok && RiskConfirmationWasAsked();
+            }
+            else if (!rejected)
+            {
+                ok = ok && !RiskConfirmationWasAsked();
+            }
+
+            payload["cont_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "continuation assertion failed for {0}: shapes={1} (expected {2}) success={3} startCell='{4}' na={5}",
+                    caseId, inlineShapes, rejected ? preExistingShapes : expectedShapes, successCount, startCellText, naCount);
+            }
+        }
+
+        private static bool HasWarningContaining(Dictionary<string, object> payload, string fragment)
+        {
+            object warnings;
+            if (!payload.TryGetValue("warnings", out warnings) || warnings == null)
+            {
+                return false;
+            }
+
+            var list = warnings as System.Collections.IEnumerable;
+            if (list == null)
+            {
+                return false;
+            }
+
+            foreach (var item in list)
+            {
+                var text = item as string;
+                if (text != null && text.IndexOf(fragment, StringComparison.Ordinal) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>AC-NCOL-* 用例的每行图片数。</summary>

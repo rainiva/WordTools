@@ -32,6 +32,13 @@ NCOL_EXPECTED_NA: dict[str, int] = {
     "AC-NCOL-4-TAIL": 1,
 }
 
+# 接续矩阵（AC-CONT-*）的期望新增图片数；拒绝用例为 0。
+CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
+    "AC-CONT-2": 2,
+    "AC-CONT-NA": 1,
+    "AC-CONT-REJECT-TEXT": 0,
+}
+
 
 def evaluate_host_probe(probe: dict[str, Any], expected_hosts: dict[str, Any]) -> dict[str, Any]:
     word = probe.get("word", {})
@@ -280,6 +287,47 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     expected_images,
                     NCOL_EXPECTED_NA.get(case_id),
                     result.get("last_image_row_cells"),
+                )
+            )
+        return base
+
+    if case_id.startswith("AC-CONT-"):
+        # 接续矩阵：新增图片数、前置列不被改动、下游整体下移且内容一致、不写新 N/A。
+        # 高风险（需要插行）时必须真的走到二次确认；仅填当前行的用例不应触发确认。
+        expected_new = CONTINUATION_EXPECTED_NEW_IMAGES.get(case_id)
+        pre_existing = result.get("cont_pre_existing_shapes")
+        rejected = result.get("cont_rejected") is True
+
+        ok = (
+            result.get("cont_ok") is True
+            and result.get("cont_first_cell_has_image") is True
+            and result.get("cont_na_count") == 0
+        )
+
+        if rejected:
+            ok = ok and success_count == 0 and inline_shape_count == pre_existing
+        else:
+            ok = (
+                ok
+                and success_count == expected_new
+                and inline_shape_count == pre_existing + expected_new
+                and result.get("cont_downstream_preserved") is True
+            )
+
+        if case_id == "AC-CONT-2":
+            ok = ok and result.get("cont_risk_confirmation_asked") is True
+        elif not rejected:
+            ok = ok and result.get("cont_risk_confirmation_asked") is False
+
+        base["pass"] = ok
+        if not ok:
+            base["details"].append(
+                "expected continuation result for {0}: shapes={1}, success={2}, rejected={3}, confirmation_asked={4}".format(
+                    case_id,
+                    inline_shape_count,
+                    success_count,
+                    rejected,
+                    result.get("cont_risk_confirmation_asked"),
                 )
             )
         return base

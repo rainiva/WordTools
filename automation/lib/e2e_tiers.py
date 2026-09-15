@@ -69,6 +69,9 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-NCOL-4",
         "AC-NCOL-3-TAIL",
         "AC-NCOL-4-TAIL",
+        "AC-CONT-2",
+        "AC-CONT-NA",
+        "AC-CONT-REJECT-TEXT",
     }
 )
 
