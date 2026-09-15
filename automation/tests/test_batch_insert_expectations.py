@@ -1,4 +1,37 @@
-from lib.expectations import evaluate_batch_insert_case
+from lib.expectations import (
+    REQUIRED_BATCH_RESULT_AUDIT_FIELDS,
+    evaluate_batch_insert_case,
+    missing_audit_fields,
+)
+
+
+def test_audit_fields_are_detected_when_missing():
+    # Task 3.2 Step 1：结果必须携带可审计字段，否则收据无法区分
+    # 「严格列匹配降级」与「自动加列已启用」，也无法核对 N/A 语义。
+    complete = {field: 0 for field in REQUIRED_BATCH_RESULT_AUDIT_FIELDS}
+    assert missing_audit_fields(complete) == []
+
+    incomplete = dict(complete)
+    incomplete.pop("column_policy")
+    incomplete.pop("replaced_na_count")
+    assert sorted(missing_audit_fields(incomplete)) == ["column_policy", "replaced_na_count"]
+
+
+def test_audit_field_list_covers_ncol_and_continuation_contract():
+    for field in (
+        "images_per_row",
+        "continue_from_cursor",
+        "target_row",
+        "target_column",
+        "target_validation",
+        "inserted_na_count",
+        "replaced_na_count",
+        "inserted_row_count",
+        "column_policy",
+        "execution_mode",
+        "risk_confirmation_required",
+    ):
+        assert field in REQUIRED_BATCH_RESULT_AUDIT_FIELDS
 
 
 def test_evaluate_ac_b03_selected_four_passes():

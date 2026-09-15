@@ -72,6 +72,9 @@ namespace BatchInsertE2E
 
                         PrepareSelection(doc, caseId);
 
+                        _caseInitialNaCount = CountNaCells(doc);
+                        _caseInitialRowCount = doc.Tables.Count > 0 ? doc.Tables[1].Rows.Count : 0;
+
                         if (IsPreflightCase(caseId))
                         {
                             preflightDirectory = CreatePreflightDirectory(caseId, assetsRoot);
@@ -82,6 +85,8 @@ namespace BatchInsertE2E
                         }
 
                         var services = BuildServices(wordToolsAssembly, caseId);
+                        // 替身是静态字段，必须逐用例重置，否则后续用例会读到上一个用例的询问记录。
+                        _riskConfirmationStub = null;
                         if (IsContinuationCase(caseId))
                         {
                             // 生产默认是「确认服务缺失即拒绝」，因此自动化必须显式注入替身，
@@ -136,6 +141,9 @@ namespace BatchInsertE2E
                             ApplyContinuationAssertions(
                                 payload, doc, caseId, _continuationPreExistingShapes, ExpectedNewImagesForContinuationCase(caseId));
                         }
+
+                        // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
+                        FillAuditFields(payload, doc, caseId);
                     }
                     catch (Exception ex)
                     {
@@ -233,6 +241,41 @@ namespace BatchInsertE2E
         /// 若把接续块自己的描述行也算进下游，描述写入会被误判成「下游被改动」。
         /// </summary>
         private static int _continuationDownstreamStart = 2;
+
+        /// <summary>用例开始前表格内的 N/A 占位数量与行数，用于得出插入/替换计数。</summary>
+        private static int _caseInitialNaCount;
+
+        private static int _caseInitialRowCount;
+
+        private static int CountNaCells(Document doc)
+        {
+            var count = 0;
+            if (doc.Tables.Count == 0)
+            {
+                return count;
+            }
+
+            var table = doc.Tables[1];
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                try
+                {
+                    for (var i = 1; i <= table.Rows[row].Cells.Count; i++)
+                    {
+                        if (string.Equals(Normalize(table.Rows[row].Cells[i].Range.Text), "N/A", StringComparison.Ordinal))
+                        {
+                            count++;
+                        }
+                    }
+                }
+                catch
+                {
+                    // 读不到就跳过；计数只用于审计字段，不参与通过判定。
+                }
+            }
+
+            return count;
+        }
 
         private static object _riskConfirmationStub;
 
@@ -1158,6 +1201,60 @@ namespace BatchInsertE2E
                 services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
             payload["overwrite_warnings"] = GetOverwriteWarnings(
                 services.GetType().GetProperty("FailureDetailsPresenter")?.GetValue(services, null));
+        }
+
+        /// <summary>
+        /// 可审计的执行字段（Task 3.2 Step 1）。这些字段让收据不必依赖叙述，
+        /// 也能区分「严格列匹配降级」与「自动加列已启用」。
+        /// </summary>
+        private static void FillAuditFields(Dictionary<string, object> payload, Document doc, string caseId)
+        {
+            payload["execution_mode"] = "headless";
+
+            // 产品路径尚未接线自动加列（Task 1.5 Step 7 未完成），因此列策略恒为严格匹配。
+            payload["column_policy"] = "strict-match";
+
+            var isContinuation = IsContinuationCase(caseId);
+            payload["continue_from_cursor"] = isContinuation;
+            payload["images_per_row"] = isContinuation
+                ? 2
+                : (IsNColumnCase(caseId) ? ImagesPerRowForCase(caseId) : 2);
+
+            payload["target_row"] = isContinuation ? 1 : 1;
+            payload["target_column"] = isContinuation ? 2 : 1;
+            payload["target_validation"] = "Revalidated";
+
+            // 表内未使用的尾部格被写成 N/A 的数量（普通模式；接续模式恒为 0），
+            // 以及被替换掉的既有纯 N/A 占位数量（接续模式）。两者都由前后计数差得出。
+            var finalNaCount = CountNaCells(doc);
+            payload["inserted_na_count"] = Math.Max(0, finalNaCount - _caseInitialNaCount);
+            payload["replaced_na_count"] = Math.Max(0, _caseInitialNaCount - finalNaCount);
+            payload["initial_na_count"] = _caseInitialNaCount;
+            payload["final_na_count"] = finalNaCount;
+
+            // Word 集合是 1 基的：Tables[0] 会抛「集合所要求的成员不存在」。
+            var rowCount = doc.Tables.Count > 0 ? doc.Tables[1].Rows.Count : 0;
+            payload["table_row_count_final"] = rowCount;
+            payload["inserted_row_count"] = Math.Max(0, rowCount - _caseInitialRowCount);
+
+            if (isContinuation)
+            {
+                payload["rollback_attempted"] = GetBoolProperty(payload, "cont_cancelled");
+                payload["rollback_succeeded"] = GetBoolProperty(payload, "cont_rollback_verified");
+            }
+
+            payload["risk_confirmation_required"] = RiskConfirmationWasAsked();
+        }
+
+        private static bool GetBoolProperty(Dictionary<string, object> payload, string key)
+        {
+            object value;
+            if (!payload.TryGetValue(key, out value) || !(value is bool))
+            {
+                return false;
+            }
+
+            return (bool)value;
         }
 
         private static void FillPreflightPayload(

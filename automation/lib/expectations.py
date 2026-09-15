@@ -44,6 +44,27 @@ CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
 # 需要中间插行的接续用例：必须真的走到高风险二次确认。
 CONTINUATION_INSERTS_ROWS = frozenset({"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC"})
 
+# Task 3.2 Step 1 要求的可审计字段：每份 headless 结果都必须携带。
+# 这些字段让收据能区分「严格列匹配降级」与「自动加列已启用」，并核对 N/A 插入/替换语义。
+REQUIRED_BATCH_RESULT_AUDIT_FIELDS = (
+    "images_per_row",
+    "continue_from_cursor",
+    "target_row",
+    "target_column",
+    "target_validation",
+    "inserted_na_count",
+    "replaced_na_count",
+    "inserted_row_count",
+    "column_policy",
+    "execution_mode",
+    "risk_confirmation_required",
+)
+
+
+def missing_audit_fields(result: dict[str, Any]) -> list[str]:
+    """返回结果中缺失的审计字段名（空列表表示齐全）。"""
+    return [field for field in REQUIRED_BATCH_RESULT_AUDIT_FIELDS if field not in result]
+
 
 def evaluate_host_probe(probe: dict[str, Any], expected_hosts: dict[str, Any]) -> dict[str, Any]:
     word = probe.get("word", {})
