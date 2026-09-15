@@ -29,6 +29,7 @@ namespace BatchInsertUIE2E
         private static readonly TimeSpan EnabledWaitTimeout = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan UiaProbeTimeout = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan WatchdogTimeout = TimeSpan.FromSeconds(150);
+        private static readonly TimeSpan DesktopAvailabilityWindow = TimeSpan.FromSeconds(10);
 
         internal static void StartWatchdog(Dictionary<string, object> payload, UiCasePlan plan)
         {
@@ -154,8 +155,28 @@ namespace BatchInsertUIE2E
 
             // 前台不可用时（工作站锁定 / 安全桌面）「前台 3 秒」门禁无法执行：
             // 尽早收尾并如实标注，避免把环境限制误报成产品缺陷。
-            var desktopAvailable = NativeUi.IsInteractiveDesktopAvailable() && !NativeUi.IsLockScreenForeground();
+            // 锁定会话的锁屏窗口会短暂出现/消失（显示器休眠、输入唤醒等），
+            // 因此先给一小段重试窗口，避免把瞬时状态当成长期不可用。
+            var desktopAvailable = false;
+            var desktopSamples = new List<string>();
+            var desktopDeadline = DateTime.UtcNow.Add(DesktopAvailabilityWindow);
+            while (true)
+            {
+                var inputDesktop = NativeUi.IsInteractiveDesktopAvailable();
+                var lockScreen = NativeUi.IsLockScreenForeground();
+                desktopSamples.Add(
+                    string.Format("{0:HH:mm:ss.fff}:input={1},lockScreen={2}", DateTime.Now, inputDesktop, lockScreen));
+                desktopAvailable = inputDesktop && !lockScreen;
+                if (desktopAvailable || DateTime.UtcNow >= desktopDeadline)
+                {
+                    break;
+                }
+
+                Thread.Sleep(1000);
+            }
+
             payload["risk_desktop_available"] = desktopAvailable;
+            payload["risk_desktop_samples"] = desktopSamples;
             if (!desktopAvailable)
             {
                 payload["risk_confirm_error"] =

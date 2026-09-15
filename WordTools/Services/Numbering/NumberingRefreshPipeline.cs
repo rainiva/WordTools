@@ -14,6 +14,134 @@ namespace WordTools.Services
     /// </summary>
     internal static class NumberingRefreshPipeline
     {
+        /// <summary>
+        /// 把 COM 表格读成纯快照，交给 <see cref="NumberingRefreshPlanner"/>。
+        /// 读不到的格子（合并单元格等）不放入快照，因此不会参与编号——绝不猜测。
+        /// </summary>
+        private static NumberingRefreshPlan TryCreateRefreshPlan(Table tbl, int totalRows, int colCount)
+        {
+            try
+            {
+                var rows = new List<NumberingRefreshRowSnapshot>(totalRows);
+                for (int row = 1; row <= totalRows; row++)
+                {
+                    var cells = new List<NumberingRefreshCellSnapshot>(colCount);
+                    for (int col = 1; col <= colCount; col++)
+                    {
+                        try
+                        {
+                            Cell cell = tbl.Cell(row, col);
+                            bool hasImage = cell.Range.InlineShapes.Count > 0;
+                            int? number = NumberingScanService.ExtractNumberFromCell(cell);
+                            bool native = NumberingFormatClassifier.Classify(
+                                NumberingScanService.CollectFormatSignals(cell)) == NumberingFormat.Native;
+                            cells.Add(new NumberingRefreshCellSnapshot(col, hasImage, number, native));
+                        }
+                        catch (Exception ex)
+                        {
+                            SafeIgnore(ex, "读取编号刷新快照失败");
+                        }
+                    }
+
+                    rows.Add(new NumberingRefreshRowSnapshot(row, cells));
+                }
+
+                return NumberingRefreshPlanner.CreatePlan(rows, colCount);
+            }
+            catch (Exception ex)
+            {
+                SafeIgnore(ex, "构建编号刷新计划失败，回退既有路径");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 按计划执行编号写入。光标之前的参与格只计入序号、不落笔；
+        /// 文本编号已正确的格子直接跳过，原生编号则必须逐格写入以免列表值错位。
+        /// </summary>
+        private static void ExecuteRefreshPlan(
+            Table tbl,
+            Document doc,
+            NumberingRefreshPlan plan,
+            int scanStart,
+            Application app,
+            Action<string> progressCallback,
+            NumberingOperationResult result,
+            DateTime startTime)
+        {
+            var useNativeNumbering = plan.HasNativeNumbering;
+            var pending = new List<NumberingRefreshTarget>();
+            foreach (var target in plan.Targets)
+            {
+                if (target.RowIndex < scanStart)
+                {
+                    continue;
+                }
+
+                if (!useNativeNumbering && !target.NeedsWrite)
+                {
+                    continue;
+                }
+
+                pending.Add(target);
+            }
+
+            if (pending.Count == 0)
+            {
+                progressCallback?.Invoke(string.Format("编号已是最新，无需更新 (计划路径, 耗时 {0:F2}s)",
+                    (DateTime.Now - startTime).TotalSeconds));
+                return;
+            }
+
+            NativeNumberingWriteSession nativeSession = null;
+            if (useNativeNumbering)
+            {
+                try
+                {
+                    nativeSession = new NativeNumberingWriteSession(doc, pending[0].Number);
+                }
+                catch (Exception ex)
+                {
+                    result.RecordFailure("创建原生编号会话失败: " + ex.Message);
+                    return;
+                }
+            }
+
+            try { if (app != null) app.ScreenUpdating = true; } catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+            progressCallback?.Invoke("正在更新编号...");
+            System.Windows.Forms.Application.DoEvents();
+            try { if (app != null) app.ScreenUpdating = false; } catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+
+            foreach (var target in pending)
+            {
+                try
+                {
+                    string writeError;
+                    if (!NumberingWriteService.UpdateCellNumber(
+                        tbl.Cell(target.RowIndex, target.ColumnIndex),
+                        target.Number,
+                        nativeSession,
+                        NumberingScanService.CollectFormatSignals,
+                        out writeError))
+                    {
+                        result.RecordFailure(string.Format("第 {0} 行第 {1} 列：{2}",
+                            target.RowIndex, target.ColumnIndex, writeError ?? "编号更新失败"));
+                        continue;
+                    }
+
+                    result.RecordSuccess();
+                }
+                catch (Exception ex)
+                {
+                    result.RecordFailure(string.Format("第 {0} 行第 {1} 列：{2}",
+                        target.RowIndex, target.ColumnIndex, ex.Message));
+                }
+            }
+
+            progressCallback?.Invoke(string.Format("编号刷新完成！(计划路径, 更新{0}个编号, 耗时{1:F2}s)",
+                result.Succeeded, (DateTime.Now - startTime).TotalSeconds));
+        }
+
         private static void SafeIgnore(Exception ex, string context)
         {
             Debug.WriteLine($"{context}: {ex.Message}");
@@ -75,6 +203,18 @@ namespace WordTools.Services
                 progressCallback?.Invoke(string.Format("从第 {0} 行开始检查编号...", scanStart));
                 System.Windows.Forms.Application.DoEvents();
                 try { if (app != null) app.ScreenUpdating = false; } catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
+
+                // === Step 0: 纯计划器（计划 Task 2.4 Step 3）===
+                // 既有逻辑以「第 1 列是否有编号」判定描述行，编号从第 2/3/4 列开始的部分描述行
+                // 会被整体跳过（实测为空操作）。这里先按「图片 → 描述」配对算出待更新的行列坐标，
+                // 本管线只负责执行该计划；计划无法解释的表格（没有图片行、或存在无图片的孤立编号）
+                // 仍回退到下面的既有路径，保持历史清理行为。
+                var refreshPlan = TryCreateRefreshPlan(tbl, totalRows, colCount);
+                if (refreshPlan != null && refreshPlan.HasImageRows && !refreshPlan.HasStrayNumbering)
+                {
+                    ExecuteRefreshPlan(tbl, doc, refreshPlan, scanStart, app, progressCallback, result, startTime);
+                    return result;
+                }
 
                 // === 快速路径尝试：跳过 InlineShapes 扫描，直接扫描编号行 ===
                 // 阶段 A：直接扫描编号行（替代 InlineShapes + imageRow 方式）

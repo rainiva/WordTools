@@ -1802,12 +1802,9 @@ namespace BatchInsertE2E
                 // 构造计划 Step 2 要求的「部分描述行」：前两列没有图片（先删图片再清描述格），
                 // 于是刷新时这两列的描述格不得被补写编号（缺失图片对应格不编号）。
                 //
-                // 现状（2026-09-15 实测）：生产 NumberingRefreshPipeline 对「编号从第 3 列开始」
-                // 的部分描述行是**空操作**——before/after 完全一致（3、9 未修），也没有刷新完成提示。
-                // 也就是说计划 Step 2 的这一项**尚未通过**，按 Step 3 的条件分支应当先落
-                // 纯 NumberingRefreshPlanner（按图片/描述快照决定待更新坐标）再让 Pipeline 执行计划。
-                // 因此本用例暂不加入 e2e_tiers 的档位集合：它会如实判失败，加入档位只会让档位变红，
-                // 但不能替代修好产品行为。复现命令见收据 2.6i。
+                // 该用例在引入纯 NumberingRefreshPlanner 之前是失败的：旧管线以「第 1 列是否有编号」
+                // 判定描述行，编号从第 3 列开始的部分行被整体跳过（空操作）。
+                // 现在由计划器按「图片 → 描述」配对推导坐标，本用例已随 standard 档位一起跑。
                 for (var col = 1; col <= 2; col++)
                 {
                     var imageRange = table.Cell(1, col).Range;
@@ -1867,15 +1864,48 @@ namespace BatchInsertE2E
             var refreshMethod = pipelineType.GetMethod(
                 "RefreshTableNumberingWithResult",
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            var refreshArgs = new object[] { table, doc, 2, null };
-            refreshMethod.Invoke(null, refreshArgs);
+            // 传进度回调并接住返回值：这样「刷新真的写了几个编号、有没有失败」
+            // 来自生产结果对象本身，而不是靠通知文案猜。
+            var progressMessages = new List<string>();
+            var refreshArgs = new object[]
+            {
+                table,
+                doc,
+                2,
+                (Action<string>)(message => progressMessages.Add(message ?? string.Empty)),
+            };
+            var refreshResult = refreshMethod.Invoke(null, refreshArgs);
 
             payload["num_after_refresh"] = ReadLeadingNumbers(table);
             payload["num_description_texts_after"] = ReadDescriptionRowTexts(table);
-            payload["num_refresh_result"] = refreshArgs[3] == null ? "invoked" : "invoked";
+            payload["num_refresh_result"] = refreshResult == null ? "null" : "invoked";
+            payload["num_refresh_progress"] = progressMessages;
+            payload["num_refresh_attempted"] = GetIntProperty(refreshResult, "Attempted");
+            payload["num_refresh_succeeded"] = GetIntProperty(refreshResult, "Succeeded");
+            payload["num_refresh_failure_count"] = CountFailures(refreshResult);
             payload["num_descriptions_after"] = CaptureRowTexts(table, 2).Count > 0
                 ? Normalize(table.Cell(2, 1).Range.Text)
                 : string.Empty;
+        }
+
+        /// <summary>读取编号刷新结果的失败条数（Failures 列表），结果对象缺失时返回 0。</summary>
+        private static int CountFailures(object refreshResult)
+        {
+            if (refreshResult == null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                var failures = refreshResult.GetType().GetProperty("Failures")?.GetValue(refreshResult, null)
+                    as System.Collections.IList;
+                return failures == null ? 0 : failures.Count;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         private static void ApplyNumberingAssertions(Dictionary<string, object> payload, string caseId)
@@ -2006,14 +2036,18 @@ namespace BatchInsertE2E
                 }
             }
 
-            var refreshSeen = GetBoolProperty(payload, "refresh_success_seen");
+            // 刷新必须真的执行了写入且没有失败项——证据来自生产 NumberingOperationResult，
+            // 不是通知文案（本用例不经过 NumberingRefreshService 的通知路径）。
+            var refreshAttempted = ReadInt(payload, "num_refresh_attempted");
+            var refreshFailures = ReadInt(payload, "num_refresh_failure_count");
+            var refreshOk = refreshAttempted > 0 && refreshFailures == 0;
             var ok = columns == 4
                 && imageColumns.Count == 2
                 && imagesNumbered
                 && notNumberedWithoutImage
                 && sequential
                 && textsPreserved
-                && refreshSeen;
+                && refreshOk;
 
             payload["num_partial_image_columns"] = imageColumns;
             payload["num_partial_numbered_columns"] = numberedColumns;
@@ -2022,18 +2056,24 @@ namespace BatchInsertE2E
             payload["num_partial_numbers_sequential"] = sequential;
             payload["num_partial_number_sequences"] = sequences;
             payload["num_partial_texts_preserved"] = textsPreserved;
+            payload["num_partial_refresh_ok"] = refreshOk;
+            // 与 4 列用例共用期望层字段，避免两套判定口径。
+            payload["num_description_row_after"] = sequences.ConvertAll(number => number.ToString());
+            payload["num_repaired_first_row"] = imagesNumbered && notNumberedWithoutImage && sequential;
+            payload["num_description_preserved"] = textsPreserved;
             payload["num_ok"] = ok;
             if (!ok)
             {
                 payload["pass"] = false;
                 payload["error"] = string.Format(
-                    "partial numbering refresh assertion failed: imageColumns=[{0}] numberedColumns=[{1}] unnumberedImageColumns=[{2}] sequences=[{3}] textsPreserved={4} refreshSeen={5}",
+                    "partial numbering refresh assertion failed: imageColumns=[{0}] numberedColumns=[{1}] unnumberedImageColumns=[{2}] sequences=[{3}] textsPreserved={4} refreshAttempted={5} refreshFailures={6}",
                     string.Join(",", imageColumns),
                     string.Join(",", numberedColumns),
                     string.Join(",", unnumberedImageColumns),
                     string.Join(",", sequences),
                     textsPreserved,
-                    refreshSeen);
+                    refreshAttempted,
+                    refreshFailures);
             }
         }
 

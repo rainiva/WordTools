@@ -252,11 +252,25 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             and result.get("num_repaired_first_row") is True
             and result.get("num_description_preserved") is True
         )
+        if case_id == "AC-NUM-PARTIAL":
+            # 部分描述行（编号从第 3 列开始）：无图片的格子不得有编号，
+            # 有图片的格子编号必须连续，且必须真的执行了写入。
+            partial_ok = (
+                result.get("num_partial_no_number_without_image") is True
+                and result.get("num_partial_numbers_sequential") is True
+                and result.get("num_partial_texts_preserved") is True
+                and len(result.get("num_partial_unnumbered_image_columns") or []) == 0
+                and int(result.get("num_refresh_attempted", 0)) > 0
+                and int(result.get("num_refresh_failure_count", 0)) == 0
+            )
+            ok = ok and partial_ok
         base["pass"] = ok
         if not ok:
             base["details"].append(
-                "expected 4-column numbering refresh to repair a corrupted number; columns={0} after={1}".format(
-                    result.get("num_columns"), result.get("num_description_row_after")))
+                "expected 4-column numbering refresh to repair a corrupted number; columns={0} after={1} partial={2}".format(
+                    result.get("num_columns"),
+                    result.get("num_description_row_after"),
+                    result.get("num_partial_number_sequences")))
         return base
 
     if case_id.startswith("AC-STRUCT-"):
