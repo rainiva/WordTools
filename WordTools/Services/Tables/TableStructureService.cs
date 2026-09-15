@@ -191,7 +191,7 @@ namespace WordTools.Services.Tables
                 return false;
             }
 
-            result = TableStructureChangeResult.Success(beforeRowCount, afterRowCount);
+            result = TableStructureChangeResult.SuccessRows(beforeRowCount, afterRowCount);
             return true;
         }
     }

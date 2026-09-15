@@ -242,6 +242,26 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         return base
 
+    if case_id.startswith("AC-STRUCT-"):
+        # 生产路径结构复验（Task 1.5 Step 7）：由 E2E 直接调用生产结构服务与恢复适配器，
+        # 期望层只复核 struct_ok 与关键拒绝码，避免两套判定漂移。
+        expected_codes = {
+            "AC-STRUCT-REJECT-DELETE": "COLUMN_DELETE_FORBIDDEN",
+            "AC-STRUCT-REJECT-STRICT": "COLUMN_COUNT_MISMATCH",
+        }
+        ok = result.get("struct_ok") is True
+        if case_id in expected_codes:
+            ok = ok and result.get("struct_shrink_code" if case_id.endswith("DELETE") else "struct_strict_code") == expected_codes[case_id]
+        if case_id == "AC-STRUCT-ROLLBACK":
+            ok = ok and result.get("struct_restored") is True and result.get("struct_rollback_ok") is True
+
+        base["pass"] = ok
+        if not ok:
+            base["details"].append(
+                "expected production structure verification for {0}; got struct_ok={1}".format(
+                    case_id, result.get("struct_ok")))
+        return base
+
     if case_id == "AC-B01":
         ok = inline_shape_count == 0 and any("请先选中一个表格" in w for w in warnings)
         base["pass"] = ok

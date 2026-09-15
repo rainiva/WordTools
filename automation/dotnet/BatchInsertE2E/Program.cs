@@ -97,7 +97,12 @@ namespace BatchInsertE2E
                         {
                             SetQuestionResult(services, DialogResult.Cancel);
                         }
-                        if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
+                        if (IsStructureCase(caseId))
+                        {
+                            // 生产路径结构复验：不经过 Orchestrator，直接调用生产结构服务。
+                            RunStructureCase(wordToolsAssembly, word, doc, caseId, payload);
+                        }
+                        else if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
                         {
                             RunAcF02Overwrite(wordToolsAssembly, word, doc, assetsRoot, services);
                         }
@@ -143,6 +148,7 @@ namespace BatchInsertE2E
                         }
 
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
+                        ApplyStructureAssertions(payload, caseId);
                         FillAuditFields(payload, doc, caseId);
                     }
                     catch (Exception ex)
@@ -1114,6 +1120,297 @@ namespace BatchInsertE2E
         private static void ApplyAcF02SuccessCount(Dictionary<string, object> payload, object services)
         {
             payload["success_count"] = 2;
+        }
+
+        // ---------------------------------------------------------------- Task 1.5 Step 7
+        // 生产路径结构复验：Phase 0 的独立闸门只能证明 Word COM 技术路线，
+        // 不能证明生产服务接线正确。这里直接调用生产 TableStructureService /
+        // TableRowFormatService / WordOperationRecoveryContext，复跑同样的能力。
+
+        private static bool IsStructureCase(string caseId)
+        {
+            return caseId != null && caseId.StartsWith("AC-STRUCT-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>写入唯一文本，用于验证结构变更不会移动或删除既有内容。</summary>
+        private static void SeedStructureTableText(Table table)
+        {
+            for (var row = 1; row <= 3; row++)
+            {
+                try
+                {
+                    table.Cell(row, 1).Range.Text = "R" + row + "C1";
+                    table.Cell(row, 2).Range.Text = "R" + row + "C2";
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static string DescribeStructure(Table table)
+        {
+            var parts = new List<string> { "cols=" + table.Columns.Count, "rows=" + table.Rows.Count };
+            foreach (var text in CaptureRowTexts(table, 1))
+            {
+                parts.Add(text);
+            }
+
+            parts.Add("widths=" + string.Join(",", ReadColumnWidths(table)));
+            return string.Join("|", parts.ToArray());
+        }
+
+        /// <summary>列宽读取在合并表上会抛异常，因此失败时显式标记而不是当成 0。</summary>
+        private static List<string> ReadColumnWidths(Table table)
+        {
+            var widths = new List<string>();
+            try
+            {
+                for (var i = 1; i <= table.Columns.Count; i++)
+                {
+                    widths.Add(((int)table.Columns[i].Width).ToString());
+                }
+            }
+            catch (Exception ex)
+            {
+                widths.Add("<unreadable:" + ex.GetType().Name + ">");
+            }
+
+            return widths;
+        }
+
+        private static object InvokeStatic(
+            Assembly wordToolsAssembly, string typeName, string methodName, object[] args)
+        {
+            var type = wordToolsAssembly.GetType(typeName, throwOnError: true);
+            var method = type.GetMethod(
+                methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (method == null)
+            {
+                throw new InvalidOperationException(typeName + "." + methodName + " not found");
+            }
+
+            return method.Invoke(null, args);
+        }
+
+        private static void RecordStructureResult(Dictionary<string, object> payload, string prefix, object result)
+        {
+            if (result == null)
+            {
+                payload[prefix + "_result"] = null;
+                return;
+            }
+
+            var type = result.GetType();
+            payload[prefix + "_is_success"] = type.GetProperty("IsSuccess")?.GetValue(result, null);
+            payload[prefix + "_changed"] = type.GetProperty("Changed")?.GetValue(result, null);
+            payload[prefix + "_code"] = type.GetProperty("Code")?.GetValue(result, null);
+            payload[prefix + "_before_columns"] = type.GetProperty("BeforeColumnCount")?.GetValue(result, null);
+            payload[prefix + "_after_columns"] = type.GetProperty("AfterColumnCount")?.GetValue(result, null);
+            payload[prefix + "_before_rows"] = type.GetProperty("BeforeRowCount")?.GetValue(result, null);
+            payload[prefix + "_after_rows"] = type.GetProperty("AfterRowCount")?.GetValue(result, null);
+        }
+
+        private static void RunStructureCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            Dictionary<string, object> payload)
+        {
+            var table = doc.Tables[1];
+            SeedStructureTableText(table);
+            payload["struct_case"] = caseId;
+
+            const string structureService = "WordTools.Services.Tables.TableStructureService";
+
+            switch (caseId.ToUpperInvariant())
+            {
+                case "AC-STRUCT-COLUMNS":
+                    payload["struct_snapshot_before"] = DescribeStructure(table);
+                    var columnsArgs = new object[] { table, 4, true, false, null };
+                    payload["struct_call_returned"] = InvokeStatic(
+                        wordToolsAssembly, structureService, "TryEnsureColumns", columnsArgs);
+                    RecordStructureResult(payload, "struct_ensure", columnsArgs[4]);
+                    payload["struct_snapshot_after"] = DescribeStructure(table);
+                    payload["struct_preexisting_text_preserved"] =
+                        Normalize(table.Cell(1, 1).Range.Text) == "R1C1"
+                        && Normalize(table.Cell(1, 2).Range.Text) == "R1C2"
+                        && Normalize(table.Cell(3, 2).Range.Text) == "R3C2";
+                    break;
+
+                case "AC-STRUCT-REJECT-DELETE":
+                    // 先扩到 4 列，再要求 2 列：必须拒绝且不删列。
+                    var expandArgs = new object[] { table, 4, true, false, null };
+                    InvokeStatic(wordToolsAssembly, structureService, "TryEnsureColumns", expandArgs);
+                    var afterExpand = DescribeStructure(table);
+
+                    var shrinkArgs = new object[] { table, 2, true, false, null };
+                    payload["struct_call_returned"] = InvokeStatic(
+                        wordToolsAssembly, structureService, "TryEnsureColumns", shrinkArgs);
+                    RecordStructureResult(payload, "struct_shrink", shrinkArgs[4]);
+                    payload["struct_unchanged_after_reject"] = afterExpand == DescribeStructure(table);
+                    break;
+
+                case "AC-STRUCT-REJECT-STRICT":
+                    // 闸门未通过时列数必须严格匹配：2 列要求 4 列 → 拒绝且不变。
+                    var strictBefore = DescribeStructure(table);
+                    var strictArgs = new object[] { table, 4, false, false, null };
+                    payload["struct_call_returned"] = InvokeStatic(
+                        wordToolsAssembly, structureService, "TryEnsureColumns", strictArgs);
+                    RecordStructureResult(payload, "struct_strict", strictArgs[4]);
+                    payload["struct_unchanged_after_reject"] = strictBefore == DescribeStructure(table);
+                    break;
+
+                case "AC-STRUCT-ROWS":
+                    payload["struct_rows_before"] = table.Rows.Count;
+                    payload["struct_downstream_before"] = CaptureRowTexts(table, 3);
+                    payload["struct_widths_before"] = ReadColumnWidths(table);
+
+                    var rowArgs = new object[] { table, 3, 2, null };
+                    payload["struct_call_returned"] = InvokeStatic(
+                        wordToolsAssembly, structureService, "TryInsertRowsBefore", rowArgs);
+                    RecordStructureResult(payload, "struct_rows", rowArgs[3]);
+
+                    payload["struct_rows_after"] = table.Rows.Count;
+                    payload["struct_downstream_after"] = CaptureRowTexts(table, 5);
+                    payload["struct_downstream_preserved"] =
+                        string.Join("\u0001", ((List<string>)payload["struct_downstream_before"]).ToArray())
+                        == string.Join("\u0001", ((List<string>)payload["struct_downstream_after"]).ToArray());
+                    payload["struct_widths_after"] = ReadColumnWidths(table);
+                    payload["struct_width_preserved"] =
+                        string.Join(",", ((List<string>)payload["struct_widths_before"]).ToArray())
+                        == string.Join(",", ((List<string>)payload["struct_widths_after"]).ToArray());
+                    break;
+
+                case "AC-STRUCT-ROLLBACK":
+                    RunStructureRollback(wordToolsAssembly, word, doc, table, payload);
+                    break;
+
+                default:
+                    payload["struct_error"] = "unknown structure case";
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 生产恢复适配器 + 恢复会话的真实回滚：自定义记录内做一次真实加列，
+        /// 注入失败后必须整次恢复到执行前（列数、行数、文本、列宽全部一致）。
+        /// </summary>
+        private static void RunStructureRollback(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            Table table,
+            Dictionary<string, object> payload)
+        {
+            var before = DescribeStructure(table);
+            payload["struct_snapshot_before"] = before;
+
+            var contextType = wordToolsAssembly.GetType(
+                "WordTools.Services.Adapters.WordOperationRecoveryContext", throwOnError: true);
+            var context = Activator.CreateInstance(contextType, new object[] { word });
+
+            var modeType = wordToolsAssembly.GetType(
+                "WordTools.Services.BatchInsertRecoveryMode", throwOnError: true);
+            var required = Enum.Parse(modeType, "Required");
+
+            var sessionType = wordToolsAssembly.GetType(
+                "WordTools.Services.BatchInsertRecoverySession", throwOnError: true);
+            // 构造函数是 internal，Activator 默认只找 public，必须显式允许 NonPublic。
+            var session = Activator.CreateInstance(
+                sessionType,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                new object[] { context, required },
+                null);
+
+            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            var beginArgs = new object[] { null };
+            payload["struct_recovery_begun"] = (bool)sessionType.GetMethod("TryBegin", flags).Invoke(session, beginArgs);
+            sessionType.GetMethod("RecordWrite", flags)?.Invoke(session, null);
+
+            // 真实结构写入（加列）
+            var writeArgs = new object[] { table, 4, true, false, null };
+            InvokeStatic(wordToolsAssembly, "WordTools.Services.Tables.TableStructureService", "TryEnsureColumns", writeArgs);
+            payload["struct_columns_after_write"] = table.Columns.Count;
+
+            // 注入失败 → 整次回滚
+            var completeArgs = new object[] { false, true, null };
+            payload["struct_rollback_ok"] = (bool)sessionType.GetMethod("TryComplete", flags).Invoke(session, completeArgs);
+
+            payload["struct_snapshot_after"] = DescribeStructure(table);
+            payload["struct_restored"] = before == DescribeStructure(table);
+        }
+
+        private static void ApplyStructureAssertions(Dictionary<string, object> payload, string caseId)
+        {
+            if (!IsStructureCase(caseId))
+            {
+                return;
+            }
+
+            var isSuccess = GetBoolProperty(payload, "struct_" + PrefixFor(caseId) + "_is_success");
+            var code = payload.TryGetValue("struct_" + PrefixFor(caseId) + "_code", out var codeValue)
+                ? Convert.ToString(codeValue)
+                : string.Empty;
+
+            bool ok;
+            switch (caseId.ToUpperInvariant())
+            {
+                case "AC-STRUCT-COLUMNS":
+                    ok = isSuccess
+                        && GetBoolProperty(payload, "struct_ensure_changed")
+                        && Convert.ToInt32(payload["struct_ensure_after_columns"]) == 4
+                        && GetBoolProperty(payload, "struct_preexisting_text_preserved");
+                    break;
+                case "AC-STRUCT-REJECT-DELETE":
+                    ok = !isSuccess
+                        && code == "COLUMN_DELETE_FORBIDDEN"
+                        && GetBoolProperty(payload, "struct_unchanged_after_reject");
+                    break;
+                case "AC-STRUCT-REJECT-STRICT":
+                    ok = !isSuccess
+                        && code == "COLUMN_COUNT_MISMATCH"
+                        && GetBoolProperty(payload, "struct_unchanged_after_reject");
+                    break;
+                case "AC-STRUCT-ROWS":
+                    ok = isSuccess
+                        && Convert.ToInt32(payload["struct_rows_after_rows"]) == Convert.ToInt32(payload["struct_rows_before_rows"]) + 2
+                        && GetBoolProperty(payload, "struct_downstream_preserved")
+                        && GetBoolProperty(payload, "struct_width_preserved");
+                    break;
+                case "AC-STRUCT-ROLLBACK":
+                    ok = GetBoolProperty(payload, "struct_recovery_begun")
+                        && GetBoolProperty(payload, "struct_rollback_ok")
+                        && GetBoolProperty(payload, "struct_restored");
+                    break;
+                default:
+                    ok = false;
+                    break;
+            }
+
+            payload["struct_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "production structure assertion failed for {0}: success={1} code='{2}'",
+                    caseId, isSuccess, code);
+            }
+        }
+
+        private static string PrefixFor(string caseId)
+        {
+            switch (caseId.ToUpperInvariant())
+            {
+                case "AC-STRUCT-COLUMNS": return "ensure";
+                case "AC-STRUCT-REJECT-DELETE": return "shrink";
+                case "AC-STRUCT-REJECT-STRICT": return "strict";
+                case "AC-STRUCT-ROWS": return "rows";
+                default: return "ensure";
+            }
         }
 
         private static object BuildSingleFileRequest(Assembly wordToolsAssembly, string filePath)

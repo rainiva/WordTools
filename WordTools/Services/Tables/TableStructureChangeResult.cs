@@ -12,7 +12,9 @@ namespace WordTools.Services.Tables
             string code,
             string message,
             int beforeColumnCount,
-            int afterColumnCount)
+            int afterColumnCount,
+            int beforeRowCount,
+            int afterRowCount)
         {
             IsSuccess = isSuccess;
             Changed = changed;
@@ -20,6 +22,8 @@ namespace WordTools.Services.Tables
             Message = message ?? string.Empty;
             BeforeColumnCount = beforeColumnCount;
             AfterColumnCount = afterColumnCount;
+            BeforeRowCount = beforeRowCount;
+            AfterRowCount = afterRowCount;
         }
 
         public bool IsSuccess { get; }
@@ -35,26 +39,37 @@ namespace WordTools.Services.Tables
 
         public int AfterColumnCount { get; }
 
+        /// <summary>插行操作前后的行数；不涉及插行时为 0。</summary>
+        public int BeforeRowCount { get; }
+
+        public int AfterRowCount { get; }
+
         internal static TableStructureChangeResult Unchanged(int columnCount)
         {
-            return new TableStructureChangeResult(true, false, string.Empty, string.Empty, columnCount, columnCount);
+            return new TableStructureChangeResult(true, false, string.Empty, string.Empty, columnCount, columnCount, 0, 0);
         }
 
         internal static TableStructureChangeResult Success(int before, int after)
         {
-            return new TableStructureChangeResult(true, true, string.Empty, string.Empty, before, after);
+            return new TableStructureChangeResult(true, true, string.Empty, string.Empty, before, after, 0, 0);
+        }
+
+        /// <summary>插行的成功结果：行数放在行计数字段，不占用列计数字段。</summary>
+        internal static TableStructureChangeResult SuccessRows(int before, int after)
+        {
+            return new TableStructureChangeResult(true, true, string.Empty, string.Empty, 0, 0, before, after);
         }
 
         internal static TableStructureChangeResult Reject(
             TableStructureFailureCode code, string message, int before = 0, int after = 0)
         {
-            return new TableStructureChangeResult(false, false, code.ToCode(), message, before, after);
+            return new TableStructureChangeResult(false, false, code.ToCode(), message, before, after, 0, 0);
         }
 
         /// <summary>评估通过但仍需执行加列：此时文档尚未被修改。</summary>
         internal static TableStructureChangeResult AllowExpansion(int before, int target)
         {
-            return new TableStructureChangeResult(true, false, string.Empty, string.Empty, before, target);
+            return new TableStructureChangeResult(true, false, string.Empty, string.Empty, before, target, 0, 0);
         }
     }
 

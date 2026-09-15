@@ -43,7 +43,12 @@
       { "case_id": "AC-CONT-NA", "case_name": "continue-replaces-pure-na-placeholder" },
       { "case_id": "AC-CONT-REJECT-TEXT", "case_name": "continue-rejects-plain-text" },
       { "case_id": "AC-CONT-CANCEL", "case_name": "continue-cancel-rolls-back-entirely" },
-      { "case_id": "AC-CONT-DESC", "case_name": "continue-writes-descriptions-for-new-columns" }
+      { "case_id": "AC-CONT-DESC", "case_name": "continue-writes-descriptions-for-new-columns" },
+      { "case_id": "AC-STRUCT-COLUMNS", "case_name": "production-column-expansion" },
+      { "case_id": "AC-STRUCT-REJECT-DELETE", "case_name": "production-rejects-column-delete" },
+      { "case_id": "AC-STRUCT-REJECT-STRICT", "case_name": "production-strict-column-match" },
+      { "case_id": "AC-STRUCT-ROWS", "case_name": "production-row-insertion-preserves-downstream" },
+      { "case_id": "AC-STRUCT-ROLLBACK", "case_name": "production-structure-rollback" }
     ]
   },
   "test_assets": {
