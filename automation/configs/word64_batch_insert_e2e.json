@@ -48,7 +48,8 @@
       { "case_id": "AC-STRUCT-REJECT-DELETE", "case_name": "production-rejects-column-delete" },
       { "case_id": "AC-STRUCT-REJECT-STRICT", "case_name": "production-strict-column-match" },
       { "case_id": "AC-STRUCT-ROWS", "case_name": "production-row-insertion-preserves-downstream" },
-      { "case_id": "AC-STRUCT-ROLLBACK", "case_name": "production-structure-rollback" }
+      { "case_id": "AC-STRUCT-ROLLBACK", "case_name": "production-structure-rollback" },
+      { "case_id": "AC-NUM-NCOL-4", "case_name": "numbering-refresh-four-column-output" }
     ]
   },
   "test_assets": {

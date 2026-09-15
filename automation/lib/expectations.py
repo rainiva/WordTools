@@ -242,6 +242,22 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         return base
 
+    if case_id.startswith("AC-NUM-"):
+        # 编号刷新兼容（Task 2.4）：由 E2E 用生产链路生成 4 列表后调用生产刷新管线。
+        # 期望层只复核关键字段，避免两套判定漂移。
+        ok = (
+            result.get("num_ok") is True
+            and result.get("num_columns") == 4
+            and result.get("num_repaired_first_row") is True
+            and result.get("num_description_preserved") is True
+        )
+        base["pass"] = ok
+        if not ok:
+            base["details"].append(
+                "expected 4-column numbering refresh to repair a corrupted number; columns={0} after={1}".format(
+                    result.get("num_columns"), result.get("num_description_row_after")))
+        return base
+
     if case_id.startswith("AC-STRUCT-"):
         # 生产路径结构复验（Task 1.5 Step 7）：由 E2E 直接调用生产结构服务与恢复适配器，
         # 期望层只复核 struct_ok 与关键拒绝码，避免两套判定漂移。

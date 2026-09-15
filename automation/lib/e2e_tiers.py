@@ -79,6 +79,7 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-STRUCT-REJECT-STRICT",
         "AC-STRUCT-ROWS",
         "AC-STRUCT-ROLLBACK",
+        "AC-NUM-NCOL-4",
     }
 )
 

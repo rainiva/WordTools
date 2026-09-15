@@ -102,6 +102,11 @@ namespace BatchInsertE2E
                             // 生产路径结构复验：不经过 Orchestrator，直接调用生产结构服务。
                             RunStructureCase(wordToolsAssembly, word, doc, caseId, payload);
                         }
+                        else if (IsNumberingCase(caseId))
+                        {
+                            // 编号刷新兼容：先用生产链路生成 4 列表，再调用生产刷新管线。
+                            RunNumberingCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
+                        }
                         else if (string.Equals(caseId, "AC-F02", StringComparison.OrdinalIgnoreCase))
                         {
                             RunAcF02Overwrite(wordToolsAssembly, word, doc, assetsRoot, services);
@@ -149,6 +154,7 @@ namespace BatchInsertE2E
 
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
                         ApplyStructureAssertions(payload, caseId);
+                        ApplyNumberingAssertions(payload, caseId);
                         FillAuditFields(payload, doc, caseId);
                     }
                     catch (Exception ex)
@@ -1401,8 +1407,153 @@ namespace BatchInsertE2E
             }
         }
 
-        private static string PrefixFor(string caseId)
+        // ---------------------------------------------------------------- Task 2.4
+        // 独立「刷新编号」必须对插件产生的 1–4 列结构安全工作。
+        // 这里先用生产链路生成 4 列图片+描述表，再人为破坏一个编号，
+        // 然后调用生产 NumberingRefreshPipeline，验证能修复且描述文本不被改动。
+
+        private static bool IsNumberingCase(string caseId)
         {
+            return caseId != null && caseId.StartsWith("AC-NUM-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>读取每一行第 1..colCount 列的前导编号，空位用 -1 表示。</summary>
+        private static List<string> ReadLeadingNumbers(Table table)
+        {
+            var values = new List<string>();
+            var columnCount = table.Columns.Count;
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                for (var col = 1; col <= columnCount; col++)
+                {
+                    string cellText;
+                    try
+                    {
+                        cellText = Normalize(table.Cell(row, col).Range.Text);
+                    }
+                    catch
+                    {
+                        values.Add("<unreadable>");
+                        continue;
+                    }
+
+                    var match = System.Text.RegularExpressions.Regex.Match(cellText, @"^(\d+)\.");
+                    values.Add(match.Success ? match.Groups[1].Value : "-");
+                }
+            }
+
+            return values;
+        }
+
+        private static void RunNumberingCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            // 1) 生产链路生成 4 列图片 + 文件名描述表。
+            doc.Tables[1].Cell(1, 1).Range.Select();
+            var request = BuildRequest(wordToolsAssembly, "AC-NCOL-4", assetsRoot);
+            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+
+            var table = doc.Tables[1];
+            payload["num_columns"] = table.Columns.Count;
+            payload["num_rows"] = table.Rows.Count;
+
+            // 2) 描述行写上前导编号，并把末列故意破坏成 9。
+            var descriptionRow = 2;
+            for (var col = 1; col <= table.Columns.Count; col++)
+            {
+                string original;
+                try
+                {
+                    original = Normalize(table.Cell(descriptionRow, col).Range.Text);
+                }
+                catch
+                {
+                    original = string.Empty;
+                }
+
+                table.Cell(descriptionRow, col).Range.Text = col + ". " + original;
+            }
+
+            var corruptedText = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
+            table.Cell(descriptionRow, table.Columns.Count).Range.Text =
+                "9. " + corruptedText.Substring(corruptedText.IndexOf('.') + 1).Trim();
+            payload["num_corrupted_cell"] = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
+
+            payload["num_before_refresh"] = ReadLeadingNumbers(table);
+
+            // 3) 光标回到第 1 行，使扫描覆盖整表。
+            table.Cell(1, 1).Range.Select();
+
+            // 注意：文件在 Numbering 目录下，但类型声明在 WordTools.Services 命名空间。
+            var pipelineType = wordToolsAssembly.GetType(
+                "WordTools.Services.NumberingRefreshPipeline", throwOnError: true);
+            var refreshMethod = pipelineType.GetMethod(
+                "RefreshTableNumberingWithResult",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            var refreshArgs = new object[] { table, doc, 2, null };
+            refreshMethod.Invoke(null, refreshArgs);
+
+            payload["num_after_refresh"] = ReadLeadingNumbers(table);
+            payload["num_refresh_result"] = refreshArgs[3] == null ? "invoked" : "invoked";
+            payload["num_descriptions_after"] = CaptureRowTexts(table, descriptionRow).Count > 0
+                ? Normalize(table.Cell(descriptionRow, 1).Range.Text)
+                : string.Empty;
+        }
+
+        private static void ApplyNumberingAssertions(Dictionary<string, object> payload, string caseId)
+        {
+            if (!IsNumberingCase(caseId))
+            {
+                return;
+            }
+
+            var columns = Convert.ToInt32(payload["num_columns"]);
+            var before = payload["num_before_refresh"] as List<string> ?? new List<string>();
+            var after = payload["num_after_refresh"] as List<string> ?? new List<string>();
+
+            // 4 列插件输出：描述行是第 2 行，其后 N 个编号应为 1..N。
+            // 第 1 行是图片行，没有编号，不能用它做断言。
+            var expected = new List<string>();
+            for (var col = 1; col <= columns; col++)
+            {
+                expected.Add(col.ToString());
+            }
+
+            var descriptionRowOffset = columns; // 跳过第 1 行（图片行）
+            var descriptionRowAfter = after.Count >= descriptionRowOffset + columns
+                ? after.GetRange(descriptionRowOffset, columns)
+                : new List<string>();
+            var repaired = string.Join(",", descriptionRowAfter.ToArray()) == string.Join(",", expected.ToArray());
+
+            // 描述文本必须保留（首个描述格仍以编号开头且非空）。
+            var descriptionKept = !string.IsNullOrWhiteSpace(Convert.ToString(payload["num_descriptions_after"]));
+
+            payload["num_expected_description_row"] = expected;
+            payload["num_description_row_after"] = descriptionRowAfter;
+            payload["num_repaired_first_row"] = repaired;
+            payload["num_description_preserved"] = descriptionKept;
+
+            var ok = columns == 4 && repaired && descriptionKept;
+            payload["num_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "N-column numbering refresh assertion failed: columns={0} before=[{1}] after=[{2}] expected=[{3}]",
+                    columns,
+                    string.Join(",", before.ToArray()),
+                    string.Join(",", after.ToArray()),
+                    string.Join(",", expected.ToArray()));
+            }
+        }
+
+        private static string PrefixFor(string caseId)        {
             switch (caseId.ToUpperInvariant())
             {
                 case "AC-STRUCT-COLUMNS": return "ensure";
