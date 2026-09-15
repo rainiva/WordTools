@@ -83,33 +83,28 @@ rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools/Services/Tables WordT
 
 ### 2.6 真实 Word headless 回归（Task 4.1 Step 4）— PASS
 
-```powershell
-& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B03;AC-B04;AC-B12;AC-F01" -SkipBuild
-& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B01;AC-B02;AC-B05;AC-B06;AC-B07;AC-B08;AC-B09;AC-B10;AC-B11;AC-F02;AC-PREFLIGHT-DECLINE;AC-PREFLIGHT-EMPTY" -SkipBuild
-```
-
-结果：两次均为 `"pass": true`，退出码 `0`，共 16 个用例全部通过。
-
-**第二轮复跑（Phase 2 的 1–4 列改动之后）：** 为避免“改了执行器却只跑旧结论”，上述 16 例在
-Task 2.1 落地后全部重跑，分两批：
+**最终一次性全矩阵（当前 DLL，含文档级 Undo 修复）：**
 
 ```powershell
-& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B03;AC-B04;AC-B12;AC-F01;AC-B09;AC-B10;AC-B11;AC-B01;AC-B02;AC-PREFLIGHT-EMPTY" -SkipBuild
-& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B05;AC-B06;AC-B07;AC-B08;AC-F02;AC-PREFLIGHT-DECLINE" -SkipBuild
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-B01;AC-B02;AC-B03;AC-B04;AC-B05;AC-B06;AC-B07;AC-B08;AC-B09;AC-B10;AC-B11;AC-B12;AC-F01;AC-F02;AC-PREFLIGHT-EMPTY;AC-PREFLIGHT-DECLINE;AC-NCOL-1;AC-NCOL-2;AC-NCOL-3;AC-NCOL-4;AC-NCOL-3-TAIL;AC-NCOL-4-TAIL" -SkipBuild
 ```
 
-两批均为 `"pass": true`、退出码 `0`，被测产物 `wordtools_dll_sha256 = 1ef7251ee4c4b0c5c503aaf7f4182f7feaf023f9b7205d75acc9213866dfa552`。
-**即 2 列兼容路径在 Phase 2 改动后 16/16 保持通过。**
-
-被测产物（脚本自报）：
+结果：`"batch": true`、`"pass": true`，**22/22 用例全部通过，退出码 0**。脚本自报：
 
 ```text
-wordtools_dll_sha256 = 1ef7251ee4c4b0c5c503aaf7f4182f7feaf023f9b7205d75acc9213866dfa552
-wordtools_dll_last_write_utc = 2026-09-15T15:21:46.1784153Z
-git_commit = 1bc6053f4f632479d18a0019d8e1bd8a4ed13a98
+wordtools_dll_sha256 = 3bb31143a5fce4925529b632942945038d3452c0bb46adf29fdaa523b0234efc
+wordtools_dll_last_write_utc = 2026-09-15T15:41:23.5297199Z
+git_commit = 61817dd03b041efe4dcbf7550caea6b233106e37
+git_status_clean = true
 ```
 
-该 SHA 对应本次 Phase 1 + Phase 2（1–4 列）重构后的生产 DLL。
+覆盖：16 例 2 列兼容路径（含取消、覆盖、无效文件、分组标题、编号位置/对齐、手动/文件名/文件夹名描述、
+未选文件与预检拒绝且 `document_unchanged=true`）+ 6 例 1–4 列矩阵（含余数行 N/A 范围）。
+该 SHA 已包含本轮的文档级 Undo 修复，因此这是**当前提交对应产物**的回归结果。
+
+（过程记录：此前分两批跑的 16 例旧路径与 6 例 N 列矩阵分别在各自 DLL 上通过；
+上表为合并后的最终一次性运行，取代分批判定。）
+
 
 覆盖与关键观察：
 
@@ -514,7 +509,7 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   已改为文档级 `Document.Undo()`），以及 **`Get-MatrixRepoRoot` 在 StrictMode 下的路径属性错误**。
 
 量化证据：`dotnet test` **380/380 通过**；`automation` pytest **161/161 通过**（含 11 条闸门期望层测试）；
-生产 MSBuild **0 error**；真实 Word headless **16 例旧路径 + 6 例 1–4 列矩阵**全通过；
+生产 MSBuild **0 error**；真实 Word headless **22/22 用例一次性通过**（16 例 2 列兼容 + 6 例 1–4 列矩阵）；
 结构闸门 **9/9 PASS、退出码 0**；期望层负向控制确认回滚与接续失败会被判为阻断。
 
 **但仍不能表述为功能已完成或可发布：** 接续插图执行链（Task 2.2）、生产路径结构复验（Task 1.5 Step 7）、
