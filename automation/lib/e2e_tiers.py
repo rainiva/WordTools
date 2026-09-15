@@ -42,7 +42,7 @@ UI_FULL: frozenset[str] = UI_STANDARD | UI_FULL_ONLY
 # --- Headless（automation/assets 小 fixture，单次 ≤5 张）---
 
 BATCH_SMOKE: frozenset[str] = frozenset(
-    {"AC-B01", "AC-B02", "AC-B03", "AC-B05", "AC-B07", "AC-B09"}
+    {"AC-B01", "AC-B02", "AC-B03", "AC-B05", "AC-B07", "AC-B09", "AC-NCOL-2"}
 )
 
 BATCH_STANDARD: frozenset[str] = frozenset(
@@ -63,6 +63,12 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-F02",
         "AC-PREFLIGHT-EMPTY",
         "AC-PREFLIGHT-DECLINE",
+        "AC-NCOL-1",
+        "AC-NCOL-2",
+        "AC-NCOL-3",
+        "AC-NCOL-4",
+        "AC-NCOL-3-TAIL",
+        "AC-NCOL-4-TAIL",
     }
 )
 

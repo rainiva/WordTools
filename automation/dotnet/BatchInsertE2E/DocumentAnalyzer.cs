@@ -257,8 +257,44 @@ namespace BatchInsertE2E
             return string.Empty;
         }
 
-        public static string[] CollectDescriptionSamples(Document doc)
+        /// <summary>
+        /// 返回最后一条图片行第 1..imagesPerRow 列的全部可见文本。
+        /// 取代只读第 2 列的旧断言，使 N 列布局（含余数行的 N/A 范围）可被验证。
+        /// </summary>
+        public static string[] GetLastImageRowCellTexts(Document doc, int imagesPerRow)
         {
+            if (doc.Tables.Count == 0 || doc.InlineShapes.Count == 0 || imagesPerRow < 1)
+            {
+                return new string[0];
+            }
+
+            var table = doc.Tables[1];
+            for (var row = table.Rows.Count; row >= 1; row--)
+            {
+                try
+                {
+                    if (table.Cell(row, 1).Range.InlineShapes.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var texts = new string[imagesPerRow];
+                    for (var col = 1; col <= imagesPerRow; col++)
+                    {
+                        texts[col - 1] = NormalizeCellText(table.Cell(row, col).Range.Text);
+                    }
+
+                    return texts;
+                }
+                catch
+                {
+                }
+            }
+
+            return new string[0];
+        }
+
+        public static string[] CollectDescriptionSamples(Document doc)        {
             var samples = new List<string>();
             if (doc.Tables.Count == 0)
             {

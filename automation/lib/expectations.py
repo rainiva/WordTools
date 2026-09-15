@@ -1,6 +1,38 @@
 from typing import Any
 
 
+# N 列矩阵（AC-NCOL-*）的期望值。
+# 每行图片数、图片总数、末行未使用尾部格数量必须与规格一致：
+#   - 每行 1 张时不存在尾部格，因此不写 N/A；
+#   - 每行 N 张时只填满所在分组末行的未使用尾部格。
+NCOL_IMAGES_PER_ROW: dict[str, int] = {
+    "AC-NCOL-1": 1,
+    "AC-NCOL-2": 2,
+    "AC-NCOL-3": 3,
+    "AC-NCOL-4": 4,
+    "AC-NCOL-3-TAIL": 3,
+    "AC-NCOL-4-TAIL": 4,
+}
+
+NCOL_EXPECTED_IMAGES: dict[str, int] = {
+    "AC-NCOL-1": 4,
+    "AC-NCOL-2": 4,
+    "AC-NCOL-3": 4,
+    "AC-NCOL-4": 4,
+    "AC-NCOL-3-TAIL": 2,
+    "AC-NCOL-4-TAIL": 3,
+}
+
+NCOL_EXPECTED_NA: dict[str, int] = {
+    "AC-NCOL-1": 0,
+    "AC-NCOL-2": 0,
+    "AC-NCOL-3": 2,
+    "AC-NCOL-4": 0,
+    "AC-NCOL-3-TAIL": 1,
+    "AC-NCOL-4-TAIL": 1,
+}
+
+
 def evaluate_host_probe(probe: dict[str, Any], expected_hosts: dict[str, Any]) -> dict[str, Any]:
     word = probe.get("word", {})
     wps = probe.get("wps", {})
@@ -223,6 +255,33 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         if not ok:
             base["details"].append("expected 1 shape and col2 N/A")
+        return base
+
+    if case_id.startswith("AC-NCOL-"):
+        # N 列矩阵：图片数、成功数、末行每列文本与 N/A 数量都由 E2E 端断言，
+        # 期望层只复核这些字段是否存在且为真，避免两套独立算法漂移。
+        expected_images_per_row = NCOL_IMAGES_PER_ROW.get(case_id)
+        expected_images = NCOL_EXPECTED_IMAGES.get(case_id)
+        ok = (
+            result.get("ncol_ok") is True
+            and result.get("images_per_row") == expected_images_per_row
+            and result.get("ncol_expected_images") == expected_images
+            and inline_shape_count == expected_images
+            and success_count == expected_images
+            and fail_count == 0
+            and len(result.get("last_image_row_cells") or []) == expected_images_per_row
+            and result.get("ncol_actual_na") == NCOL_EXPECTED_NA.get(case_id)
+        )
+        base["pass"] = ok
+        if not ok:
+            base["details"].append(
+                "expected ncol_ok with images_per_row={0}, images={1}, na={2}; got {3}".format(
+                    expected_images_per_row,
+                    expected_images,
+                    NCOL_EXPECTED_NA.get(case_id),
+                    result.get("last_image_row_cells"),
+                )
+            )
         return base
 
     if case_id == "AC-B06":

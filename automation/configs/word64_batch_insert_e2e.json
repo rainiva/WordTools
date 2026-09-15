@@ -32,7 +32,13 @@
       { "case_id": "AC-B09", "case_name": "selected-no-description" },
       { "case_id": "AC-B10", "case_name": "number-after-center" },
       { "case_id": "AC-B11", "case_name": "folder-name-description" },
-      { "case_id": "AC-B12", "case_name": "manual-description-numbered" }
+      { "case_id": "AC-B12", "case_name": "manual-description-numbered" },
+      { "case_id": "AC-NCOL-1", "case_name": "one-image-per-row" },
+      { "case_id": "AC-NCOL-2", "case_name": "two-images-per-row" },
+      { "case_id": "AC-NCOL-3", "case_name": "three-images-per-row-remainder" },
+      { "case_id": "AC-NCOL-4", "case_name": "four-images-per-row" },
+      { "case_id": "AC-NCOL-3-TAIL", "case_name": "three-images-per-row-one-na" },
+      { "case_id": "AC-NCOL-4-TAIL", "case_name": "four-images-per-row-one-na" }
     ]
   },
   "test_assets": {

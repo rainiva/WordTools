@@ -104,6 +104,11 @@ namespace BatchInsertE2E
                         {
                             ApplyAcF02SuccessCount(payload, services);
                         }
+                        if (IsNColumnCase(caseId))
+                        {
+                            ApplyNColumnAssertions(
+                                payload, doc, caseId, ImagesPerRowForCase(caseId), ExpectedImageCountForNColumnCase(caseId), ExpectedNaCountForNColumnCase(caseId));
+                        }
                         if (!IsPreflightCase(caseId))
                         {
                             payload["pass"] = true;
@@ -420,6 +425,22 @@ namespace BatchInsertE2E
                     Set("NumberPosition", 1);
                     break;
 
+                case "AC-NCOL-1":
+                case "AC-NCOL-2":
+                case "AC-NCOL-3":
+                case "AC-NCOL-4":
+                case "AC-NCOL-3-TAIL":
+                case "AC-NCOL-4-TAIL":
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", true);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", ImagesPerRowForCase(profileCaseId));
+                    break;
+
                 default:
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
@@ -451,6 +472,123 @@ namespace BatchInsertE2E
                 Path.Combine(folder, "03.jpg"),
                 Path.Combine(folder, "04.jpg"),
             });
+
+            // 余数行用例需要更少的文件，才能在末行留下未使用尾部格。
+            if (string.Equals(profileCaseId, "AC-NCOL-3-TAIL", StringComparison.OrdinalIgnoreCase))
+            {
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                });
+            }
+            else if (string.Equals(profileCaseId, "AC-NCOL-4-TAIL", StringComparison.OrdinalIgnoreCase))
+            {
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                    Path.Combine(folder, "03.jpg"),
+                });
+            }
+        }
+
+        /// <summary>AC-NCOL-* 用例的每行图片数。</summary>
+        private static int ImagesPerRowForCase(string caseId)
+        {
+            if (string.Equals(caseId, "AC-NCOL-1", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-NCOL-3", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (string.Equals(caseId, "AC-NCOL-3-TAIL", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (string.Equals(caseId, "AC-NCOL-4", StringComparison.OrdinalIgnoreCase)) return 4;
+            if (string.Equals(caseId, "AC-NCOL-4-TAIL", StringComparison.OrdinalIgnoreCase)) return 4;
+            return 2;
+        }
+
+        private static bool IsNColumnCase(string caseId)
+        {
+            return caseId != null && caseId.StartsWith("AC-NCOL-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int ExpectedImageCountForNColumnCase(string caseId)
+        {
+            if (string.Equals(caseId, "AC-NCOL-3-TAIL", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-NCOL-4-TAIL", StringComparison.OrdinalIgnoreCase)) return 3;
+            return 4;
+        }
+
+        private static int ExpectedNaCountForNColumnCase(string caseId)
+        {
+            if (string.Equals(caseId, "AC-NCOL-3", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-NCOL-3-TAIL", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-NCOL-4-TAIL", StringComparison.OrdinalIgnoreCase)) return 1;
+            return 0;
+        }
+
+        /// <summary>
+        /// N 列用例的显式断言：图片数、成功数、末行每列文本与 N/A 数量。
+        /// </summary>
+        private static void ApplyNColumnAssertions(
+            Dictionary<string, object> payload, Document doc, string caseId, int imagesPerRow, int expectedImageCount, int expectedNaCount)
+        {
+            var texts = DocumentAnalyzer.GetLastImageRowCellTexts(doc, imagesPerRow);
+            var naCount = 0;
+            foreach (var text in texts)
+            {
+                if (string.Equals(text, "N/A", StringComparison.Ordinal))
+                {
+                    naCount++;
+                }
+            }
+
+            var inlineShapes = ReadInt(payload, "inline_shape_count");
+            var successCount = ReadInt(payload, "success_count");
+            var failCount = ReadInt(payload, "fail_count");
+
+            payload["images_per_row"] = imagesPerRow;
+            payload["last_image_row_cells"] = texts;
+            payload["ncol_expected_images"] = expectedImageCount;
+            payload["ncol_expected_na"] = expectedNaCount;
+            payload["ncol_actual_na"] = naCount;
+
+            var ok = inlineShapes == expectedImageCount
+                && successCount == expectedImageCount
+                && failCount == 0
+                && texts.Length == imagesPerRow
+                && naCount == expectedNaCount;
+
+            payload["ncol_ok"] = ok;
+            if (!ok)
+            {
+                payload["error"] = string.Format(
+                    "N-column assertion failed for {0}: images={1} success={2} fail={3} cells=[{4}] na={5} (expected images={6} na={7})",
+                    caseId,
+                    inlineShapes,
+                    successCount,
+                    failCount,
+                    string.Join(",", texts),
+                    naCount,
+                    expectedImageCount,
+                    expectedNaCount);
+                payload["pass"] = false;
+            }
+        }
+
+        private static int ReadInt(Dictionary<string, object> payload, string key)
+        {
+            object value;
+            if (!payload.TryGetValue(key, out value) || value == null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                return Convert.ToInt32(value);
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         private static void ConfigureFolderRequest(object request, Type requestType, object folderMode, string assetsRoot, string caseId)
