@@ -1,8 +1,8 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15
+**收据日期：** 2026-09-15（第二轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `e16fcfc29805a355890ccd5223af69599748c8fe`
+**本次收据对应提交：** `f887c88`
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -19,10 +19,11 @@
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **BLOCKED**（尚未产出九用例报告） |
 | Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；两处接线延后到 Phase 2） |
-| Phase 1 兼容性回归（真实 Word，2 列旧路径） | **PASS**（16/16 用例，退出码 0） |
-| Phase 2 N 列与接续功能 | **NOT IMPLEMENTED** |
-| Phase 3 UI / 自动化收口 | **PARTIAL**（纯状态机与配置已落地并测试；窗体、FlaUI、结果字段未做） |
-| Phase 4 分层验收 | **BLOCKED**（`-Direct false` FlaUI、性能对比未运行；结构闸门进行中） |
+| Phase 1 兼容性回归（真实 Word，2 列旧路径） | **PASS**（16/16 用例，退出码 0；其中 10 例在 Phase 2 改动后复跑仍通过） |
+| Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 新用例真实 Word 通过，含余数行 N/A 范围） |
+| Phase 2 接续插图与中间插行 | **NOT IMPLEMENTED**（计划器算法已就绪，执行链未接入；且受闸门约束） |
+| Phase 3 UI / 自动化收口 | **PARTIAL**（纯状态机与配置已落地并测试；窗体、FlaUI、结果字段未做完整） |
+| Phase 4 分层验收 | **BLOCKED**（结构闸门进行中；`-Direct false` FlaUI、性能对比未运行） |
 | 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”。 |
 
 ---
@@ -131,6 +132,45 @@ git_commit = e16fcfc29805a355890ccd5223af69599748c8fe
 `Matrix.BatchInsert.ps1` 的前置检查会因此以
 `Unexpected Word process started before E2E execution.` 退出。清理残留 Word 实例后回归正常通过。
 
+### 2.6c Phase 2 普通模式 1–4 列真实 Word 验证 — PASS
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-NCOL-1;AC-NCOL-2;AC-NCOL-3;AC-NCOL-4;AC-NCOL-3-TAIL;AC-NCOL-4-TAIL" -SkipBuild
+```
+
+结果：`"pass": true`，退出码 `0`。被测产物：
+
+```text
+wordtools_dll_sha256 = 1ef7251ee4c4b0c5c503aaf7f4182f7feaf023f9b7205d75acc9213866dfa552
+wordtools_dll_last_write_utc = 2026-09-15T15:21:46.1784153Z
+e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f9
+```
+
+每例的硬证据（E2E 端逐列读取末条图片行，非只看第 2 列）：
+
+| 用例 | images_per_row | 图片数 | 末图片行第 1..N 列文本 | 实际 N/A | 期望 N/A | ncol_ok |
+|---|---|---|---|---|---|---|
+| AC-NCOL-1 | 1 | 4 | `["/"]` | 0 | 0 | true |
+| AC-NCOL-2 | 2 | 4 | `["/","/"]` | 0 | 0 | true |
+| AC-NCOL-3 | 3 | 4 | `["/","N/A","N/A"]` | 2 | 2 | true |
+| AC-NCOL-4 | 4 | 4 | `["/","/","/","/"]` | 0 | 0 | true |
+| AC-NCOL-3-TAIL | 3 | 2 | `["/","/","N/A"]` | 1 | 1 | true |
+| AC-NCOL-4-TAIL | 4 | 3 | `["/","/","/","N/A"]` | 1 | 1 | true |
+
+结论：
+- 每行 1–4 张在真实 Word 中均按列号 1..N 顺序放置，图片数与成功数等于文件数、失败数为 0。
+- N/A 只写入所在分组末图片行的未使用尾部格；**每行 1 张时不产生任何 N/A**（与规格 D5 一致）。
+- 描述行按图片行生成：`images_per_row=1` 时 4 条描述行，`images_per_row=4` 时 1 条。
+- 2 列路径（AC-NCOL-2）与既有 AC-B03 结果一致，说明泛化没有改变默认行为。
+
+**验证过程的一个已纠正陷阱（记录以免误判）：** 首轮 N 列运行曾显示 `pass: true`，
+但输出的 `inline_shape_count` 全部为 4、且缺少 `ncol_*` 字段——原因是
+`Matrix.BatchInsert.ps1` 使用 `automation\dotnet\BatchInsertE2E\bin\Release\net48\`，
+而当时用 `/p:Platform=x64` 构建输出到了 `bin\x64\Release\net48\`，
+脚本实际运行的是 2026-08-23 的旧 exe（未设置 `ImagesPerRow`、也没有 N 列断言）。
+改用不带 `Platform` 的构建输出到脚本约定路径后复跑，才得到上表的真实结果。
+**结论：本轮 N 列结论以上表为准，首轮结果作废。**
+
 
 ### 2.7 真实 Word 结构闸门（Task 0.3 / Task 4.1 Step 4）
 
@@ -189,6 +229,9 @@ git_commit = e16fcfc29805a355890ccd5223af69599748c8fe
 | `48b0aed` | `fix: reject only genuinely multi-cell selections when resolving target` | Task 1.2 跟进 |
 | `339f17a` | `feat: add continuation layout and risk confirmation state` | Task 3.1（纯状态机部分） |
 | `e16fcfc` | `feat: persist images-per-row preference and reject continuation persistence` | Task 3.1 Step 5 |
+| `074b1e8` | `refactor: use fixed SCREAMING_SNAKE rejection codes for planner and structure policy` | Task 1.4/1.5 跟进 |
+| `d0b74d4` | `feat: support one to four images per row` | Task 2.1 |
+| `f887c88` | `test: cover N-column insertion paths in headless E2E` | Task 3.2（headless 部分） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
@@ -297,8 +340,25 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
   次按钮始终可用、仅插行或加列才要求二次确认。计划给定的两条断言原样通过。
 - `ConfigService.GetImagesPerRow()` / `SaveImagesPerRow(int)`：缺失或非法值回落 2；只接受 1..4；
   不持久化 `ContinueFromCursor`（有测试断言注册表值集合中不含该键）。
-- **未完成：** `InsertPhotosForm` 控件、`BatchInsertRiskConfirmationDialog`、行内提示的实际布局、
-  `InsertPhotosAutomationFormPreset` 新字段、DPI/键盘/可访问性检查。
+- **未完成：** `InsertPhotosForm` 控件、`BatchInsertRiskConfirmationDialog`、行内提示的实际布局、DPI/键盘/可访问性检查。
+  （`InsertPhotosAutomationFormPreset` 的 `ImagesPerRow` / `ContinueFromCursor` 字段已随 Task 2.1 一并落地。）
+
+### 4.10 Task 2.1 普通模式 1–4 列执行 — PASS
+
+- `BatchInsertExecutor` 中全部硬编码两列决策已参数化：`colIndex = imagesPlacedInCurrentRow + 1`（原 `== 0 ? 1 : 2`）、
+  `imagesPlacedInCurrentRow == imagesPerRow`（原 `== 2`）、列数保护与预分配使用 `Options.ImagesPerRow`（原固定 2）、
+  末行 N/A 范围由 `(2,2)` 改为 `(已放置数+1, imagesPerRow)`。
+- `TableService` 的 `AdjustTableColumns` / `EnsureRowExists` / `CreateTitleRow` / `InsertDescriptionRow` /
+  `InsertFileNameDescriptionRow`（含“剩余列清空”）/ `GetCellAvailabilityCore` 全部接收 `imagesPerRow`；
+  标题行横向合并范围适配为 1..N，每行 1 张时跳过合并。
+- `BatchInsertExecutorHelpers.WriteDescriptionNumbering` 的编号列循环由固定 `col <= 2` 改为 `col <= imagesPerRow`。
+- **默认路径零漂移的设计：** `FindNextSuitableImageRow` 与 `GetCellAvailabilityForRow` 在 `imagesPerRow == 2` 时
+  直接走既有实现（含行缓存），只有 1/3/4 列才走通用只读扫描。这样 2 列兼容路径的行为与性能计数不变。
+- 证据：见 2.6c 的六例真实 Word 矩阵；同时 2 列旧路径 10 例复跑仍全部通过。
+- 仍未完成：执行器尚未消费 `BatchInsertPlan`（仍使用既有行搜索），因此 Task 1.3 Step 5 的
+  `GetCellAvailability` 只读化与 Task 1.5 Step 4 的风险确认接线仍未启用。这是有意的分步：先把
+  1–4 列按 `Options.ImagesPerRow` 落地并验证（计划 Task 2.1 Step 1 明确允许“坐标来自计划对象**或** Options.ImagesPerRow”），
+  再单独做“执行器只按计划写入”的一步，避免把两处高风险改动叠加在一次提交里。
 
 ---
 
@@ -309,12 +369,12 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 | Task 0.3 九用例真实 Word 结构闸门与汇总报告 | BLOCKED | 尚未产出 `reports/table-structure-gate-summary.json` |
 | Task 1.2 `AC-TARGET-DRIFT` E2E | NOT RUN | 需真实 Word 运行环境 |
 | Task 1.5 生产路径结构能力复验（Step 7） | NOT RUN | 同上 |
-| Task 2.1 普通模式 1–4 列执行 | NOT IMPLEMENTED | 执行器仍固定两列；计划器尚未被执行器消费 |
-| Task 2.2 接续首行与中间插行 | NOT IMPLEMENTED | 计划器已有算法，但执行链未接入；且受闸门约束 |
-| Task 2.3 定向描述与编号写入 | NOT IMPLEMENTED | — |
+| Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
+| Task 2.2 接续首行与中间插行 | NOT IMPLEMENTED | 计划器已有算法与拒绝矩阵，但执行链未接入；且受闸门约束 |
+| Task 2.3 定向描述与编号写入 | PARTIAL | 描述/编号已按列号 1..N 写入（`InsertFileNameDescriptionRow`、`WriteDescriptionNumbering` 参数化）；起始编号仍读固定两列 |
 | Task 2.4 编号刷新兼容 | NOT RUN | — |
 | Task 3.1 窗体与确认对话框 | PARTIAL | 仅纯状态机 |
-| Task 3.2 headless/FlaUI/结果字段 | NOT IMPLEMENTED | — |
+| Task 3.2 headless/FlaUI/结果字段 | PARTIAL | headless 已有 `images_per_row`/`last_image_row_cells`/`ncol_*` 与期望层断言；FlaUI 与 `rollback_*`、`risk_confirm_*` 字段未做 |
 | `-Direct false` FlaUI 门禁 | NOT RUN | 控件未实现 |
 | 性能 A/B 中位数对比 | NOT RUN | 未采集基线 |
 | `Application.Undo` 后期绑定在真实 Word 的可用性 | 未验证 | 需 TSG-07 证明；闸门首轮已暴露该调用失败 |
@@ -324,20 +384,35 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 ## 6. 风险与后续动作
 
 1. **闸门未通过前不得启用自动加列。** 现有实现已固定为列数严格匹配；这是安全默认，不是功能缺失。
+   闸门首轮已暴露 `Columns.Add()` 插入位置与合并表访问等真实行为差异，须由闸门定论后再决定是否放开。
 2. **`Application.Undo` 后期绑定必须先用真实 Word 验证。** 若不可用，接续功能的“整次恢复”承诺不成立，
    必须回退到“写前拒绝 + 不承诺自动回滚”的产品口径，或改用别的撤销路径。
-3. **执行器重写（Task 2.1）时同步完成只读化。** 把 `GetCellAvailability` 的清理副作用移出扫描路径，
-   并把 `TableService` 中硬编码的 `AdjustTableColumns(tbl, 2)`、`Math.Min(descriptions.Length, 2)` 参数化。
+   闸门首轮 TSG-02/06/07 已复现该调用失败（`DISP_E_UNKNOWNNAME`），尚未修复。
+3. **执行器只按计划写入是下一大步。** 完成后才能启用 Task 1.3 Step 5 的 `GetCellAvailability` 只读化
+   与 Task 1.5 Step 4 的风险确认接线，并让 `BatchInsertPlan` 真正成为唯一写入来源。
 4. **编号撤销记录与操作恢复记录必须先统一再启用普通模式 Required。**
-5. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
+5. **2 列路径的“零漂移”依赖显式分支。** `FindNextSuitableImageRow` / `GetCellAvailabilityForRow`
+   在 `imagesPerRow == 2` 时走既有实现；后续若要合并为单一路径，必须重跑 2 列真实 Word 回归与性能对比。
+6. **E2E 构建输出路径陷阱：** `Matrix.*.ps1` 读取 `bin\Release\net48\`，
+   而 `/p:Platform=x64` 会输出到 `bin\x64\Release\net48\`。构建 E2E 时不要传 `Platform`，
+   否则脚本会运行过期 exe 并可能产生假 PASS（本轮已实际发生并纠正）。
+7. 撤销本收据中的任何“PASS”都需要重跑第 2 节的对应命令。
 
 ---
 
 ## 7. 结论
 
-本次推进完成了 Phase 0 的开工与文档基线、Phase 1 的全部架构使能组件（请求收敛、稳定目标、只读 N 列状态、
-纯放置计划、结构化结构变更、操作级恢复边界），以及 Phase 3 的纯状态机与配置落点，共 380 个单元测试通过、生产构建 0 error。
+本次推进完成了：
 
-**但按计划自身的发布条件，本次不能表述为功能已完成或可发布：** 真实 Word 结构闸门未产出结论、
-真实 Word headless 回归未运行、真实 FlaUI 与性能门禁未运行，Phase 2 的 1–4 列与接续执行尚未实现。
-收据结论为 **BLOCKED**（Phase 0 闸门）与 **PARTIAL**（Phase 1/3），Phase 2/4 未开始。
+- Phase 0 的开工判定与文档重基线（Task 0.1、0.2）；
+- Phase 1 的全部架构使能组件（请求收敛、稳定目标、只读 N 列状态、纯放置计划、结构化结构变更、操作级恢复边界）；
+- **Phase 2 的普通模式 1–4 列执行（Task 2.1）**，并有 6 例真实 Word 逐列证据；
+- Phase 3 的纯状态机、配置落点与 headless 结果字段扩展。
+
+量化证据：`dotnet test` **380/380 通过**；`automation` pytest **150/150 通过**；生产 MSBuild **0 error**；
+真实 Word headless 共 **16 例旧路径 + 6 例 1–4 列矩阵** 全部通过，退出码 0。
+
+**但按计划自身的发布条件，本次仍不能表述为功能已完成或可发布：** 真实 Word 结构闸门尚未产出汇总结论、
+`-Direct false` FlaUI 与性能门禁未运行、接续插图执行链与窗体控件尚未实现。
+
+收据结论：**Phase 0 闸门 BLOCKED（进行中）；Phase 1 PASS；Phase 2 PARTIAL（普通模式 1–4 列 PASS，接续未实现）；Phase 3 PARTIAL；Phase 4 BLOCKED。**
