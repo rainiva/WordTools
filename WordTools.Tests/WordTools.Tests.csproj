@@ -40,6 +40,10 @@
     <Compile Include="..\WordTools\Services\NumberingUndoSession.cs" Link="Services\NumberingUndoSession.cs" />
     <Compile Include="..\WordTools\Services\BenchmarkLogService.cs" Link="Services\BenchmarkLogService.cs" />
     <Compile Include="..\WordTools\Services\ImageInsertionBatchContext.cs" Link="Services\ImageInsertionBatchContext.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellContentKind.cs" Link="Services\Tables\TableCellContentKind.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellSnapshot.cs" Link="Services\Tables\TableCellSnapshot.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableRowSnapshot.cs" Link="Services\Tables\TableRowSnapshot.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellClassifier.cs" Link="Services\Tables\TableCellClassifier.cs" />
     <Compile Include="..\WordTools\Services\ImageRowPlanner.cs" Link="Services\ImageRowPlanner.cs" />
     <Compile Include="..\WordTools\Services\InsertionPerformanceDiagnostics.cs" Link="Services\InsertionPerformanceDiagnostics.cs" />
     <Compile Include="..\WordTools\Services\InsertionSummaryFormatter.cs" Link="Services\InsertionSummaryFormatter.cs" />

@@ -157,6 +157,11 @@
     <Compile Include="Services\LoggingOptionsStateController.cs" />
     <Compile Include="Services\ProgressFormStateController.cs" />
     <Compile Include="Services\InsertPhotosNumberingUiState.cs" />
+    <Compile Include="Services\Tables\TableCellContentKind.cs" />
+    <Compile Include="Services\Tables\TableCellSnapshot.cs" />
+    <Compile Include="Services\Tables\TableRowSnapshot.cs" />
+    <Compile Include="Services\Tables\TableCellClassifier.cs" />
+    <Compile Include="Services\Tables\TableCellInspector.cs" />
     <Compile Include="Services\InsertPhotosOrchestrator.cs" />
     <Compile Include="Services\NumberingRefreshService.cs" />
     <Compile Include="Services\TableService.cs" />

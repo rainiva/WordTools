@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Numbering;
+using WordTools.Services.Tables;
 
 namespace WordTools.Services
 {
@@ -100,28 +101,10 @@ namespace WordTools.Services
                 // 如果包含编号，清除编号使其可复用
                 if (hasNumbering)
                 {
-                    try
+                    // 复用唯一的清理实现（与 PrepareCellForReplacement 同源），
+                    // 避免同一套「删 SEQ 域 + 清文本」逻辑散落多处。
+                    if (!ClearNumberingContent(targetCell))
                     {
-                        // 删除所有 SEQ 域（向后兼容）
-                        Range r = targetCell.Range;
-                        r.SetRange(r.Start, r.End - 1);
-                        for (int i = r.Fields.Count; i >= 1; i--)
-                        {
-                            try
-                            {
-                                if (r.Fields[i].Type == WdFieldType.wdFieldSequence)
-                                    r.Fields[i].Delete();
-                            }
-                            catch (Exception ex) { SafeIgnore(ex, "表格操作失败"); }
-                        }
-                        // 重新获取 Range 并清除剩余文本
-                        r = targetCell.Range;
-                        r.SetRange(r.Start, r.End - 1);
-                        r.Text = "";
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"[TableService] GetImageCellAvailability clear numbering error: {ex.Message}");
                         return ImageCellAvailability.Blocked;
                     }
                     return ImageCellAvailability.Available;
@@ -846,6 +829,91 @@ namespace WordTools.Services
         /// <summary>
         /// 检查单元格是否有编号（SEQ域或纯文本格式）
         /// </summary>
+        /// <summary>
+        /// 显式准备目标格：只有已经进入最终放置计划的格子才允许调用本方法。
+        ///
+        /// 与只读巡检分离的原因是规格 R9：候选行扫描不得修改文档。
+        /// <paramref name="allowNaPlaceholder"/> 只在接续模式为 true，用于替换纯文本 N/A 占位；
+        /// <paramref name="allowLegacyOverwrite"/> 只在普通模式的历史覆盖语义下为 true。
+        /// 返回 false 表示该格按当前模式不允许被替换，调用方必须放弃而不是继续写入。
+        /// </summary>
+        internal static bool PrepareCellForReplacement(
+            Cell cell,
+            TableCellSnapshot snapshot,
+            bool allowNaPlaceholder,
+            bool allowLegacyOverwrite)
+        {
+            if (cell == null || snapshot == null)
+            {
+                return false;
+            }
+
+            // 受保护对象（内容控件/书签/批注/修订/嵌套表/合并/不可读）任何模式都不清理。
+            if (snapshot.IsProtectedObject)
+            {
+                return false;
+            }
+
+            if (snapshot.IsPureNaPlaceholder)
+            {
+                return allowNaPlaceholder && ClearNumberingContent(cell);
+            }
+
+            if (snapshot.HasImage || snapshot.Kind == TableCellContentKind.Field)
+            {
+                return allowLegacyOverwrite && ClearNumberingContent(cell);
+            }
+
+            if (snapshot.Kind == TableCellContentKind.Text)
+            {
+                return allowLegacyOverwrite && ClearNumberingContent(cell);
+            }
+
+            // Empty：无需清理，本身即可写入。
+            return snapshot.Kind == TableCellContentKind.Empty;
+        }
+
+        /// <summary>
+        /// 清除单元格内的编号痕迹（SEQ 域与「数字.」文本编号）。
+        /// 这是唯一一处允许在目标格上执行的清理实现，避免同一逻辑散落在扫描路径中。
+        /// </summary>
+        private static bool ClearNumberingContent(Cell cell)
+        {
+            try
+            {
+                if (HasNumbering(cell))
+                {
+                    Range r = cell.Range;
+                    r.SetRange(r.Start, r.End - 1);
+                    for (int i = r.Fields.Count; i >= 1; i--)
+                    {
+                        try
+                        {
+                            if (r.Fields[i].Type == WdFieldType.wdFieldSequence)
+                            {
+                                r.Fields[i].Delete();
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            SafeIgnore(ex, "删除 SEQ 域失败");
+                        }
+                    }
+
+                    r = cell.Range;
+                    r.SetRange(r.Start, r.End - 1);
+                    r.Text = "";
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TableService] PrepareCellForReplacement error: {ex.Message}");
+                return false;
+            }
+        }
+
         internal static bool HasNumbering(Cell cell)
         {
             try
