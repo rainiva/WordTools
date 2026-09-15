@@ -1709,6 +1709,47 @@ namespace BatchInsertE2E
             return caseId != null && caseId.StartsWith("AC-NUM-", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>图片行（第 1 行）中仍然含图片的列号（1 基）。</summary>
+        private static List<int> ReadImageColumns(Table table)
+        {
+            var columns = new List<int>();
+            for (var col = 1; col <= table.Columns.Count; col++)
+            {
+                try
+                {
+                    if (table.Cell(1, col).Range.InlineShapes.Count > 0)
+                    {
+                        columns.Add(col);
+                    }
+                }
+                catch
+                {
+                    // 无法读取的列按「无图片」处理，断言会因此暴露出结构问题。
+                }
+            }
+
+            return columns;
+        }
+
+        /// <summary>描述行（第 2 行）逐列文本。</summary>
+        private static List<string> ReadDescriptionRowTexts(Table table)
+        {
+            var texts = new List<string>();
+            for (var col = 1; col <= table.Columns.Count; col++)
+            {
+                try
+                {
+                    texts.Add(Normalize(table.Cell(2, col).Range.Text));
+                }
+                catch
+                {
+                    texts.Add("<unreadable>");
+                }
+            }
+
+            return texts;
+        }
+
         /// <summary>读取每一行第 1..colCount 列的前导编号，空位用 -1 表示。</summary>
         private static List<string> ReadLeadingNumbers(Table table)
         {
@@ -1755,28 +1796,66 @@ namespace BatchInsertE2E
             payload["num_columns"] = table.Columns.Count;
             payload["num_rows"] = table.Rows.Count;
 
-            // 2) 描述行写上前导编号，并把末列故意破坏成 9。
-            var descriptionRow = 2;
-            for (var col = 1; col <= table.Columns.Count; col++)
+            var isPartial = string.Equals(caseId, "AC-NUM-PARTIAL", StringComparison.OrdinalIgnoreCase);
+            if (isPartial)
             {
-                string original;
-                try
+                // 构造计划 Step 2 要求的「部分描述行」：前两列没有图片（先删图片再清描述格），
+                // 于是刷新时这两列的描述格不得被补写编号（缺失图片对应格不编号）。
+                //
+                // 现状（2026-09-15 实测）：生产 NumberingRefreshPipeline 对「编号从第 3 列开始」
+                // 的部分描述行是**空操作**——before/after 完全一致（3、9 未修），也没有刷新完成提示。
+                // 也就是说计划 Step 2 的这一项**尚未通过**，按 Step 3 的条件分支应当先落
+                // 纯 NumberingRefreshPlanner（按图片/描述快照决定待更新坐标）再让 Pipeline 执行计划。
+                // 因此本用例暂不加入 e2e_tiers 的档位集合：它会如实判失败，加入档位只会让档位变红，
+                // 但不能替代修好产品行为。复现命令见收据 2.6i。
+                for (var col = 1; col <= 2; col++)
                 {
-                    original = Normalize(table.Cell(descriptionRow, col).Range.Text);
-                }
-                catch
-                {
-                    original = string.Empty;
+                    var imageRange = table.Cell(1, col).Range;
+                    while (imageRange.InlineShapes.Count > 0)
+                    {
+                        imageRange.InlineShapes[1].Delete();
+                    }
+
+                    table.Cell(2, col).Range.Text = string.Empty;
                 }
 
-                table.Cell(descriptionRow, col).Range.Text = col + ". " + original;
+                for (var col = 3; col <= table.Columns.Count; col++)
+                {
+                    var original = Normalize(table.Cell(2, col).Range.Text);
+                    table.Cell(2, col).Range.Text = col + ". " + original;
+                }
+
+                // 末列故意破坏成 9，验证刷新会把它修回连续编号。
+                table.Cell(2, table.Columns.Count).Range.Text = "9. 04";
+                payload["num_partial_corrupted_cell"] = Normalize(table.Cell(2, table.Columns.Count).Range.Text);
+            }
+            else
+            {
+                // 2) 描述行写上前导编号，并把末列故意破坏成 9。
+                var descriptionRow = 2;
+                for (var col = 1; col <= table.Columns.Count; col++)
+                {
+                    string original;
+                    try
+                    {
+                        original = Normalize(table.Cell(descriptionRow, col).Range.Text);
+                    }
+                    catch
+                    {
+                        original = string.Empty;
+                    }
+
+                    table.Cell(descriptionRow, col).Range.Text = col + ". " + original;
+                }
+
+                var corruptedText = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
+                table.Cell(descriptionRow, table.Columns.Count).Range.Text =
+                    "9. " + corruptedText.Substring(corruptedText.IndexOf('.') + 1).Trim();
+                payload["num_corrupted_cell"] = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
             }
 
-            var corruptedText = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
-            table.Cell(descriptionRow, table.Columns.Count).Range.Text =
-                "9. " + corruptedText.Substring(corruptedText.IndexOf('.') + 1).Trim();
-            payload["num_corrupted_cell"] = Normalize(table.Cell(descriptionRow, table.Columns.Count).Range.Text);
-
+            payload["num_image_columns"] = ReadImageColumns(table);
+            payload["num_description_texts_before"] = ReadDescriptionRowTexts(table);
             payload["num_before_refresh"] = ReadLeadingNumbers(table);
 
             // 3) 光标回到第 1 行，使扫描覆盖整表。
@@ -1792,9 +1871,10 @@ namespace BatchInsertE2E
             refreshMethod.Invoke(null, refreshArgs);
 
             payload["num_after_refresh"] = ReadLeadingNumbers(table);
+            payload["num_description_texts_after"] = ReadDescriptionRowTexts(table);
             payload["num_refresh_result"] = refreshArgs[3] == null ? "invoked" : "invoked";
-            payload["num_descriptions_after"] = CaptureRowTexts(table, descriptionRow).Count > 0
-                ? Normalize(table.Cell(descriptionRow, 1).Range.Text)
+            payload["num_descriptions_after"] = CaptureRowTexts(table, 2).Count > 0
+                ? Normalize(table.Cell(2, 1).Range.Text)
                 : string.Empty;
         }
 
@@ -1802,6 +1882,12 @@ namespace BatchInsertE2E
         {
             if (!IsNumberingCase(caseId))
             {
+                return;
+            }
+
+            if (string.Equals(caseId, "AC-NUM-PARTIAL", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPartialNumberingAssertions(payload);
                 return;
             }
 
@@ -1842,6 +1928,112 @@ namespace BatchInsertE2E
                     string.Join(",", before.ToArray()),
                     string.Join(",", after.ToArray()),
                     string.Join(",", expected.ToArray()));
+            }
+        }
+
+        /// <summary>
+        /// 部分描述行（前两列无图片）的刷新规则断言：
+        /// 只有实际存在图片的列才允许有编号；编号必须连续；描述文本必须保留。
+        /// </summary>
+        private static void ApplyPartialNumberingAssertions(Dictionary<string, object> payload)
+        {
+            var columns = Convert.ToInt32(payload["num_columns"]);
+            var imageColumns = payload["num_image_columns"] as List<int> ?? new List<int>();
+            var after = payload["num_after_refresh"] as List<string> ?? new List<string>();
+            var descriptionTexts = payload["num_description_texts_after"] as List<string> ?? new List<string>();
+
+            var descriptionRowStart = columns; // 第 1 行是图片行
+            var numberedColumns = new List<int>();
+            var unnumberedImageColumns = new List<int>();
+            var notNumberedWithoutImage = true;
+            for (var col = 1; col <= columns; col++)
+            {
+                var index = descriptionRowStart + (col - 1);
+                var hasNumber = index < after.Count && after[index] != "-";
+                var hasImage = imageColumns.Contains(col);
+                if (hasNumber)
+                {
+                    numberedColumns.Add(col);
+                }
+
+                if (hasImage && !hasNumber)
+                {
+                    unnumberedImageColumns.Add(col);
+                }
+
+                if (!hasImage && hasNumber)
+                {
+                    notNumberedWithoutImage = false;
+                }
+            }
+
+            // 存在图片的列必须都拿到编号，且编号连续递增（1,2,…）。
+            var sequences = new List<int>();
+            for (var col = 1; col <= columns; col++)
+            {
+                var index = descriptionRowStart + (col - 1);
+                if (index >= after.Count)
+                {
+                    continue;
+                }
+
+                int parsed;
+                if (int.TryParse(after[index], out parsed))
+                {
+                    sequences.Add(parsed);
+                }
+            }
+
+            var sequential = sequences.Count > 0;
+            for (var i = 1; i < sequences.Count && sequential; i++)
+            {
+                sequential = sequences[i] == sequences[i - 1] + 1;
+            }
+
+            var imagesNumbered = unnumberedImageColumns.Count == 0;
+            var textsPreserved = true;
+            for (var col = 1; col <= columns; col++)
+            {
+                var text = col - 1 < descriptionTexts.Count ? descriptionTexts[col - 1] : string.Empty;
+                if (imageColumns.Contains(col))
+                {
+                    textsPreserved = textsPreserved && !string.IsNullOrWhiteSpace(text);
+                }
+                else
+                {
+                    // 没有图片的描述格必须保持为空——不得被补写编号或占位文本。
+                    textsPreserved = textsPreserved && string.IsNullOrWhiteSpace(text);
+                }
+            }
+
+            var refreshSeen = GetBoolProperty(payload, "refresh_success_seen");
+            var ok = columns == 4
+                && imageColumns.Count == 2
+                && imagesNumbered
+                && notNumberedWithoutImage
+                && sequential
+                && textsPreserved
+                && refreshSeen;
+
+            payload["num_partial_image_columns"] = imageColumns;
+            payload["num_partial_numbered_columns"] = numberedColumns;
+            payload["num_partial_unnumbered_image_columns"] = unnumberedImageColumns;
+            payload["num_partial_no_number_without_image"] = notNumberedWithoutImage;
+            payload["num_partial_numbers_sequential"] = sequential;
+            payload["num_partial_number_sequences"] = sequences;
+            payload["num_partial_texts_preserved"] = textsPreserved;
+            payload["num_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "partial numbering refresh assertion failed: imageColumns=[{0}] numberedColumns=[{1}] unnumberedImageColumns=[{2}] sequences=[{3}] textsPreserved={4} refreshSeen={5}",
+                    string.Join(",", imageColumns),
+                    string.Join(",", numberedColumns),
+                    string.Join(",", unnumberedImageColumns),
+                    string.Join(",", sequences),
+                    textsPreserved,
+                    refreshSeen);
             }
         }
 
