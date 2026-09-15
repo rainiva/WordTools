@@ -23,26 +23,33 @@ namespace WordTools.Tests
                 File.WriteAllBytes(Path.Combine(subB, "b.jpg"), new byte[] { 1 });
                 File.WriteAllBytes(Path.Combine(subA, "a.jpg"), new byte[] { 1 });
 
-                var request = BatchInsertPreflight.CreateFolderRequest(
-                    root,
-                    includeRootImages: true,
-                    includeSubFolderImages: true,
+                var options = BatchInsertOptions.Create(
+                    imagesPerRow: 1,
+                    continueFromCursor: false,
                     minHeight: 30f,
-                    needDescription: true,
-                    useFileNameAsDescription: true,
-                    useFolderNameAsDescription: false,
+                    descriptionMode: BatchDescriptionMode.FileName,
                     removeFilenameNumberPrefix: false,
                     needAutoNumbering: true,
                     useNativeNumbering: false,
                     numberAlignment: 2,
                     numberPosition: 1);
 
+                var request = BatchInsertPreflight.CreateFolderRequest(
+                    root,
+                    includeRootImages: true,
+                    includeSubFolderImages: true,
+                    options: options);
+
+                Assert.Equal(BatchInsertSourceMode.Folder, request.Mode);
+                Assert.True(request.IsFolderMode);
+                Assert.Equal(root, request.SourcePath);
                 Assert.Equal(3, request.Groups.Count);
                 Assert.True(request.Groups[0].CreateTitleRow);
                 Assert.Equal(new DirectoryInfo(root).Name, request.Groups[0].Title);
                 Assert.Equal("sub-2", request.Groups[1].Title);
                 Assert.Equal("sub-10", request.Groups[2].Title);
                 Assert.Equal(3, request.Groups.Sum(group => group.Files.Length));
+                Assert.Equal(1, request.Options.ImagesPerRow);
             }
             finally
             {
@@ -70,19 +77,22 @@ namespace WordTools.Tests
 
             var request = BatchInsertPreflight.CreateSelectedRequest(
                 files,
-                minHeight: 30f,
-                needDescription: false,
-                useFileNameAsDescription: true,
-                useFolderNameAsDescription: false,
-                removeFilenameNumberPrefix: false,
-                needAutoNumbering: false,
-                useNativeNumbering: false,
-                numberAlignment: 2,
-                numberPosition: 1);
+                BatchInsertOptions.Create(2, false, 30f, BatchDescriptionMode.FileName));
 
             Assert.Single(request.Groups);
             Assert.False(request.Groups[0].CreateTitleRow);
             Assert.Equal(files, request.Groups[0].Files);
+        }
+
+        [Fact]
+        public void Folder_request_rejects_continuation_before_touching_disk()
+        {
+            // 传入一个不存在的路径：若实现先扫描磁盘再校验，这里会以另一种异常类型失败。
+            var options = BatchInsertOptions.Create(2, continueFromCursor: true, minHeight: -1f);
+
+            Assert.Throws<ArgumentException>(
+                () => BatchInsertPreflight.CreateFolderRequest(
+                    "Z:\\definitely-not-a-real-folder", true, true, options));
         }
     }
 }

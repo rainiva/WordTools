@@ -1,18 +1,57 @@
+using System;
 using System.Collections.Generic;
 
 namespace WordTools.Services
 {
+    /// <summary>
+    /// 批量插图来源模式。定义在服务层，避免服务层反向依赖 <c>WordTools.Forms.InsertPhotosRequestMode</c>。
+    /// </summary>
+    internal enum BatchInsertSourceMode
+    {
+        Folder,
+        SelectedFiles
+    }
+
+    /// <summary>
+    /// 单次批量插图的完整请求。选项不可变，模式与来源路径随请求一起流转，
+    /// 使 ProgressService / Coordinator 不再需要十来个位置参数逐层转发。
+    /// </summary>
     internal sealed class BatchInsertRequest
     {
-        public IReadOnlyList<BatchInsertGroup> Groups { get; set; }
-        public float MinHeight { get; set; }
-        public bool NeedDescription { get; set; }
-        public bool UseFileNameAsDescription { get; set; }
-        public bool RemoveFilenameNumberPrefix { get; set; }
-        public bool UseFolderNameAsDescription { get; set; }
-        public bool NeedAutoNumbering { get; set; }
-        public bool UseNativeNumbering { get; set; }
-        public int NumberAlignment { get; set; }
-        public int NumberPosition { get; set; }
+        public BatchInsertRequest(
+            BatchInsertSourceMode mode,
+            string sourcePath,
+            IReadOnlyList<BatchInsertGroup> groups,
+            BatchInsertOptions options)
+        {
+            Mode = mode;
+            SourcePath = sourcePath ?? string.Empty;
+            Groups = groups ?? throw new ArgumentNullException(nameof(groups));
+            Options = options ?? throw new ArgumentNullException(nameof(options));
+        }
+
+        public BatchInsertSourceMode Mode { get; }
+
+        /// <summary>文件夹模式的根目录，或选择文件模式的父目录；仅用于日志与展示。</summary>
+        public string SourcePath { get; }
+
+        public IReadOnlyList<BatchInsertGroup> Groups { get; }
+
+        public BatchInsertOptions Options { get; }
+
+        public bool IsFolderMode => Mode == BatchInsertSourceMode.Folder;
+
+        /// <summary>本次请求涉及的图片总数。</summary>
+        public int CountFiles()
+        {
+            int total = 0;
+            for (int i = 0; i < Groups.Count; i++)
+            {
+                var group = Groups[i];
+                total += group?.Files?.Length ?? 0;
+            }
+
+            return total;
+        }
     }
 }

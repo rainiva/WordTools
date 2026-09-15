@@ -101,35 +101,58 @@ namespace WordTools.Services
                 services.FailureDetailsPresenter,
                 services.NotificationService);
 
-            if (request.Mode == InsertPhotosRequestMode.Folder)
+            progressService.Run(BuildBatchInsertRequest(request));
+        }
+
+        /// <summary>
+        /// UI → domain 的唯一一次映射。下游只消费 <see cref="BatchInsertRequest"/> /
+        /// <see cref="BatchInsertOptions"/>，不得重新解释描述模式或补默认值。
+        /// </summary>
+        internal static BatchInsertRequest BuildBatchInsertRequest(InsertPhotosRequest request)
+        {
+            if (request == null)
             {
-                progressService.InsertPhotosWithProgress(
-                    request.FolderPath,
-                    request.MinHeight,
-                    request.NeedDescription,
-                    request.UseFileNameAsDescription,
-                    request.UseFolderNameAsDescription,
-                    request.RemoveFilenameNumberPrefix,
-                    request.IncludeRootImages,
-                    request.IncludeSubFolderImages,
-                    request.NeedAutoNumbering,
-                    request.UseNativeNumbering,
-                    request.NumberAlignment,
-                    request.NumberPosition);
-                return;
+                throw new ArgumentNullException(nameof(request));
             }
 
-            progressService.InsertSelectedPhotosWithProgress(
-                request.SelectedFiles,
+            var options = BatchInsertOptions.Create(
+                request.ImagesPerRow,
+                request.ContinueFromCursor,
                 request.MinHeight,
-                request.NeedDescription,
-                request.UseFileNameAsDescription,
-                request.UseFolderNameAsDescription,
+                ResolveDescriptionMode(request),
                 request.RemoveFilenameNumberPrefix,
                 request.NeedAutoNumbering,
                 request.UseNativeNumbering,
                 request.NumberAlignment,
                 request.NumberPosition);
+
+            return request.Mode == InsertPhotosRequestMode.Folder
+                ? BatchInsertPreflight.CreateFolderRequest(
+                    request.FolderPath,
+                    request.IncludeRootImages,
+                    request.IncludeSubFolderImages,
+                    options)
+                : BatchInsertPreflight.CreateSelectedRequest(request.SelectedFiles, options);
+        }
+
+        /// <summary>
+        /// 窗体上描述来源是互斥单选，因此三个历史布尔可以无损折叠为单一模式。
+        /// </summary>
+        private static BatchDescriptionMode ResolveDescriptionMode(InsertPhotosRequest request)
+        {
+            if (request.UseFileNameAsDescription)
+            {
+                return BatchDescriptionMode.FileName;
+            }
+
+            if (request.UseFolderNameAsDescription)
+            {
+                return BatchDescriptionMode.FolderName;
+            }
+
+            return request.NeedDescription
+                ? BatchDescriptionMode.Manual
+                : BatchDescriptionMode.None;
         }
 
         public void ExecuteDeferred(InsertPhotosRequest request)

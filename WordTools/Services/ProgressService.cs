@@ -23,58 +23,19 @@ namespace WordTools.Services
                 notificationService);
         }
 
-        public void InsertPhotosWithProgress(
-            string folderPath,
-            float minHeight,
-            bool needDescription,
-            bool useFileNameAsDescription,
-            bool useFolderNameAsDescription,
-            bool removeFilenameNumberPrefix,
-            bool includeRootImages,
-            bool includeSubFolderImages,
-            bool needAutoNumbering,
-            bool useNativeNumbering = false,
-            int numberAlignment = 2,
-            int numberPosition = 1)
+        /// <summary>
+        /// 唯一的批量插图执行入口。
+        /// 请求对象保持 internal，避免把批量执行细节暴露为公共 API；
+        /// 公共调用方（Orchestrator）在同一程序集内，仍然可以直接使用。
+        /// </summary>
+        internal void Run(BatchInsertRequest request)
         {
-            _coordinator.RunFolder(
-                folderPath,
-                minHeight,
-                needDescription,
-                useFileNameAsDescription,
-                useFolderNameAsDescription,
-                removeFilenameNumberPrefix,
-                includeRootImages,
-                includeSubFolderImages,
-                needAutoNumbering,
-                useNativeNumbering,
-                numberAlignment,
-                numberPosition);
-        }
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
 
-        public void InsertSelectedPhotosWithProgress(
-            string[] files,
-            float minHeight,
-            bool needDescription,
-            bool useFileNameAsDescription,
-            bool useFolderNameAsDescription,
-            bool removeFilenameNumberPrefix,
-            bool needAutoNumbering,
-            bool useNativeNumbering = false,
-            int numberAlignment = 2,
-            int numberPosition = 1)
-        {
-            _coordinator.RunSelected(
-                files,
-                minHeight,
-                needDescription,
-                useFileNameAsDescription,
-                useFolderNameAsDescription,
-                removeFilenameNumberPrefix,
-                needAutoNumbering,
-                useNativeNumbering,
-                numberAlignment,
-                numberPosition);
+            _coordinator.Run(request);
         }
     }
 }

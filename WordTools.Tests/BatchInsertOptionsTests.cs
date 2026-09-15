@@ -1,0 +1,112 @@
+using System;
+using WordTools.Services;
+using Xunit;
+
+namespace WordTools.Tests
+{
+    public sealed class BatchInsertOptionsTests
+    {
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Create_accepts_supported_images_per_row(int value)
+        {
+            Assert.Equal(value, BatchInsertOptions.Create(value, false, -1f).ImagesPerRow);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(5)]
+        [InlineData(-1)]
+        public void Create_rejects_unsupported_images_per_row(int value)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => BatchInsertOptions.Create(value, false, -1f));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(4)]
+        public void Create_rejects_unsupported_number_alignment(int value)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => BatchInsertOptions.Create(2, false, -1f, numberAlignment: value));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(3)]
+        public void Create_rejects_unsupported_number_position(int value)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => BatchInsertOptions.Create(2, false, -1f, numberPosition: value));
+        }
+
+        [Fact]
+        public void Create_defaults_to_two_columns_and_no_continuation()
+        {
+            var options = BatchInsertOptions.Create(2, false, -1f);
+
+            Assert.Equal(2, options.ImagesPerRow);
+            Assert.False(options.ContinueFromCursor);
+            Assert.Equal(BatchDescriptionMode.None, options.DescriptionMode);
+            Assert.False(options.NeedDescription);
+        }
+
+        [Theory]
+        [InlineData((int)BatchDescriptionMode.None, false, false, false)]
+        [InlineData((int)BatchDescriptionMode.Manual, true, false, false)]
+        [InlineData((int)BatchDescriptionMode.FileName, true, true, false)]
+        [InlineData((int)BatchDescriptionMode.FolderName, true, false, true)]
+        public void Description_mode_is_the_single_source_for_legacy_flags(
+            int mode, bool needDescription, bool useFileName, bool useFolderName)
+        {
+            var options = BatchInsertOptions.Create(2, false, -1f, (BatchDescriptionMode)mode);
+
+            Assert.Equal(needDescription, options.NeedDescription);
+            Assert.Equal(useFileName, options.UseFileNameAsDescription);
+            Assert.Equal(useFolderName, options.UseFolderNameAsDescription);
+        }
+
+        [Fact]
+        public void Invalid_description_mode_is_rejected()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => BatchInsertOptions.Create(2, false, -1f, (BatchDescriptionMode)99));
+        }
+
+        [Fact]
+        public void Folder_request_rejects_continue_mode()
+        {
+            var options = BatchInsertOptions.Create(2, true, -1f);
+            Assert.Throws<ArgumentException>(
+                () => BatchInsertPreflight.CreateFolderRequest("x", true, false, options));
+        }
+
+        [Fact]
+        public void Selected_request_carries_options_and_source_path()
+        {
+            var options = BatchInsertOptions.Create(3, false, 30f);
+            var request = BatchInsertPreflight.CreateSelectedRequest(
+                new[] { @"C:\images\01.jpg", @"C:\images\02.jpg" }, options);
+
+            Assert.Equal(BatchInsertSourceMode.SelectedFiles, request.Mode);
+            Assert.False(request.IsFolderMode);
+            Assert.Same(options, request.Options);
+            Assert.Equal(@"C:\images", request.SourcePath);
+            Assert.Equal(2, request.CountFiles());
+        }
+
+        [Fact]
+        public void Selected_request_without_files_is_empty_not_throwing()
+        {
+            var request = BatchInsertPreflight.CreateSelectedRequest(new string[0], BatchInsertOptions.Create(2, false, -1f));
+
+            Assert.Equal(BatchInsertSourceMode.SelectedFiles, request.Mode);
+            Assert.Empty(request.Groups);
+            Assert.Equal(0, request.CountFiles());
+            Assert.Equal(string.Empty, request.SourcePath);
+        }
+    }
+}

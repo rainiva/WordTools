@@ -42,78 +42,32 @@ namespace WordTools.Services
             _executor = new BatchInsertExecutor(_appContext, _progressReporter, _escapeMonitor);
         }
 
-        internal void RunFolder(
-            string folderPath,
-            float minHeight,
-            bool needDescription,
-            bool useFileNameAsDescription,
-            bool useFolderNameAsDescription,
-            bool removeFilenameNumberPrefix,
-            bool includeRootImages,
-            bool includeSubFolderImages,
-            bool needAutoNumbering,
-            bool useNativeNumbering = false,
-            int numberAlignment = 2,
-            int numberPosition = 1)
+        /// <summary>
+        /// 唯一的批量插图执行入口；模式、来源路径和选项全部来自请求对象本身。
+        /// </summary>
+        internal void Run(BatchInsertRequest request)
         {
-            var request = BatchInsertPreflight.CreateFolderRequest(
-                folderPath,
-                includeRootImages,
-                includeSubFolderImages,
-                minHeight,
-                needDescription,
-                useFileNameAsDescription,
-                useFolderNameAsDescription,
-                removeFilenameNumberPrefix,
-                needAutoNumbering,
-                useNativeNumbering,
-                numberAlignment,
-                numberPosition);
-            RunBatchInsert(request, "Folder", folderPath, true);
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
+
+            RunBatchInsert(request);
         }
 
-        internal void RunSelected(
-            string[] files,
-            float minHeight,
-            bool needDescription,
-            bool useFileNameAsDescription,
-            bool useFolderNameAsDescription,
-            bool removeFilenameNumberPrefix,
-            bool needAutoNumbering,
-            bool useNativeNumbering = false,
-            int numberAlignment = 2,
-            int numberPosition = 1)
+        private void RunBatchInsert(BatchInsertRequest request)
         {
-            if (files == null || files.Length == 0)
+            var options = request.Options;
+            bool folderMode = request.IsFolderMode;
+            string runMode = folderMode ? "Folder" : "SelectedFiles";
+            string sourcePath = request.SourcePath;
+
+            if (!folderMode && request.CountFiles() == 0)
             {
                 _notificationService?.ShowWarning("未选择任何图片文件！", "提示");
                 return;
             }
 
-            var request = BatchInsertPreflight.CreateSelectedRequest(
-                files,
-                minHeight,
-                needDescription,
-                useFileNameAsDescription,
-                useFolderNameAsDescription,
-                removeFilenameNumberPrefix,
-                needAutoNumbering,
-                useNativeNumbering,
-                numberAlignment,
-                numberPosition);
-            RunBatchInsert(
-                request,
-                "SelectedFiles",
-                FileService.GetParentFolder(files[0]),
-                false);
-        }
-
-        private void RunBatchInsert(
-            BatchInsertRequest request,
-            string runMode,
-            string sourcePath,
-            bool folderMode)
-        {
             var stopwatch = Stopwatch.StartNew();
             var sw = Stopwatch.StartNew();
             long t0 = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0;
@@ -121,7 +75,7 @@ namespace WordTools.Services
             string benchmarkStatus = "Completed";
             string benchmarkError = null;
             _escapeMonitor.Reset();
-            int totalFiles = CountFiles(request);
+            int totalFiles = request.CountFiles();
             var insertionDiagnostics = new InsertionPerformanceDiagnostics();
             var batchContext = new ImageInsertionBatchContext(insertionDiagnostics);
             DateTime startTime = DateTime.Now;
@@ -168,7 +122,7 @@ namespace WordTools.Services
                     }
                 }
 
-                if (request.NeedAutoNumbering)
+                if (options.NeedAutoNumbering)
                 {
                     numberingUndoSession = new NumberingUndoSession(
                         new WordUndoRecordContext(_appContext.Application));
@@ -218,7 +172,7 @@ namespace WordTools.Services
                 if (needClearNumbering)
                 {
                     var canClearNumbering = true;
-                    if (request.NeedAutoNumbering && numberingUndoSession != null
+                    if (options.NeedAutoNumbering && numberingUndoSession != null
                         && !numberingUndoSession.BeforeNumberingWrite(out var numberingStartError))
                     {
                         numberingResult.RecordFailure("无法开始编号撤销记录：" + numberingStartError);
@@ -250,7 +204,7 @@ namespace WordTools.Services
                 _appContext.DoEvents();
 
                 WdParagraphAlignment wdAlignment;
-                switch (request.NumberAlignment)
+                switch (options.NumberAlignment)
                 {
                     case 1: wdAlignment = WdParagraphAlignment.wdAlignParagraphLeft; break;
                     case 3: wdAlignment = WdParagraphAlignment.wdAlignParagraphRight; break;
@@ -259,7 +213,7 @@ namespace WordTools.Services
 
                 bool isFirstSeqField = true;
                 int startNumber = 1;
-                if (request.NeedAutoNumbering && startRow > 1)
+                if (options.NeedAutoNumbering && startRow > 1)
                 {
                     startNumber = TableNumberingService.CalculateNextSequenceNumber(tbl, startRow);
                 }
@@ -272,7 +226,7 @@ namespace WordTools.Services
                         tbl,
                         totalFiles,
                         2,
-                        request.NeedDescription,
+                        options.NeedDescription,
                         _appContext.Application);
                     t3 = sw.ElapsedMilliseconds;
                 }
@@ -343,7 +297,7 @@ namespace WordTools.Services
                          string.Format("操作已取消。已插入 {0} 张图片。\n耗时: {1}", executionContext.SuccessCount, timeInfo) + timeDetail,
                         "提示");
                 }
-                else if (request.NeedAutoNumbering && numberingResult.Failures.Count > 0)
+                else if (options.NeedAutoNumbering && numberingResult.Failures.Count > 0)
                 {
                     benchmarkStatus = "CompletedWithFailures";
                     NumberingResultNotifier.Show(_notificationService, numberingResult);
@@ -425,12 +379,12 @@ namespace WordTools.Services
                     FailCount = executionContext?.FailCount ?? 0,
                     MergedCellCount = executionContext?.MergedCellRows.Count ?? 0,
                     Cancelled = _escapeMonitor.IsCancelled,
-                    NeedDescription = request.NeedDescription,
-                    UseFileNameAsDescription = request.UseFileNameAsDescription,
-                    UseFolderNameAsDescription = request.UseFolderNameAsDescription,
-                    AutoNumbering = request.NeedAutoNumbering,
-                    NumberAlignment = request.NumberAlignment,
-                    NumberPosition = request.NumberPosition,
+                    NeedDescription = options.NeedDescription,
+                    UseFileNameAsDescription = options.UseFileNameAsDescription,
+                    UseFolderNameAsDescription = options.UseFolderNameAsDescription,
+                    AutoNumbering = options.NeedAutoNumbering,
+                    NumberAlignment = options.NumberAlignment,
+                    NumberPosition = options.NumberPosition,
                     TotalSeconds = stopwatch.Elapsed.TotalSeconds,
                     InitializeMs = t0,
                     ClearNumberingMs = t1 >= t0 ? t1 - t0 : (long?)null,
@@ -460,22 +414,6 @@ namespace WordTools.Services
 
                 numberingUndoSession?.Dispose();
             }
-        }
-
-        private static int CountFiles(BatchInsertRequest request)
-        {
-            int total = 0;
-            if (request?.Groups == null)
-            {
-                return total;
-            }
-
-            foreach (var group in request.Groups)
-            {
-                total += group?.Files?.Length ?? 0;
-            }
-
-            return total;
         }
 
         private void CloseProgressForm()

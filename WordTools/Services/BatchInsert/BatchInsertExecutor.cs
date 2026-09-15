@@ -66,12 +66,12 @@ namespace WordTools.Services
                 }
 
                 ProcessFileBatch(
-                    group.Files, context.Table, ref rowIndex, context.Request.MinHeight,
-                    context.Request.NeedDescription, context.Request.UseFileNameAsDescription,
-                    context.Request.UseFolderNameAsDescription, context.Request.RemoveFilenameNumberPrefix, group.Title,
+                    group.Files, context.Table, ref rowIndex, context.Request.Options.MinHeight,
+                    context.Request.Options.NeedDescription, context.Request.Options.UseFileNameAsDescription,
+                    context.Request.Options.UseFolderNameAsDescription, context.Request.Options.RemoveFilenameNumberPrefix, group.Title,
                     ref processedCount, ref successCount, ref failCount, context.TotalFiles,
-                    context.StartTime, context.Request.NeedAutoNumbering, context.Request.UseNativeNumbering,
-                    context.NumberAlignment, context.Request.NumberPosition, ref isFirstSeqField,
+                    context.StartTime, context.Request.Options.NeedAutoNumbering, context.Request.Options.UseNativeNumbering,
+                    context.NumberAlignment, context.Request.Options.NumberPosition, ref isFirstSeqField,
                     ref currentNumber, context.FailedFiles, context.MergedCellRows,
                     context.OverwriteWarnings, context.BatchContext, context.NumberingUndoSession,
                     context.NumberingResult);
