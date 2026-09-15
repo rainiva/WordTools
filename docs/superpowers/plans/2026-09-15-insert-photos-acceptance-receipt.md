@@ -90,15 +90,26 @@ rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools/Services/Tables WordT
 
 结果：两次均为 `"pass": true`，退出码 `0`，共 16 个用例全部通过。
 
+**第二轮复跑（Phase 2 的 1–4 列改动之后）：** 为避免“改了执行器却只跑旧结论”，上述 16 例在
+Task 2.1 落地后全部重跑，分两批：
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B03;AC-B04;AC-B12;AC-F01;AC-B09;AC-B10;AC-B11;AC-B01;AC-B02;AC-PREFLIGHT-EMPTY" -SkipBuild
+& automation\ps\Matrix.BatchInsert.ps1 -RepoRoot 'D:\Project\WordTools' -CaseIds "AC-B05;AC-B06;AC-B07;AC-B08;AC-F02;AC-PREFLIGHT-DECLINE" -SkipBuild
+```
+
+两批均为 `"pass": true`、退出码 `0`，被测产物 `wordtools_dll_sha256 = 1ef7251ee4c4b0c5c503aaf7f4182f7feaf023f9b7205d75acc9213866dfa552`。
+**即 2 列兼容路径在 Phase 2 改动后 16/16 保持通过。**
+
 被测产物（脚本自报）：
 
 ```text
-wordtools_dll_sha256 = 2e171e89ad4684d7f4d6cb96ca0ea9710c1085657c96b0605baa747d91848cdf
-wordtools_dll_last_write_utc = 2026-09-15T15:03:22.0025748Z
-git_commit = e16fcfc29805a355890ccd5223af69599748c8fe
+wordtools_dll_sha256 = 1ef7251ee4c4b0c5c503aaf7f4182f7feaf023f9b7205d75acc9213866dfa552
+wordtools_dll_last_write_utc = 2026-09-15T15:21:46.1784153Z
+git_commit = 1bc6053f4f632479d18a0019d8e1bd8a4ed13a98
 ```
 
-该 SHA 对应本次 Phase 1 重构后的生产 DLL，因此这一轮是**重构后的真实 Word 回归**，而不是旧产物复跑。
+该 SHA 对应本次 Phase 1 + Phase 2（1–4 列）重构后的生产 DLL。
 
 覆盖与关键观察：
 
