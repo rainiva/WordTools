@@ -34,7 +34,7 @@ namespace WordTools.Services.BatchInsert.Planning
 
         public static BatchInsertPlanResult Reject(BatchInsertRejectionCode code)
         {
-            return new BatchInsertPlanResult(false, code.ToString(), Describe(code), null);
+            return new BatchInsertPlanResult(false, code.ToCode(), Describe(code), null);
         }
 
         /// <summary>拒绝码到用户可执行提示的映射。</summary>
@@ -93,5 +93,32 @@ namespace WordTools.Services.BatchInsert.Planning
         TargetTextNotPlaceholder,
         TargetFieldNotPlaceholder,
         TargetRowUnrecognized
+    }
+
+    /// <summary>
+    /// 拒绝码到固定字符串的映射；自动化断言只依赖这些常量。
+    /// </summary>
+    internal static class BatchInsertRejectionCodeExtensions
+    {
+        internal static string ToCode(this BatchInsertRejectionCode code)
+        {
+            switch (code)
+            {
+                case BatchInsertRejectionCode.NoValidFiles: return "NO_VALID_FILES";
+                case BatchInsertRejectionCode.ColumnDeleteForbidden: return "COLUMN_DELETE_FORBIDDEN";
+                case BatchInsertRejectionCode.ColumnCountMismatch: return "COLUMN_COUNT_MISMATCH";
+                case BatchInsertRejectionCode.ComplexStructure: return "COMPLEX_STRUCTURE";
+                case BatchInsertRejectionCode.ContinuationNotSupportedForFolder: return "CONTINUATION_NOT_SUPPORTED_FOR_FOLDER";
+                case BatchInsertRejectionCode.TargetColumnOutOfRange: return "TARGET_COLUMN_OUT_OF_RANGE";
+                case BatchInsertRejectionCode.TargetUnreadable: return "TARGET_UNREADABLE";
+                case BatchInsertRejectionCode.TargetMerged: return "TARGET_MERGED";
+                case BatchInsertRejectionCode.TargetProtectedObject: return "TARGET_PROTECTED_OBJECT";
+                case BatchInsertRejectionCode.TargetHasImage: return "TARGET_HAS_IMAGE";
+                case BatchInsertRejectionCode.TargetTextNotPlaceholder: return "TARGET_TEXT_NOT_PLACEHOLDER";
+                case BatchInsertRejectionCode.TargetFieldNotPlaceholder: return "TARGET_FIELD_NOT_PLACEHOLDER";
+                case BatchInsertRejectionCode.TargetRowUnrecognized: return "TARGET_ROW_UNRECOGNIZED";
+                default: return string.Empty;
+            }
+        }
     }
 }

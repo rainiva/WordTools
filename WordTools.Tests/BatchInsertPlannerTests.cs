@@ -347,7 +347,7 @@ namespace WordTools.Tests
                 NormalInput(4, 4, columnCount: 2, autoExpansion: false));
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("ColumnCountMismatch", result.RejectionCode);
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
             Assert.Null(result.Plan);
         }
 
@@ -371,7 +371,7 @@ namespace WordTools.Tests
                 NormalInput(2, 4, columnCount: 4, autoExpansion: true));
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("ColumnDeleteForbidden", result.RejectionCode);
+            Assert.Equal("COLUMN_DELETE_FORBIDDEN", result.RejectionCode);
             Assert.Null(result.Plan);
         }
 
@@ -395,7 +395,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(NormalInput(2, 0, 2));
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("NoValidFiles", result.RejectionCode);
+            Assert.Equal("NO_VALID_FILES", result.RejectionCode);
             Assert.Null(result.Plan);
         }
 
@@ -562,17 +562,17 @@ namespace WordTools.Tests
         // ------------------------------------------------------------ 接续拒绝矩阵
 
         [Theory]
-        [InlineData((int)TableCellContentKind.InlineImage, "TargetHasImage")]
-        [InlineData((int)TableCellContentKind.FloatingImage, "TargetHasImage")]
-        [InlineData((int)TableCellContentKind.Text, "TargetTextNotPlaceholder")]
-        [InlineData((int)TableCellContentKind.Field, "TargetFieldNotPlaceholder")]
-        [InlineData((int)TableCellContentKind.Bookmark, "TargetProtectedObject")]
-        [InlineData((int)TableCellContentKind.ContentControl, "TargetProtectedObject")]
-        [InlineData((int)TableCellContentKind.Comment, "TargetProtectedObject")]
-        [InlineData((int)TableCellContentKind.Revision, "TargetProtectedObject")]
-        [InlineData((int)TableCellContentKind.NestedTable, "TargetProtectedObject")]
-        [InlineData((int)TableCellContentKind.Merged, "TargetMerged")]
-        [InlineData((int)TableCellContentKind.Unreadable, "TargetUnreadable")]
+        [InlineData((int)TableCellContentKind.InlineImage, "TARGET_HAS_IMAGE")]
+        [InlineData((int)TableCellContentKind.FloatingImage, "TARGET_HAS_IMAGE")]
+        [InlineData((int)TableCellContentKind.Text, "TARGET_TEXT_NOT_PLACEHOLDER")]
+        [InlineData((int)TableCellContentKind.Field, "TARGET_FIELD_NOT_PLACEHOLDER")]
+        [InlineData((int)TableCellContentKind.Bookmark, "TARGET_PROTECTED_OBJECT")]
+        [InlineData((int)TableCellContentKind.ContentControl, "TARGET_PROTECTED_OBJECT")]
+        [InlineData((int)TableCellContentKind.Comment, "TARGET_PROTECTED_OBJECT")]
+        [InlineData((int)TableCellContentKind.Revision, "TARGET_PROTECTED_OBJECT")]
+        [InlineData((int)TableCellContentKind.NestedTable, "TARGET_PROTECTED_OBJECT")]
+        [InlineData((int)TableCellContentKind.Merged, "TARGET_MERGED")]
+        [InlineData((int)TableCellContentKind.Unreadable, "TARGET_UNREADABLE")]
         public void Continuation_rejects_invalid_start_cells_with_specific_codes(int kindValue, string expectedCode)
         {
             var targetRow = Row(4,
@@ -598,7 +598,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(input);
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("TargetTextNotPlaceholder", result.RejectionCode);
+            Assert.Equal("TARGET_TEXT_NOT_PLACEHOLDER", result.RejectionCode);
         }
 
         [Fact]
@@ -612,7 +612,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(input);
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("TargetRowUnrecognized", result.RejectionCode);
+            Assert.Equal("TARGET_ROW_UNRECOGNIZED", result.RejectionCode);
         }
 
         [Fact]
@@ -626,7 +626,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(input);
 
             Assert.False(result.IsSuccess);
-            Assert.NotEqual("None", result.RejectionCode);
+            Assert.False(string.IsNullOrEmpty(result.RejectionCode));
         }
 
         [Fact]
@@ -640,7 +640,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(input);
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("TargetColumnOutOfRange", result.RejectionCode);
+            Assert.Equal("TARGET_COLUMN_OUT_OF_RANGE", result.RejectionCode);
         }
 
         [Fact]
@@ -652,7 +652,7 @@ namespace WordTools.Tests
             var result = BatchInsertPlanner.CreatePlan(input);
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("ColumnCountMismatch", result.RejectionCode);
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
         }
 
         [Fact]
@@ -669,7 +669,8 @@ namespace WordTools.Tests
                 var rejected = BatchInsertPlanResult.Reject(code);
                 Assert.False(rejected.IsSuccess);
                 Assert.Null(rejected.Plan);
-                Assert.Equal(code.ToString(), rejected.RejectionCode);
+                Assert.Equal(code.ToCode(), rejected.RejectionCode);
+                Assert.False(string.IsNullOrEmpty(rejected.RejectionCode));
             }
         }
     }
