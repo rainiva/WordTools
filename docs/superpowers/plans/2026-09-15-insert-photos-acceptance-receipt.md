@@ -18,13 +18,13 @@
 | Phase 0 开工条件（工作区归属） | **PASS** |
 | Phase 0 文档重基线 | **PASS** |
 | Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
-| Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；两处接线延后到 Phase 2） |
-| Phase 1 兼容性回归（真实 Word，2 列旧路径） | **PASS**（16/16 用例，退出码 0；其中 10 例在 Phase 2 改动后复跑仍通过） |
-| Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 新用例真实 Word 通过，含余数行 N/A 范围） |
-| Phase 2 接续插图与中间插行 | **NOT IMPLEMENTED**（计划器算法已就绪，执行链未接入；且受闸门约束） |
-| Phase 3 UI / 自动化收口 | **PARTIAL**（纯状态机与配置已落地并测试；窗体、FlaUI、结果字段未做完整） |
-| Phase 4 分层验收 | **BLOCKED**（结构闸门进行中；`-Direct false` FlaUI、性能对比未运行） |
-| 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”。 |
+| Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（22/22 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵） |
+| Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
+| Phase 2 接续插图与中间插行 | **NOT IMPLEMENTED**（计划器算法与拒绝矩阵已就绪，执行链未接入） |
+| Phase 3 UI / 自动化收口 | **PARTIAL**（纯状态机、配置落点、headless 结果字段已落地；窗体控件与 FlaUI 未做） |
+| Phase 4 分层验收 | **BLOCKED**（`-Direct false` FlaUI、性能对比未运行；生产路径结构复验未做） |
+| 功能是否可发布 | **否**。规格状态保持“可开始架构使能，主体功能仍受 Phase 0 闸门约束”，未改为 IMPLEMENTED。 |
 
 ---
 
