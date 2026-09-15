@@ -72,6 +72,8 @@ namespace WordTools.Services
             }
 
             // 跨多格的 Selection 无法给出唯一目标格；接续语义要求单一单元格。
+            // 注意：折叠光标（插入点）在 Word 中可能报告 Cells.Count 为 0 或 1，
+            // 因此只在明确多于一个格时才拒绝，避免把正常光标误判为多格选择。
             int selectedCellCount;
             try
             {
@@ -83,7 +85,7 @@ namespace WordTools.Services
                 return false;
             }
 
-            if (selectedCellCount != 1)
+            if (selectedCellCount > 1)
             {
                 error = "请只选择一个单元格后再继续。";
                 return false;
