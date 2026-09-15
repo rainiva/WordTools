@@ -2,7 +2,7 @@
 
 **收据日期：** 2026-09-15（第九轮更新）
 **基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `0c55196`（收据本身随本轮最后的文档提交更新）
+**本次收据对应提交：** `be04843`（收据本身随本轮最后的文档提交更新）
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
 
@@ -704,6 +704,9 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 | `44b2a9f` | `docs: record the blocked high-risk confirmation gate` | 收据（2.6g / 2.8） |
 | `5b76243` | `test: add the selection drift E2E case from the plan` | Task 1.2 Step 5 |
 | `0c55196` | `test: cover continuation start numbering on real Word` | Task 2.3 + `AC-B06` 门禁可复现性修复 |
+| `0693ee9` | `docs: record continuation numbering gate and cancel determinism fix` | 收据（2.6k / 2.6l） |
+| `be04843` | `test: add the partial-description-row numbering case` | Task 2.4 Step 2（实测未通过） |
+| `574e97e` | `docs: record the failing partial-row numbering refresh case` | 收据（2.6i / 第 5、7 节） |
 
 尚未提交：`automation/dotnet/TableStructureGateE2E/`、`automation/ps/Invoke-TableStructureGate.ps1`
 （Task 0.3 产物，等闸门跑通后一并提交）。
