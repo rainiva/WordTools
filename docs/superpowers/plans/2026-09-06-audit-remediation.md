@@ -1,5 +1,7 @@
 # WordTools 审查整改实施计划（P0–P2 至 v1.3.4 发布）
 
+> **状态说明（2026-09-15）：** 本文是历史计划，不可直接从头执行。已完成项、仍适用项和被后续架构替代项，以 `2026-09-15-insert-photos-architecture-enablement.md` 的实时重基线为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development（推荐）或 superpowers:executing-plans 逐任务执行本计划。步骤用 checkbox（`- [ ]`）跟踪。
 
 **Goal:** 依据 2026-09-06 六维度审计报告，修复 P0/P1 发布阻断与高优缺陷并发布 v1.3.4；P2 以任务组清单+验收形式排入 v1.3.5+ 积压。

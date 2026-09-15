@@ -1,5 +1,7 @@
 # WordTools 上帝模块拆分重构方案（Phase 2）
 
+> **状态说明（2026-09-15）：** 本文是历史计划，不可直接从头执行。已完成项、仍适用项和被后续架构替代项，以 `2026-09-15-insert-photos-architecture-enablement.md` 的实时重基线为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在**不改变用户可感知行为、不降低插图性能**的前提下，将仍超过 400 行的上帝模块拆分为职责单一、可测、可维护的小模块；以自动化回归 + 性能基准对比为安全网，确保稳定可靠。
