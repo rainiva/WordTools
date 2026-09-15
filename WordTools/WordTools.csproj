@@ -170,6 +170,8 @@
     <Compile Include="Services\LoggingOptionsStateController.cs" />
     <Compile Include="Services\ProgressFormStateController.cs" />
     <Compile Include="Services\InsertPhotosNumberingUiState.cs" />
+    <Compile Include="Services\InsertPhotosLayoutUiState.cs" />
+    <Compile Include="Services\BatchInsertRiskConfirmationState.cs" />
     <Compile Include="Services\Tables\TableCellContentKind.cs" />
     <Compile Include="Services\Tables\TableCellSnapshot.cs" />
     <Compile Include="Services\Tables\TableRowSnapshot.cs" />
