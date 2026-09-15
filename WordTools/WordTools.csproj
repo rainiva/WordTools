@@ -101,6 +101,7 @@
     <Compile Include="Services\Abstractions\IDocumentContext.cs" />
     <Compile Include="Services\Abstractions\IWordApplicationContext.cs" />
     <Compile Include="Services\Abstractions\IUndoRecordContext.cs" />
+    <Compile Include="Services\Abstractions\IOperationRecoveryContext.cs" />
     <Compile Include="Services\Adapters\ProgressFormAdapter.cs" />
     <Compile Include="Services\Adapters\FailureDetailsFormAdapter.cs" />
     <Compile Include="Services\Adapters\MessageBoxNotificationService.cs" />
@@ -127,6 +128,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />
@@ -137,6 +139,7 @@
     <Compile Include="Services\Adapters\WordDocumentContext.cs" />
     <Compile Include="Services\Adapters\WordApplicationContext.cs" />
     <Compile Include="Services\Adapters\WordUndoRecordContext.cs" />
+    <Compile Include="Services\Adapters\WordOperationRecoveryContext.cs" />
     <Compile Include="Services\WordUndoScope.cs" />
     <Compile Include="Services\Numbering\NumberingTextParser.cs" />
     <Compile Include="Services\Numbering\NumberingSequenceCursor.cs" />

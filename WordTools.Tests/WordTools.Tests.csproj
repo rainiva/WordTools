@@ -25,6 +25,7 @@
     <Compile Include="..\WordTools\Services\Abstractions\IProgressReporter.cs" Link="Services\Abstractions\IProgressReporter.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IWordApplicationContext.cs" Link="Services\Abstractions\IWordApplicationContext.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IUndoRecordContext.cs" Link="Services\Abstractions\IUndoRecordContext.cs" />
+    <Compile Include="..\WordTools\Services\Abstractions\IOperationRecoveryContext.cs" Link="Services\Abstractions\IOperationRecoveryContext.cs" />
     <Compile Include="..\WordTools\Services\WordUndoScope.cs" Link="Services\WordUndoScope.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingTextParser.cs" Link="Services\Numbering\NumberingTextParser.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingSequenceCursor.cs" Link="Services\Numbering\NumberingSequenceCursor.cs" />
@@ -73,6 +74,7 @@
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\BatchInsertPlanner.cs" Link="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreflight.cs" Link="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRecoverySession.cs" Link="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertMemoryManager.cs" Link="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertStatusReporter.cs" Link="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationGate.cs" Link="Services\InsertPhotosAutomationGate.cs" />

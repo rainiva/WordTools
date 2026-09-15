@@ -52,6 +52,12 @@ namespace WordTools.Services
         /// Executor 只允许使用它，不得再读取 <c>Application.Selection</c>。
         /// </summary>
         public BatchInsertTarget Target { get; set; }
+
+        /// <summary>
+        /// 本次运行的操作级恢复会话。接续模式以及包含结构调整的普通模式必须非空；
+        /// 列数已匹配的普通模式为 null，保持既有部分成功语义。
+        /// </summary>
+        public BatchInsertRecoverySession RecoverySession { get; set; }
         public string RunMode { get; }
         public string SourcePath { get; }
         public int TotalFiles { get; }

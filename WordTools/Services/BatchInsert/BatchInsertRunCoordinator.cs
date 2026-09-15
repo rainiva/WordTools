@@ -92,6 +92,7 @@ namespace WordTools.Services
             int startRow = 0;
             BatchInsertTarget target = null;
             NumberingUndoSession numberingUndoSession = null;
+            BatchInsertRecoverySession recoverySession = null;
             var numberingResult = new NumberingOperationResult();
             BatchInsertContext executionContext = null;
 
@@ -144,6 +145,26 @@ namespace WordTools.Services
                     numberingUndoSession = new NumberingUndoSession(
                         new WordUndoRecordContext(_appContext.Application));
                 }
+
+                // 操作级恢复边界必须先于任何写入建立。
+                // 目前只有接续模式要求整次恢复；普通模式的结构调整分支在计划接入后一并启用，
+                // 以免与下面的编号撤销记录形成嵌套自定义记录。
+                if (options.ContinueFromCursor)
+                {
+                    recoverySession = new BatchInsertRecoverySession(
+                        new WordOperationRecoveryContext(_appContext.Application),
+                        BatchInsertRecoveryMode.Required);
+                    string recoveryStartError;
+                    if (!recoverySession.TryBegin(out recoveryStartError))
+                    {
+                        _notificationService?.ShowWarning(
+                            "无法开始撤销记录，已停止且未做任何修改：" + recoveryStartError, "提示");
+                        return;
+                    }
+                }
+
+                // 从这一行起开始真实写入文档。
+                recoverySession?.RecordWrite();
 
                 if (folderMode)
                 {
@@ -268,6 +289,7 @@ namespace WordTools.Services
                     _progressReporter,
                     _escapeMonitor);
                 executionContext.Target = target;
+                executionContext.RecoverySession = recoverySession;
                 executionContext.RowIndex = startRow;
                 executionContext.CurrentNumber = currentNumber;
                 executionContext.IsFirstSeqField = isFirstSeqField;
@@ -284,6 +306,22 @@ namespace WordTools.Services
                     && !numberingUndoSession.TryDispose(out var numberingEndError))
                 {
                     numberingResult.RecordFailure("无法结束编号撤销记录：" + numberingEndError);
+                }
+
+                if (recoverySession != null)
+                {
+                    string recoveryEndError;
+                    if (!recoverySession.TryComplete(
+                        cancelled: _escapeMonitor.IsCancelled,
+                        failed: false,
+                        out recoveryEndError))
+                    {
+                        benchmarkStatus = "RollbackFailed";
+                        benchmarkError = recoveryEndError;
+                        _notificationService?.ShowError(
+                            "本次操作未能恢复到执行前状态，请手工检查文档：\n" + recoveryEndError, "错误");
+                        return;
+                    }
                 }
 
                 stopwatch.Stop();
@@ -346,10 +384,29 @@ namespace WordTools.Services
             {
                 benchmarkStatus = "Error";
                 benchmarkError = ex.Message;
+
+                // 接续模式发生非取消异常时必须整次恢复到执行前；恢复失败是发布阻断级错误。
+                if (recoverySession != null)
+                {
+                    string rollbackError;
+                    if (!recoverySession.TryComplete(cancelled: false, failed: true, out rollbackError))
+                    {
+                        benchmarkStatus = "RollbackFailed";
+                        benchmarkError = rollbackError;
+                        _notificationService?.ShowError(
+                            "处理过程中发生错误，且未能恢复到执行前状态，请手工检查文档：\n"
+                            + ex.Message + "\n" + rollbackError, "错误");
+                        return;
+                    }
+                }
+
                 _notificationService?.ShowError(string.Format("处理过程中发生错误: {0}", ex.Message), "错误");
             }
             finally
             {
+                // 兜底：任何未结束的恢复记录都在此收口，避免把 Word 的 UndoRecord 留在打开状态。
+                recoverySession?.Dispose();
+
                 if (_escapeMonitor.IsCancelled)
                 {
                     benchmarkStatus = "Cancelled";
