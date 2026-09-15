@@ -24,6 +24,7 @@ namespace WordTools.Services
         private const string CONFIG_KEY_NUMBER_ALIGNMENT = "NumberAlignment";
         private const string CONFIG_KEY_NUMBER_POSITION = "NumberPosition";
         private const string CONFIG_KEY_USE_NATIVE_NUMBERING = "UseNativeNumbering";
+        private const string CONFIG_KEY_IMAGES_PER_ROW = "ImagesPerRow";
         private const string CONFIG_KEY_ENABLE_DETAILED_LOGGING = "EnableDetailedLogging";
         private const string CONFIG_KEY_ENABLE_BENCHMARK_LOGGING = "EnableBenchmarkLogging";
 
@@ -448,6 +449,58 @@ namespace WordTools.Services
         {
             SetRegistryValue(CONFIG_KEY_NUMBER_POSITION, position.ToString());
         }
+
+        #endregion
+
+        #region 每行图片数配置
+
+        /// <summary>
+        /// 获取每行图片数（1..4，默认 2）。缺失或非法值一律回落为 2。
+        /// 只持久化列数；接续开关是单次语义，不写入注册表。
+        /// </summary>
+        public static int GetImagesPerRow()
+        {
+            return GetImagesPerRowFromRegistry();
+        }
+
+        /// <summary>
+        /// 保存每行图片数；只接受 1..4，非法值直接拒绝而不是静默改写。
+        /// </summary>
+        public static void SaveImagesPerRow(int imagesPerRow)
+        {
+            if (imagesPerRow < 1 || imagesPerRow > 4)
+            {
+                throw new ArgumentOutOfRangeException(nameof(imagesPerRow));
+            }
+
+            SaveImagesPerRowToRegistry(imagesPerRow);
+        }
+
+        internal static int GetImagesPerRowFromRegistry()
+        {
+            var value = GetRegistryValue(CONFIG_KEY_IMAGES_PER_ROW, "2");
+            int result;
+            if (int.TryParse(value, out result) && result >= 1 && result <= 4)
+            {
+                return result;
+            }
+
+            return 2;
+        }
+
+        internal static void SaveImagesPerRowToRegistry(int imagesPerRow)
+        {
+            if (imagesPerRow < 1 || imagesPerRow > 4)
+            {
+                return;
+            }
+
+            SetRegistryValue(CONFIG_KEY_IMAGES_PER_ROW, imagesPerRow.ToString());
+        }
+
+        #endregion
+
+        #region 原生编号配置
 
         /// <summary>
         /// 获取是否启用 Word 原生编号（实验性）
