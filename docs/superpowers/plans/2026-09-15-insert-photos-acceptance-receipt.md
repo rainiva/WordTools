@@ -421,7 +421,8 @@ git_commit = e2ce33fce1c424aed2000ac12393926cba9fad27
 & automation\ps\Matrix.BatchInsertUI.ps1 -Direct $false
 ```
 
-结果：**NOT RUN**。Phase 3 的窗体控件尚未实现，运行该门禁没有意义。
+结果：**PARTIAL**。普通 UI 用例已通过真实 FlaUI 并记录 `execution_mode=flaui`；
+但计划要求的结构风险用例（3 秒禁用 / 状态等待 / 失焦不计入）**尚未实现**，实现尝试失败并已回退，详见 2.6f 与 2.6g。
 
 ### 2.9 性能对比（Task 4.1 Step 6）— PASS（同提交 A/B，中位数）
 
