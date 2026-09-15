@@ -168,7 +168,7 @@ namespace WordTools.Services
 
                 if (folderMode)
                 {
-                    TableService.AdjustTableColumns(tbl, 2);
+                    TableService.AdjustTableColumns(tbl, options.ImagesPerRow);
                 }
 
                 if (!TableService.IsTableFixedColumnWidth(tbl))
@@ -178,7 +178,7 @@ namespace WordTools.Services
 
                 if (!folderMode)
                 {
-                    TableService.AdjustTableColumns(tbl, 2);
+                    TableService.AdjustTableColumns(tbl, options.ImagesPerRow);
                 }
 
                 t0 = sw.ElapsedMilliseconds;
@@ -263,7 +263,7 @@ namespace WordTools.Services
                     ImageService.PreAllocateRows(
                         tbl,
                         totalFiles,
-                        2,
+                        options.ImagesPerRow,
                         options.NeedDescription,
                         _appContext.Application);
                     t3 = sw.ElapsedMilliseconds;

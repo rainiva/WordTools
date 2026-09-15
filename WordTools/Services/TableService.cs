@@ -438,6 +438,93 @@ namespace WordTools.Services
             return FindNextSuitableImageRow(tbl, startRow, out foundRow, mergedCellRows, null);
         }
 
+        /// <summary>
+        /// 按本次每行图片数寻找下一可写入的图片行。
+        /// 每行 2 张时沿用既有行缓存路径，保证默认路径的行为与性能不漂移；
+        /// 其余列数要求整行 1..N 列都可写入。
+        /// </summary>
+        public static bool FindNextSuitableImageRow(
+            Table tbl,
+            int startRow,
+            int imagesPerRow,
+            out int foundRow,
+            List<int> mergedCellRows,
+            ImageInsertionBatchContext context)
+        {
+            if (imagesPerRow == 2)
+            {
+                return FindNextSuitableImageRow(tbl, startRow, out foundRow, mergedCellRows, context);
+            }
+
+            foundRow = startRow;
+            if (tbl == null || startRow < 1 || imagesPerRow < 1)
+            {
+                return false;
+            }
+
+            int maxRow = GetImageRowSearchEndRow(startRow, tbl.Rows.Count);
+            for (int row = startRow; row <= maxRow; row++)
+            {
+                EnsureRowExists(tbl, row, imagesPerRow);
+
+                bool canHostAllColumns = true;
+                for (int col = 1; col <= imagesPerRow; col++)
+                {
+                    var availability = GetCellAvailabilityCore(tbl, row, col, context, imagesPerRow);
+                    if (availability == ImageCellAvailability.Merged)
+                    {
+                        AddMergedRow(mergedCellRows, row);
+                    }
+
+                    if (!ImageRowPlanner.CanHostSingleImage(availability))
+                    {
+                        canHostAllColumns = false;
+                        break;
+                    }
+                }
+
+                if (canHostAllColumns)
+                {
+                    foundRow = row;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 按本次每行图片数读取任意列的可用性。
+        /// 每行 2 张时沿用既有行缓存路径；其余列数走只读通用检查。
+        /// </summary>
+        public static ImageCellAvailability GetCellAvailabilityForRow(
+            Table tbl,
+            int row,
+            int col,
+            int imagesPerRow,
+            ImageInsertionBatchContext context)
+        {
+            if (imagesPerRow == 2)
+            {
+                return GetCellAvailability(tbl, row, col, context);
+            }
+
+            if (tbl == null || row < 1 || col < 1)
+            {
+                return ImageCellAvailability.Blocked;
+            }
+
+            try
+            {
+                return GetCellAvailabilityCore(tbl, row, col, context, imagesPerRow);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TableService] GetCellAvailabilityForRow error: {ex.Message}");
+                return ImageCellAvailability.Blocked;
+            }
+        }
+
         public static bool FindNextSuitableImageRow(Table tbl, int startRow, out int foundRow, List<int> mergedCellRows, ImageInsertionBatchContext context)
         {
             foundRow = startRow;
@@ -516,9 +603,9 @@ namespace WordTools.Services
             }
         }
 
-        private static ImageCellAvailability GetCellAvailabilityCore(Table tbl, int row, int col, ImageInsertionBatchContext context)
+        private static ImageCellAvailability GetCellAvailabilityCore(Table tbl, int row, int col, ImageInsertionBatchContext context, int imagesPerRow = 2)
         {
-            EnsureRowExists(tbl, row);
+            EnsureRowExists(tbl, row, imagesPerRow);
 
             if (tbl.Columns.Count < col)
             {
@@ -578,6 +665,15 @@ namespace WordTools.Services
         /// </summary>
         public static void EnsureRowExists(Table tbl, int rowIndex)
         {
+            EnsureRowExists(tbl, rowIndex, 2);
+        }
+
+        /// <summary>
+        /// 确保表格行存在，并把列数调整到本次每行图片数。
+        /// 每行图片数由请求边界确定一次，不再在执行层回退为 2。
+        /// </summary>
+        public static void EnsureRowExists(Table tbl, int rowIndex, int imagesPerRow)
+        {
             if (tbl == null) return;
 
             try
@@ -593,8 +689,7 @@ namespace WordTools.Services
                     }
                 }
 
-                // 确保有2列
-                AdjustTableColumns(tbl, 2);
+                AdjustTableColumns(tbl, imagesPerRow);
             }
             catch (Exception ex)
             {
@@ -678,27 +773,47 @@ namespace WordTools.Services
         /// </summary>
         public static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText)
         {
+            CreateTitleRow(tbl, ref rowIndex, titleText, 2);
+        }
+
+        /// <summary>
+        /// 创建标题行；标题横向合并范围适配为 1..N 列。
+        /// 每行 1 张时不存在「与自身合并」，直接跳过合并。
+        /// </summary>
+        public static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow)
+        {
             if (tbl == null) return;
+            if (imagesPerRow < 1) imagesPerRow = 1;
 
             try
             {
-                AdjustTableColumns(tbl, 2);
-                EnsureRowExists(tbl, rowIndex);
+                AdjustTableColumns(tbl, imagesPerRow);
+                EnsureRowExists(tbl, rowIndex, imagesPerRow);
 
-                // 检查当前行是否为空
+                // 检查当前行是否为空（覆盖本次的全部图片列）
                 bool currentRowIsEmpty = false;
                 try
                 {
-                    if (tbl.Cell(rowIndex, 1).Range.InlineShapes.Count == 0 &&
-                        tbl.Cell(rowIndex, 2).Range.InlineShapes.Count == 0)
+                    bool hasImage = false;
+                    bool hasText = false;
+                    int inspectColumns = Math.Min(imagesPerRow, tbl.Columns.Count);
+                    for (int col = 1; col <= inspectColumns; col++)
                     {
-                        string cell1Text = CleanCellText(tbl.Cell(rowIndex, 1).Range.Text);
-                        string cell2Text = CleanCellText(tbl.Cell(rowIndex, 2).Range.Text);
-                        if (string.IsNullOrEmpty(cell1Text) && string.IsNullOrEmpty(cell2Text))
+                        var cell = tbl.Cell(rowIndex, col);
+                        if (cell.Range.InlineShapes.Count > 0)
                         {
-                            currentRowIsEmpty = true;
+                            hasImage = true;
+                            break;
+                        }
+
+                        if (!string.IsNullOrEmpty(CleanCellText(cell.Range.Text)))
+                        {
+                            hasText = true;
+                            break;
                         }
                     }
+
+                    currentRowIsEmpty = !hasImage && !hasText;
                 }
                 catch (Exception ex)
                 {
@@ -712,11 +827,14 @@ namespace WordTools.Services
                     tbl.Rows.Add();
                 }
 
-                AdjustTableColumns(tbl, 2);
+                AdjustTableColumns(tbl, imagesPerRow);
                 tbl.Rows.Add(); // 添加下一行用于内容
 
-                // 合并单元格作为标题行
-                tbl.Cell(rowIndex, 1).Merge(tbl.Cell(rowIndex, 2));
+                // 合并单元格作为标题行；每行 1 张时无需合并。
+                if (imagesPerRow > 1)
+                {
+                    tbl.Cell(rowIndex, 1).Merge(tbl.Cell(rowIndex, imagesPerRow));
+                }
 
                 // 写入标题
                 tbl.Cell(rowIndex, 1).Range.Text = titleText;
@@ -734,12 +852,12 @@ namespace WordTools.Services
         /// <summary>
         /// 插入描述行
         /// </summary>
-        public static void InsertDescriptionRow(Table tbl, ref int rowIndex)
+        public static void InsertDescriptionRow(Table tbl, ref int rowIndex, int imagesPerRow = 2)
         {
             if (tbl == null) return;
 
-            EnsureRowExists(tbl, rowIndex);
-            AdjustTableColumns(tbl, 2);
+            EnsureRowExists(tbl, rowIndex, imagesPerRow);
+            AdjustTableColumns(tbl, imagesPerRow);
         }
 
         /// <summary>
@@ -750,17 +868,18 @@ namespace WordTools.Services
         /// <param name="descriptions">描述文本数组（可以是文件路径或纯文本）</param>
         /// <param name="isFilePath">描述是否为文件路径（true=提取文件名，false=直接使用）</param>
         /// <param name="removeNumberPrefix">是否去除文件名前导序号（仅 isFilePath 为 true 时生效）</param>
-        public static void InsertFileNameDescriptionRow(Table tbl, ref int rowIndex, string[] descriptions, bool isFilePath = true, bool removeNumberPrefix = false)
+        public static void InsertFileNameDescriptionRow(Table tbl, ref int rowIndex, string[] descriptions, bool isFilePath = true, bool removeNumberPrefix = false, int imagesPerRow = 2)
         {
             if (tbl == null) return;
+            if (imagesPerRow < 1) imagesPerRow = 1;
 
             try
             {
-                EnsureRowExists(tbl, rowIndex);
-                AdjustTableColumns(tbl, 2);
+                EnsureRowExists(tbl, rowIndex, imagesPerRow);
+                AdjustTableColumns(tbl, imagesPerRow);
 
-                // 插入描述文本到对应列
-                for (int i = 0; i < Math.Min(descriptions.Length, 2); i++)
+                // 插入描述文本到对应列（列号 → 内容，最多 N 列）
+                for (int i = 0; i < Math.Min(descriptions.Length, imagesPerRow); i++)
                 {
                     string displayText;
                     if (isFilePath)
@@ -781,13 +900,13 @@ namespace WordTools.Services
                     cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
                 }
 
-                // 如果只有一个描述，第二列留空
-                if (descriptions.Length < 2)
+                // 描述少于图片列数时，把剩余列清空（列号 → 内容语义，避免残留上一批内容）
+                for (int col = descriptions.Length + 1; col <= imagesPerRow; col++)
                 {
-                    var cell2 = tbl.Cell(rowIndex, 2);
-                    cell2.Range.Text = "";
-                    cell2.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
-                    cell2.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
+                    var emptyCell = tbl.Cell(rowIndex, col);
+                    emptyCell.Range.Text = "";
+                    emptyCell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                    emptyCell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
                 }
 
                 rowIndex++;

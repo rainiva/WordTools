@@ -58,10 +58,9 @@ namespace WordTools.Services
                 IncludeSubFolderImages = preset.IncludeSubFolderImages,
                 NeedAutoNumbering = preset.NeedAutoNumbering,
                 UseNativeNumbering = preset.UseNativeNumbering,
-                // 保持历史 headless 用例的固定两列、非接续语义；
-                // UI 预设字段在 Task 3.1 才引入。
-                ImagesPerRow = 2,
-                ContinueFromCursor = false,
+                // 与窗体一致：每行图片数与接续开关都来自本次表单预设，不再固定两列。
+                ImagesPerRow = preset.ImagesPerRow,
+                ContinueFromCursor = preset.ContinueFromCursor,
                 NumberAlignment = preset.NumberAlignment,
                 NumberPosition = preset.NumberPosition,
             };

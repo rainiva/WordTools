@@ -17,12 +17,16 @@ namespace WordTools.Services
             ref int currentNumber,
             int numberPosition,
             NumberingUndoSession numberingUndoSession,
-            NumberingOperationResult numberingResult)
+            NumberingOperationResult numberingResult,
+            int imagesPerRow = 2)
         {
+            if (imagesPerRow < 1) imagesPerRow = 1;
+
             string numberingStartError = null;
             var numberingReady = numberingUndoSession != null
                 && numberingUndoSession.BeforeNumberingWrite(out numberingStartError);
-            for (int col = 1; col <= 2; col++)
+            // 编号列数由请求边界确定的每行图片数决定，不再固定两列。
+            for (int col = 1; col <= imagesPerRow; col++)
             {
                 if (!numberingReady)
                 {

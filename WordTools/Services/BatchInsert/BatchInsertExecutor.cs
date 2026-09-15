@@ -61,7 +61,8 @@ namespace WordTools.Services
 
                 if (group.CreateTitleRow)
                 {
-                    TableService.CreateTitleRow(context.Table, ref rowIndex, group.Title);
+                    TableService.CreateTitleRow(
+                        context.Table, ref rowIndex, group.Title, context.Request.Options.ImagesPerRow);
                     context.BatchContext.ClearRowAvailability();
                 }
 
@@ -72,7 +73,8 @@ namespace WordTools.Services
                     ref processedCount, ref successCount, ref failCount, context.TotalFiles,
                     context.StartTime, context.Request.Options.NeedAutoNumbering, context.Request.Options.UseNativeNumbering,
                     context.NumberAlignment, context.Request.Options.NumberPosition, ref isFirstSeqField,
-                    ref currentNumber, context.FailedFiles, context.MergedCellRows,
+                    ref currentNumber, context.Request.Options.ImagesPerRow,
+                    context.FailedFiles, context.MergedCellRows,
                     context.OverwriteWarnings, context.BatchContext, context.NumberingUndoSession,
                     context.NumberingResult);
                 group.Files = null;
@@ -93,7 +95,7 @@ namespace WordTools.Services
             ref int processedCount, ref int successCount, ref int failCount,
             int totalFiles, DateTime startTime,
             bool needAutoNumbering, bool useNativeNumbering, WdParagraphAlignment numberAlignment, int numberPosition,
-            ref bool isFirstSeqField, ref int currentNumber,
+            ref bool isFirstSeqField, ref int currentNumber, int imagesPerRow,
             List<(string fileName, string errorReason)> failedFiles = null,
             List<int> mergedCellRows = null,
             List<string> overwriteWarnings = null,
@@ -102,6 +104,7 @@ namespace WordTools.Services
             NumberingOperationResult numberingResult = null)
         {
             numberingResult = numberingResult ?? new NumberingOperationResult();
+            if (imagesPerRow < 1) imagesPerRow = 1;
             var currentRowFiles = new List<string>();
             Document batchDocument = null;
             try { batchDocument = tbl.Range.Document; } catch (Exception ex) { BatchInsertExecutorHelpers.SafeIgnore(ex, "获取表格文档失败"); }
@@ -110,8 +113,8 @@ namespace WordTools.Services
             int cachedRowCount = tbl.Rows.Count;
             int imagesPlacedInCurrentRow = 0;
 
-            // 性能优化：循环前预先调整列数
-            TableService.AdjustTableColumns(tbl, 2);
+            // 性能优化：循环前预先调整列数；列数来自请求边界确定一次的选项
+            TableService.AdjustTableColumns(tbl, imagesPerRow);
 
             // 性能优化：批量预检文件，避免循环内重复磁盘 IO
             var validFiles = FileService.BatchValidateImageFiles(files, failedFiles);
@@ -151,19 +154,20 @@ namespace WordTools.Services
                         }
                     }
 
-                    int colIndex = imagesPlacedInCurrentRow == 0 ? 1 : 2;
+                    // 当前图片的目标列完全由「已放置数量」决定，不再固定 1/2 两列。
+                    int colIndex = imagesPlacedInCurrentRow + 1;
                     ImageCellAvailability targetCellAvailability = ImageCellAvailability.Available;
 
                     // 列数保护：确保目标列存在
                     if (tbl.Columns.Count < colIndex)
                     {
-                        TableService.AdjustTableColumns(tbl, 2);
+                        TableService.AdjustTableColumns(tbl, imagesPerRow);
                     }
 
                     if (imagesPlacedInCurrentRow == 0)
                     {
                         int foundRow;
-                        if (TableService.FindNextSuitableImageRow(tbl, rowIndex, out foundRow, mergedCellRows, batchContext))
+                        if (TableService.FindNextSuitableImageRow(tbl, rowIndex, imagesPerRow, out foundRow, mergedCellRows, batchContext))
                         {
                             rowIndex = foundRow;
                         }
@@ -172,24 +176,24 @@ namespace WordTools.Services
                             rowIndex = tbl.Rows.Count + 1;
                             tbl.Rows.Add();
                             cachedRowCount = tbl.Rows.Count;
-                            TableService.AdjustTableColumns(tbl, 2);
+                            TableService.AdjustTableColumns(tbl, imagesPerRow);
                             if (batchContext != null)
                             {
                                 batchContext.ClearRowAvailability();
                             }
                         }
                         colIndex = 1;
-                        targetCellAvailability = TableService.GetCellAvailability(tbl, rowIndex, colIndex, batchContext);
+                        targetCellAvailability = TableService.GetCellAvailabilityForRow(tbl, rowIndex, colIndex, imagesPerRow, batchContext);
                     }
                     else
                     {
-                        var secondCellAvailability = TableService.GetCellAvailability(tbl, rowIndex, 2, batchContext);
-                        if (secondCellAvailability == ImageCellAvailability.Merged)
+                        var nextCellAvailability = TableService.GetCellAvailabilityForRow(tbl, rowIndex, colIndex, imagesPerRow, batchContext);
+                        if (nextCellAvailability == ImageCellAvailability.Merged)
                         {
                             BatchInsertExecutorHelpers.AddMergedRow(mergedCellRows, rowIndex);
                         }
 
-                        if (!ImageRowPlanner.CanHostSingleImage(secondCellAvailability))
+                        if (!ImageRowPlanner.CanHostSingleImage(nextCellAvailability))
                         {
                             imagesPlacedInCurrentRow = 0;
                             currentRowFiles.Clear();
@@ -200,14 +204,15 @@ namespace WordTools.Services
                                 batchContext.ClearRowAvailability();
                             }
 
-                            if (ImageRowPlanner.ShouldRetryCurrentImage(secondCellAvailability))
+                            if (ImageRowPlanner.ShouldRetryCurrentImage(nextCellAvailability))
                             {
                                 i--;
                                 continue;
                             }
 
                             failCount++;
-                            failedFiles?.Add((fileName, "当前行第二列不可用，已跳过该行以保持每行两张图片"));
+                            failedFiles?.Add((fileName, string.Format(
+                                "当前行第 {0} 列不可用，已跳过该行以保持每行 {1} 张图片", colIndex, imagesPerRow)));
                             processedCount++;
                             if (processedCount % _memoryCleanInterval == 0)
                             {
@@ -216,7 +221,7 @@ namespace WordTools.Services
                             continue;
                         }
 
-                        targetCellAvailability = secondCellAvailability;
+                        targetCellAvailability = nextCellAvailability;
                     }
 
                     // 插入图片
@@ -248,7 +253,7 @@ namespace WordTools.Services
 
                         imagesPlacedInCurrentRow++;
 
-                        if (imagesPlacedInCurrentRow == 2)
+                        if (imagesPlacedInCurrentRow == imagesPerRow)
                         {
                             if (useFileNameAsDescription || useFolderNameAsDescription)
                             {
@@ -257,12 +262,12 @@ namespace WordTools.Services
                                 TableService.EnsureRowExists(tbl, rowIndex, ref cachedRowCount);
                                 int descriptionRow = rowIndex;
                                 bool descriptionsAreFilePaths = useFileNameAsDescription && !useFolderNameAsDescription;
-                                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix);
+                                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix, imagesPerRow);
                                 if (needAutoNumbering)
                                 {
                                     BatchInsertExecutorHelpers.WriteDescriptionNumbering(
                                         tbl, descriptionRow, batchDocument, useNativeNumbering, numberAlignment,
-                                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult);
+                                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult, imagesPerRow);
                                 }
                                 currentRowFiles.Clear();
                                 descriptionWriteWatch.Stop();
@@ -277,12 +282,12 @@ namespace WordTools.Services
                                 var descriptionWriteWatch = System.Diagnostics.Stopwatch.StartNew();
                                 rowIndex++;
                                 TableService.EnsureRowExists(tbl, rowIndex, ref cachedRowCount);
-                                TableService.InsertDescriptionRow(tbl, ref rowIndex);
+                                TableService.InsertDescriptionRow(tbl, ref rowIndex, imagesPerRow);
                                 if (needAutoNumbering)
                                 {
                                     BatchInsertExecutorHelpers.WriteDescriptionNumbering(
                                         tbl, rowIndex, batchDocument, useNativeNumbering, numberAlignment,
-                                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult);
+                                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult, imagesPerRow);
                                 }
                                 rowIndex++;
                                 TableService.EnsureRowExists(tbl, rowIndex, ref cachedRowCount);
@@ -354,10 +359,10 @@ namespace WordTools.Services
                 }
             }
 
-            // 处理最后一行（如果最后一行仅有 1 张图片，需要填充空单元格）
-            if (imagesPlacedInCurrentRow == 1)
+            // 处理最后一行：把该组末行所有未使用的尾部格写入 N/A（每行 1 张时无尾部格）
+            if (imagesPlacedInCurrentRow > 0 && imagesPlacedInCurrentRow < imagesPerRow)
             {
-                TableService.FillEmptyCellsWithNA(tbl, rowIndex, 2, 2);
+                TableService.FillEmptyCellsWithNA(tbl, rowIndex, imagesPlacedInCurrentRow + 1, imagesPerRow);
             }
 
             // 处理末尾的描述行
@@ -369,13 +374,13 @@ namespace WordTools.Services
                 // 保存当前行号，因为 InsertFileNameDescriptionRow 会递增 rowIndex
                 int descriptionRow = rowIndex;
                 bool descriptionsAreFilePaths = useFileNameAsDescription && !useFolderNameAsDescription;
-                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix);
+                TableService.InsertFileNameDescriptionRow(tbl, ref rowIndex, currentRowFiles.ToArray(), descriptionsAreFilePaths, removeNumberPrefix, imagesPerRow);
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
                     BatchInsertExecutorHelpers.WriteDescriptionNumbering(
                         tbl, descriptionRow, batchDocument, useNativeNumbering, numberAlignment,
-                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult);
+                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult, imagesPerRow);
                 }
                 descriptionWriteWatch.Stop();
                 if (batchContext != null)
@@ -389,13 +394,13 @@ namespace WordTools.Services
                 var descriptionWriteWatch = System.Diagnostics.Stopwatch.StartNew();
                 rowIndex++;
                 TableService.EnsureRowExists(tbl, rowIndex, ref cachedRowCount);
-                TableService.InsertDescriptionRow(tbl, ref rowIndex);
+                TableService.InsertDescriptionRow(tbl, ref rowIndex, imagesPerRow);
                 // 内联编号，每列独立递增
                 if (needAutoNumbering)
                 {
                     BatchInsertExecutorHelpers.WriteDescriptionNumbering(
                         tbl, rowIndex, batchDocument, useNativeNumbering, numberAlignment,
-                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult);
+                        ref currentNumber, numberPosition, numberingUndoSession, numberingResult, imagesPerRow);
                 }
                 rowIndex++;
                 descriptionWriteWatch.Stop();
@@ -407,7 +412,7 @@ namespace WordTools.Services
             }
 
             // 循环结束后统一调整列数（性能优化：避免每次 EnsureRowExists 都调用）
-            TableService.AdjustTableColumns(tbl, 2);
+            TableService.AdjustTableColumns(tbl, imagesPerRow);
         }
     }
 }

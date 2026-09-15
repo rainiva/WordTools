@@ -36,6 +36,12 @@ namespace WordTools.Services
 
         public int NumberPosition { get; set; } = 1;
 
+        /// <summary>每行图片数（1..4），默认 2；与窗体数值控件同值。</summary>
+        public int ImagesPerRow { get; set; } = 2;
+
+        /// <summary>接续插图（仅选择文件）；默认关闭，不持久化。</summary>
+        public bool ContinueFromCursor { get; set; }
+
         /// <summary>最小高度（cm）；null 表示留空、按单元格自适应。</summary>
 
         public float? MinHeightCm { get; set; }
@@ -119,6 +125,32 @@ namespace WordTools.Services
 
                     return FilenamePreset();
 
+                case "AC-UI-NCOL1":
+
+                    return FilenamePreset(imagesPerRow: 1);
+
+                case "AC-UI-NCOL2":
+
+                    return FilenamePreset(imagesPerRow: 2);
+
+                case "AC-UI-NCOL3":
+
+                    return FilenamePreset(imagesPerRow: 3);
+
+                case "AC-UI-NCOL4":
+
+                    return FilenamePreset(imagesPerRow: 4);
+
+                case "AC-UI-NCOL3-TAIL":
+
+                    // 3 列 + 2 个文件 → 末行余数 1 格，用于验证 N/A 范围
+                    return FilenamePreset(imagesPerRow: 3);
+
+                case "AC-UI-NCOL4-TAIL":
+
+                    // 4 列 + 3 个文件 → 末行余数 1 格，用于验证 N/A 范围
+                    return FilenamePreset(imagesPerRow: 4);
+
                 default:
 
                     return FilenamePreset();
@@ -151,7 +183,9 @@ namespace WordTools.Services
 
             int numberPosition = 1,
 
-            float? minHeightCm = null)
+            float? minHeightCm = null,
+
+            int imagesPerRow = 2)
 
         {
 
@@ -172,6 +206,8 @@ namespace WordTools.Services
                 NumberPosition = numberPosition,
 
                 MinHeightCm = minHeightCm,
+
+                ImagesPerRow = imagesPerRow,
 
             };
 
