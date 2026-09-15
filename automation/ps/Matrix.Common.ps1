@@ -8,18 +8,21 @@ function Get-MatrixRepoRoot {
         [string]$StartPath = $PSScriptRoot
     )
 
-    $current = Resolve-Path -LiteralPath $StartPath
-    while ($null -ne $current) {
-        if (Test-Path -LiteralPath (Join-Path $current.Path "WordTools.sln")) {
-            return $current.Path
+    # 全程使用普通字符串路径：Resolve-Path 返回 PathInfo（有 .Path），
+    # 而 Get-Item 返回 DirectoryInfo（没有 .Path）。两者混用会在
+    # Set-StrictMode -Version Latest 下于第二轮循环抛「找不到属性 Path」。
+    $current = (Resolve-Path -LiteralPath $StartPath).ProviderPath
+    while (-not [string]::IsNullOrWhiteSpace($current)) {
+        if (Test-Path -LiteralPath (Join-Path $current "WordTools.sln")) {
+            return $current
         }
 
-        $parent = Split-Path -Parent $current.Path
-        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $current.Path) {
+        $parent = Split-Path -Parent $current
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $current) {
             break
         }
 
-        $current = Get-Item -LiteralPath $parent
+        $current = $parent
     }
 
     throw "Unable to locate WordTools repository root from '$StartPath'."
