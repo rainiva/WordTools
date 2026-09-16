@@ -1411,26 +1411,53 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --fil
 
 - [ ] **Step 1: DPI 检查**
 
-在 100%、125%、150%、200% 下分别截图普通状态、接续提示展开状态和高风险确认框。验收：无裁切、重叠、不可读省略或按钮移出可视区域。
+  **准备物已就绪（待人工执行）**：`reports/ui/insert-photos-remediation/README.md`（操作手册：
+  如何打开窗体、每个缩放比例下要截哪三张图、判定标准）、`checklist.md`（逐项填写模板）、
+  `automation/tests/test_ui_accessibility_contract.py`（已固定的无障碍契约：控件无障碍名称、
+  Esc/Enter 与按钮映射、确认框文案、高风险确认触发条件，6 例 PASS）。
+  前置条件已实测：`Matrix.VerifyRegistration.ps1` → `pass=true`、`word_registry_ok=true`、
+  `load_behavior=3`；被测 DLL `6b5dd1b3…`。
+
+  在 100%、125%、150%、200% 下分别截图普通状态、接续提示展开状态和高风险确认框。验收：无裁切、重叠、不可读省略或按钮移出可视区域。
 
 - [ ] **Step 2: 键盘检查**
 
-仅使用键盘完成：修改每行图片数、勾选接续、返回检查、重新确认、取消。Tab 顺序与视觉顺序一致；倒计时期间 Enter 不得触发主操作，Esc/返回检查始终可用。
+  **准备物已就绪（待人工执行）**：README §3 已把键盘流程写成 10 步表（含 `Tab` 顺序、
+  `每行图片` 改值、接续勾选联动、倒计时期间 `Enter` 必须无效、`Esc` 等同「返回检查」、
+  窗体 `Esc` 等同「取消」），并给出每一步的期望结果；契约测试已固定
+  `AcceptButton = _primaryButton`（禁用时 `Enter` 无效果）与 `CancelButton = _secondaryButton`。
+
+  仅使用键盘完成：修改每行图片数、勾选接续、返回检查、重新确认、取消。Tab 顺序与视觉顺序一致；倒计时期间 Enter 不得触发主操作，Esc/返回检查始终可用。
 
 - [ ] **Step 3: 高对比度检查**
 
-Windows 高对比度模式下，行内风险提示、禁用按钮、正文和焦点框必须可区分；不得只靠颜色表达风险。
+  **准备物已就绪（待人工执行）**：README §6 给出切换对比度主题、需要观察的五项
+  （行内提示、禁用按钮、正文、焦点框、风险不仅靠颜色）与截图命名。
+
+  Windows 高对比度模式下，行内风险提示、禁用按钮、正文和焦点框必须可区分；不得只靠颜色表达风险。
 
 - [ ] **Step 4: 屏幕阅读器检查**
 
-验证读取：接续复选框名称与状态、行内提示、高风险标题与正文、`请阅读以上说明（3/2/1）`、`确认并开始`、`返回检查`。记录使用的阅读器和版本。
+  **准备物已就绪（待人工执行）**：README §7 列出 7 项应朗读内容与期望文本；
+  契约测试 `test_ui_accessibility_contract.py` 已证明这些名称/状态确实存在于代码
+  （`从光标位置接续插图`、`接续插图说明`、`这次操作会调整表格`、`表格将从 2 列增加到 4 列。`、
+  `确认并开始`、`请阅读以上说明（{0}）`、`返回检查`），人工步骤只需确认阅读器**确实**这样朗读。
+
+  验证读取：接续复选框名称与状态、行内提示、高风险标题与正文、`请阅读以上说明（3/2/1）`、`确认并开始`、`返回检查`。记录使用的阅读器和版本。
 
 - [ ] **Step 5: 写证据并提交**
 
-```powershell
-git add reports/ui/insert-photos-remediation docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
-git commit -m "docs: close insert photos accessibility acceptance"
-```
+  **准备物已提交**：手册与清单已落在计划指定的目录
+  `reports/ui/insert-photos-remediation/`（`README.md`、`checklist.md`），
+  无障碍契约测试在 `automation/tests/test_ui_accessibility_contract.py`（6 例 PASS）。
+  本步骤仍待人工结果：截图与填写后的 `checklist.md` 必须由真人在本机产出后，
+  才能勾选 Step 1–4 并提交 `docs: close insert photos accessibility acceptance`。
+  **这是本计划当前唯一未闭合的发布阻断项。**
+
+  ```powershell
+  git add reports/ui/insert-photos-remediation docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
+  git commit -m "docs: close insert photos accessibility acceptance"
+  ```
 
 ---
 
