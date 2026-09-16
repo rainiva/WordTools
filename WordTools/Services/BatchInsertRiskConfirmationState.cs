@@ -78,10 +78,15 @@ namespace WordTools.Services
             _focusedTime += elapsed;
         }
 
-        /// <summary>只有计划需要插行或加列时才要求二次确认。</summary>
-        public static bool RequiresConfirmation(int insertedRowCount, int addedColumnCount)
+        /// <summary>
+        /// 只有计划需要新增行时才要求二次确认。
+        ///
+        /// 2026-09-16 列数边界变更后不再存在「加列」这一结构动作，因此这里没有列数参数：
+        /// 留着它会让「确认后改列数」这条已被删除的路径重新变得看起来可行。
+        /// </summary>
+        public static bool RequiresConfirmation(int insertedRowCount)
         {
-            return insertedRowCount > 0 || addedColumnCount > 0;
+            return insertedRowCount > 0;
         }
 
         public static bool RequiresConfirmation(BatchInsertRiskSummary summary)

@@ -27,6 +27,20 @@ namespace WordTools.Tests
             Assert.Contains("撤销本次接续", hint);
         }
 
+        /// <summary>
+        /// 发布阻断修复计划 Task 8.2 Step 1：勾选接续会在同一次操作里停用末格自动补 N/A，
+        /// 因此提示必须在勾选处就说清「N/A 不再自动填写」以及「想保留占位该怎么办」。
+        /// 这不是仅靠颜色表达的信息，屏幕上与屏幕阅读器里读到的都是这段文字。
+        /// </summary>
+        [Fact]
+        public void Continue_hint_states_that_na_autofill_is_disabled_and_how_to_keep_the_placeholder()
+        {
+            var hint = InsertPhotosLayoutUiState.ContinueHintText;
+
+            Assert.Contains("最后一个空单元格不会自动填写 N/A", hint);
+            Assert.Contains("如需保留占位，请先取消接续插图", hint);
+        }
+
         [Fact]
         public void Continue_mode_is_not_persisted_by_the_ui_state()
         {

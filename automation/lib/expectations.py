@@ -59,6 +59,44 @@ COLUMN_POLICY_VALUES = frozenset(
     }
 )
 
+# 2026-09-16：新增行列形处置的完整取值集合（发布阻断修复计划 Task 8.1 Step 1）。
+# 与 column_policy 分开：后者描述「既有表格列数是否被接受」，
+# 这里描述唯一允许的结构例外「本次新增行的列形是怎么来的」。
+NEW_ROW_SHAPE_VALUES = frozenset(
+    {
+        "not-needed",
+        "inherited-match",
+        "normalized-owned-row",
+        "rejected",
+        "rolled-back",
+    }
+)
+
+
+def assert_new_row_shape_is_consistent(result: dict[str, Any]) -> None:
+    """核对新增行列形处置与其余审计字段是否自洽。"""
+    shape = result.get("new_row_shape")
+    assert shape in NEW_ROW_SHAPE_VALUES, f"unknown new_row_shape: {shape!r}"
+
+    if shape == "not-needed":
+        # 没有新增行就不该出现列形恢复或以其为由的回滚。
+        assert result.get("rollback_attempted") is not True, "not-needed 不得伴随回滚"
+    elif shape in ("inherited-match", "normalized-owned-row"):
+        # 只要插过行，就必须处于操作级恢复边界内。
+        assert result.get("rollback_required") is True, f"{shape} 必须处于恢复边界内"
+        if shape == "normalized-owned-row":
+            assert result.get("structure_changed") is False, "列形恢复只改新行列形，不得改变整表列数"
+    elif shape == "rejected":
+        # 恢复被拒绝：要么还没写（模板缺失等写前拒绝），要么一旦写过就必须回滚。
+        if result.get("write_started") is True:
+            assert result.get("rollback_required") is True, "rejected 且已写入必须有恢复边界"
+            assert result.get("rollback_attempted") is True, "rejected 且已写入必须回滚，不得留下半成品"
+    else:
+        # rolled-back：确实恢复过、又确实回滚成功。
+        assert result.get("rollback_attempted") is True, "rolled-back 必须真的执行过回滚"
+        assert result.get("rollback_succeeded") is True, "rolled-back 必须回滚成功"
+
+
 # Task 3.1 Step 2：列策略与回滚结论必须自洽。
 def assert_column_audit_is_consistent(result: dict[str, Any]) -> None:
     """核对生产自报的列策略、结构变化与回滚结论是否自洽。
@@ -86,6 +124,10 @@ def assert_column_audit_is_consistent(result: dict[str, Any]) -> None:
         assert result.get("rollback_succeeded") is True, "执行过回滚就必须成功"
     else:
         assert result.get("rollback_succeeded") in (None, False), "未回滚不得声称回滚成功"
+
+    # 新增行列形处置与列策略同属审计结论，必须一起自洽。
+    if result.get("new_row_shape") is not None:
+        assert_new_row_shape_is_consistent(result)
 
 
 def _audit_is_consistent(result: dict[str, Any], base: dict[str, Any]) -> bool:

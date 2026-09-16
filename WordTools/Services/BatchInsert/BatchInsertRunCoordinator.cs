@@ -492,6 +492,12 @@ namespace WordTools.Services
                         : null;
                 }
 
+                // 新增行列形处置由执行器在真正插行时写入；这里把它带进审计结论。
+                if (executionContext != null && !string.IsNullOrEmpty(executionContext.NewRowShape))
+                {
+                    audit.NewRowShape = executionContext.NewRowShape;
+                }
+
                 RecordRunAudit(audit, tbl);
 
                 if (_escapeMonitor.IsCancelled)
@@ -726,6 +732,13 @@ namespace WordTools.Services
 
             bool cancelled = _escapeMonitor.IsCancelled;
             string completionError;
+            // 新增行列形处置由执行器在真正插行时写入；接续路径在这里带进审计结论，
+            // 与普通模式走同一条上报（否则收据会把接续的新行恢复记成 not-needed）。
+            if (!string.IsNullOrEmpty(executionContext.NewRowShape))
+            {
+                audit.NewRowShape = executionContext.NewRowShape;
+            }
+
             if (!recoverySession.TryComplete(cancelled, failed: !succeeded, out completionError))
             {
                 audit.RollbackAttempted = recoverySession.RollbackAttempted;
@@ -821,6 +834,7 @@ namespace WordTools.Services
             internal bool RollbackAttempted;
             internal bool? RollbackSucceeded;
             internal bool WriteStarted;
+            internal string NewRowShape = BatchInsertNewRowShape.NotNeeded;
         }
 
         private static int ReadColumnCount(Table table)
@@ -875,6 +889,18 @@ namespace WordTools.Services
                 columnsAfter = audit.ColumnsBefore;
             }
 
+            // 「已恢复的新行列形又被回滚撤销」是对外可审计的独立结论：
+            // 只有确实执行过恢复、又确实回滚成功时才记 rolled-back；
+            // 其余情况原样上报执行期记录的处置（not-needed / inherited-match /
+            // normalized-owned-row / rejected）。
+            var newRowShape = audit.NewRowShape;
+            if (string.Equals(newRowShape, BatchInsertNewRowShape.NormalizedOwnedRow, StringComparison.Ordinal)
+                && audit.RollbackAttempted
+                && audit.RollbackSucceeded == true)
+            {
+                newRowShape = BatchInsertNewRowShape.RolledBack;
+            }
+
             _auditSink.Record(new BatchInsertRunAudit(
                 audit.ColumnPolicy,
                 audit.ColumnsBefore,
@@ -885,7 +911,8 @@ namespace WordTools.Services
                 audit.RollbackRequired,
                 audit.RollbackAttempted,
                 audit.RollbackSucceeded,
-                audit.WriteStarted));
+                audit.WriteStarted,
+                newRowShape));
         }
     }
 }

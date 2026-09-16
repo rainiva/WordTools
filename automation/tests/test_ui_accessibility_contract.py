@@ -39,7 +39,8 @@ def test_inline_continuation_hint_is_a_labelled_control_not_a_modal():
     # 行内提示的关键承诺必须与人工检查清单一致。
     for fragment in (
         "请先确认光标位置",
-        "本次不会自动补 N/A",
+        "最后一个空单元格不会自动填写 N/A",
+        "如需保留占位，请先取消接续插图",
         "中途取消会撤销本次接续",
     ):
         assert fragment in layout, f"行内提示缺少关键承诺：{fragment}"
@@ -78,14 +79,22 @@ def test_risk_dialog_texts_match_the_screen_reader_checklist():
     for literal in ('"确认并开始"', '请阅读以上说明（{0}）', '"返回检查"'):
         assert literal in state, f"确认框状态机缺少人工检查清单承诺的文本：{literal}"
 
-    # 正文必须说明真实的列数变化，人工检查会核对「表格将从 2 列增加到 4 列。」。
-    assert "表格将从 {0} 列增加到 {1} 列。" in dialog
+    # 正文必须只说明真实会发生的写操作。2026-09-16 列数边界变更后程序不再增删列，
+    # 因此人工检查核对的是「新增行按当前普通图片行的列数和宽度创建」这一段。
+    assert "需要在当前表格中新增图片行" in dialog
+    assert "按当前普通图片行的列数和宽度创建" in dialog
+    assert "如果无法安全创建，将停止并恢复文档" in dialog
+    # 不得再向用户承诺一件程序永远不会做的事。
+    assert "增加表格列数" not in dialog
+    assert "列增加到" not in dialog
 
 
 def test_high_risk_confirmation_only_triggers_for_structure_changes():
-    """高对比度/键盘检查依赖「普通模式 2 列 + 每行 4 张」必然弹确认框。"""
+    """高对比度/键盘检查依赖「接续需要插行」必然弹确认框。"""
     state = _read(REPO_ROOT / "WordTools" / "Services" / "BatchInsertRiskConfirmationState.cs")
     summary = _read(REPO_ROOT / "WordTools" / "Services" / "BatchInsert" / "BatchInsertRiskSummary.cs")
 
-    assert "insertedRowCount > 0 || addedColumnCount > 0" in state
+    # 列数变化已不再是可能的结构动作，因此确认只由「需要新增行」触发。
+    assert "insertedRowCount > 0" in state
+    assert "addedColumnCount > 0" not in state
     assert "AddedColumnCount" in summary

@@ -161,10 +161,14 @@ namespace WordTools.Services
                 context.ColumnShape,
                 out result))
             {
+                context.NewRowShape = BatchInsertNewRowShape.Rejected;
                 error = result != null ? result.Message : "无法按计划扩展表格行数。";
                 return false;
             }
 
+            context.NewRowShape = result.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow
+                ? BatchInsertNewRowShape.NormalizedOwnedRow
+                : BatchInsertNewRowShape.InheritedMatch;
             return true;
         }
 

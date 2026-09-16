@@ -14,11 +14,18 @@ namespace WordTools.Services
         /// <summary>每行图片数的默认值，与历史固定两列行为一致。</summary>
         public const int DefaultImagesPerRow = 2;
 
-        /// <summary>常驻行内提示文案；不做模态弹窗，避免打断批量操作。</summary>
+        /// <summary>
+        /// 常驻行内提示文案；不做模态弹窗，避免打断批量操作。
+        ///
+        /// 勾选接续会在**同一次操作**里改变末格行为（不再自动补 N/A），因此必须在勾选处
+        /// 立刻说清两件事：N/A 自动填充已停用，以及想保留占位就取消勾选。
+        /// 这段文字不是仅靠颜色表达，屏幕阅读器可完整朗读（见无障碍契约测试）。
+        /// </summary>
         public const string ContinueHintText =
             "请先确认光标位置\n" +
             "图片会从光标所在的空白格或 N/A 格开始。当前行放不下时，插件可能会在这里插入新行。" +
-            "本次不会自动补 N/A；遇到合并单元格等复杂情况会停止，不会强行写入。中途取消会撤销本次接续。";
+            "启用后，最后一个空单元格不会自动填写 N/A；如需保留占位，请先取消接续插图。" +
+            "遇到合并单元格等复杂情况会停止，不会强行写入。中途取消会撤销本次接续。";
 
         private InsertPhotosLayoutUiState(bool continueFromCursor, int imagesPerRow)
         {

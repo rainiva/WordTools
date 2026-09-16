@@ -60,6 +60,9 @@ namespace WordTools.Services
     public static class BenchmarkLogService
     {
         private const string FileName = "wordtools-benchmark.csv";
+
+        // column_add_count 是 **legacy diagnostic**：2026-09-16 列数边界变更后程序不再增删列，
+        // 当前路径上它恒为 0。保留该列只为让历史 CSV 仍可解析，发布收据不再引用它。
         private const string Header =
             "timestamp_utc,run_mode,status,document_path,log_path,source_path,total_files,processed_count,success_count,fail_count,merged_cell_count,cancelled,need_description,use_filename_as_description,use_foldername_as_description,auto_numbering,number_alignment,number_position,total_seconds,initialize_ms,clear_numbering_ms,calculate_start_number_ms,preallocate_rows_ms,insert_images_ms,wrap_up_ms,cell_availability_ms,cell_availability_count,floating_shape_lookup_ms,floating_shape_lookup_count,overwrite_clear_ms,overwrite_clear_count,add_picture_ms,add_picture_count,cell_validation_ms,cell_validation_count,picture_sizing_ms,picture_sizing_count,progress_ui_ms,progress_ui_count,description_write_ms,description_write_count,column_add_count,images_per_row,column_policy,skipped_clear_numbering,error_message";
 

@@ -150,15 +150,28 @@ namespace WordTools.Tests
                 SetContinue(form, true);
                 var hint = (Label)form.Controls.Find("lblContinueHint", true).Single();
 
+                // 这里刻意**不**断言「标签高度 >= 另一套 MeasureText 的结果」：
+                // README §9.1 已经确认那是上一轮高 DPI 误判的根源——用另一套测量逻辑再算一遍，
+                // 两套 API 的取整差 1px 就会报出并不存在的「文字被裁切」。
+                //
+                // 真正要锁住的不变量是：高度由 WinForms 按当前 DPI 自己算（AutoSize + 有界宽度），
+                // 且标签确实拿到了它自己要求的那个高度。真实裁切会少整整一行（约 28px），
+                // 不是 1px。
+                Assert.True(hint.AutoSize, "提示标签必须 AutoSize，高度由 WinForms 按当前 DPI 折行算出");
+                Assert.True(hint.MaximumSize.Width > 0, "提示标签必须有折行宽度上限");
+
                 int needed = TextRenderer.MeasureText(
                     hint.Text,
                     hint.Font,
-                    new Size(hint.Width, int.MaxValue),
+                    new Size(hint.MaximumSize.Width, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
 
                 Assert.True(
-                    hint.Height >= needed,
-                    string.Format("提示文字被裁切：需要 {0}px，标签只有 {1}px", needed, hint.Height));
+                    hint.Height >= needed - 2,
+                    string.Format(
+                        "提示文字被裁切：独立测量需要 {0}px，标签只有 {1}px（差值超过 1 行取整范围）",
+                        needed,
+                        hint.Height));
             }
         }
 

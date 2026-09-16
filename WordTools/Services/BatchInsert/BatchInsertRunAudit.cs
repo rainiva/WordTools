@@ -18,7 +18,8 @@ namespace WordTools.Services.BatchInsert
             bool rollbackRequired,
             bool rollbackAttempted,
             bool? rollbackSucceeded,
-            bool writeStarted)
+            bool writeStarted,
+            string newRowShape = null)
         {
             ColumnPolicy = columnPolicy ?? BatchInsertColumnPolicy.ExactMatch;
             ColumnsBefore = columnsBefore;
@@ -30,6 +31,7 @@ namespace WordTools.Services.BatchInsert
             RollbackAttempted = rollbackAttempted;
             RollbackSucceeded = rollbackSucceeded;
             WriteStarted = writeStarted;
+            NewRowShape = newRowShape ?? BatchInsertNewRowShape.NotNeeded;
         }
 
         /// <summary>
@@ -61,6 +63,33 @@ namespace WordTools.Services.BatchInsert
 
         /// <summary>是否已经产生过文档写入（拒绝与取消确认路径为 false）。</summary>
         public bool WriteStarted { get; }
+
+        /// <summary>
+        /// 新增行的列形处置：<see cref="BatchInsertNewRowShape"/> 中的固定取值。
+        ///
+        /// 与 <see cref="ColumnPolicy"/> 分开记录：列策略描述的是「既有表格列数是否被接受」，
+        /// 而这里描述的是唯一允许的结构例外「本次新增行的列形是怎么来的」。
+        /// </summary>
+        public string NewRowShape { get; }
+    }
+
+    /// <summary>新增行列形处置取值的唯一来源（发布阻断修复计划 Task 8.1 Step 1）。</summary>
+    public static class BatchInsertNewRowShape
+    {
+        /// <summary>本次计划不需要新增任何行。</summary>
+        public const string NotNeeded = "not-needed";
+
+        /// <summary>新增行直接继承了与模板一致的列数，只做了验证。</summary>
+        public const string InheritedMatch = "inherited-match";
+
+        /// <summary>新增行继承了异常列形，已按可信模板拆分并恢复宽度。</summary>
+        public const string NormalizedOwnedRow = "normalized-owned-row";
+
+        /// <summary>新增行列形不可安全恢复：整次失败，未继续写入。</summary>
+        public const string Rejected = "rejected";
+
+        /// <summary>已恢复的列形随后被操作级回滚撤销，文档回到执行前。</summary>
+        public const string RolledBack = "rolled-back";
     }
 
     /// <summary>列策略取值的唯一来源，测试与收据都按这里的字符串核对。</summary>

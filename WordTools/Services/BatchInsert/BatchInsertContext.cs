@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 using WordTools.Services.Numbering;
 using WordTools.Services.Tables;
 
@@ -67,6 +68,12 @@ namespace WordTools.Services
         /// 为 null 表示没有可信模板，此时不得插行。
         /// </summary>
         public TableColumnShapeSnapshot ColumnShape { get; set; }
+
+        /// <summary>
+        /// 本次运行对「操作自有新增行」的列形处置，取值见 <see cref="BatchInsertNewRowShape"/>。
+        /// 由真正插行的执行器写入，协调器只负责带进审计结论。
+        /// </summary>
+        public string NewRowShape { get; set; } = BatchInsertNewRowShape.NotNeeded;
         public string RunMode { get; }
         public string SourcePath { get; }
         public int TotalFiles { get; }

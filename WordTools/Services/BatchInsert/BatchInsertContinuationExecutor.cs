@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Numbering;
 using WordTools.Services.Tables;
@@ -105,9 +106,14 @@ namespace WordTools.Services
                 if (!TableStructureService.TryInsertRowsWithShape(
                     table, insertionPoint, totalInsertedRows, context.ColumnShape, out shapeResult))
                 {
+                    context.NewRowShape = BatchInsertNewRowShape.Rejected;
                     error = shapeResult.Message;
                     return false;
                 }
+
+                context.NewRowShape = shapeResult.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow
+                    ? BatchInsertNewRowShape.NormalizedOwnedRow
+                    : BatchInsertNewRowShape.InheritedMatch;
 
                 // 4) 应用行格式模板：只复制允许的格式属性，不继承相邻行的内容或格式。
                 if (!ApplyRowTemplates(

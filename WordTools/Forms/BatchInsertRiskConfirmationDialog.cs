@@ -310,6 +310,10 @@ namespace WordTools.Forms
         /// <summary>
         /// 正文按执行模式区分：接续模式承诺「不覆盖 + 撤销本次接续」；
         /// 普通模式必须沿用既有覆盖规则与「取消保留已成功图片」语义。
+        ///
+        /// 2026-09-16 列数边界变更：程序不再增删列，因此正文不得向用户承诺任何列数变化
+        /// （无障碍契约测试会扫描本文件，确认那句已被删除的承诺不会复活）。
+        /// 真正会改结构、因而最需要用户先保存的，是接续需要新增图片行这一种情况。
         /// </summary>
         internal static string BuildBodyText(BatchInsertRiskSummary summary)
         {
@@ -325,18 +329,20 @@ namespace WordTools.Forms
                 summary.StartColumn,
                 summary.ImageCount);
             builder.AppendLine();
-            builder.AppendFormat(
-                "插件将新增 {0} 个图片行和 {1} 个描述行。",
-                summary.InsertedImageRowCount,
-                summary.InsertedDescriptionRowCount);
-            builder.AppendLine();
 
-            if (summary.AddedColumnCount > 0)
+            if (summary.IsContinuation && summary.InsertedImageRowCount > 0)
+            {
+                builder.Append(
+                    "为了继续放下剩余图片，程序需要在当前表格中新增图片行。"
+                    + "新增行会按当前普通图片行的列数和宽度创建；如果无法安全创建，将停止并恢复文档。请先保存文档。");
+                builder.AppendLine();
+            }
+            else
             {
                 builder.AppendFormat(
-                    "表格将从 {0} 列增加到 {1} 列。",
-                    summary.CurrentColumnCount,
-                    summary.TargetColumnCount);
+                    "插件将新增 {0} 个图片行和 {1} 个描述行。",
+                    summary.InsertedImageRowCount,
+                    summary.InsertedDescriptionRowCount);
                 builder.AppendLine();
             }
 

@@ -3095,6 +3095,9 @@ namespace BatchInsertE2E
                 payload["audit_columns_before"] = ReadAuditValue(audit, "ColumnsBefore");
                 payload["audit_columns_after"] = ReadAuditValue(audit, "ColumnsAfter");
                 payload["audit_write_started"] = ReadAuditValue(audit, "WriteStarted");
+                // 2026-09-16：新增行列形处置是独立的审计结论（not-needed / inherited-match /
+                // normalized-owned-row / rejected / rolled-back），与 column_policy 分开上报。
+                payload["new_row_shape"] = ReadAuditValue(audit, "NewRowShape");
                 payload["audit_source"] = "production";
 
                 // 拒绝/确认拒绝路径由用例自己给出可观察的 write_started；其余用例用生产自报值。

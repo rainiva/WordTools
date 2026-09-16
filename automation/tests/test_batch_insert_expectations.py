@@ -2,8 +2,10 @@ import pytest
 
 from lib.expectations import (
     COLUMN_POLICY_VALUES,
+    NEW_ROW_SHAPE_VALUES,
     REQUIRED_BATCH_RESULT_AUDIT_FIELDS,
     assert_column_audit_is_consistent,
+    assert_new_row_shape_is_consistent,
     evaluate_batch_insert_case,
     missing_audit_fields,
 )
@@ -349,6 +351,87 @@ def test_scan_readonly_case_passes():
 
 
 # --- 发布阻断修复计划 Task 3.1：审计字段自洽性 ---
+
+
+def test_new_row_shape_enum_is_fixed():
+    assert NEW_ROW_SHAPE_VALUES == {
+        "not-needed",
+        "inherited-match",
+        "normalized-owned-row",
+        "rejected",
+        "rolled-back",
+    }
+
+
+@pytest.mark.parametrize(
+    "shape",
+    ["not-needed", "inherited-match", "normalized-owned-row", "rejected", "rolled-back"],
+)
+def test_new_row_shape_accepts_only_consistent_combinations(shape):
+    payload = {
+        "new_row_shape": shape,
+        "write_started": shape in ("inherited-match", "normalized-owned-row"),
+        "structure_changed": False,
+        "rollback_required": shape in ("inherited-match", "normalized-owned-row", "rolled-back"),
+        "rollback_attempted": shape == "rolled-back",
+        "rollback_succeeded": True if shape == "rolled-back" else None,
+    }
+
+    assert_new_row_shape_is_consistent(payload)
+
+
+@pytest.mark.parametrize(
+    ("overrides"),
+    [
+        # 未知取值不得被接受。
+        {"new_row_shape": "whatever"},
+        # 历史取值不得复活。
+        {"new_row_shape": "expanded"},
+        # 没有新增行却报告已经回滚。
+        {"new_row_shape": "not-needed", "rollback_attempted": True, "rollback_succeeded": True},
+        # 插过行却没有恢复边界，「操作自有」无法成立。
+        {"new_row_shape": "normalized-owned-row", "rollback_required": False},
+        # 列形恢复不该改变整表列数。
+        {"new_row_shape": "normalized-owned-row", "rollback_required": True, "structure_changed": True},
+        # 声称回滚过却没有回滚证据。
+        {"new_row_shape": "rolled-back", "rollback_attempted": False},
+        {"new_row_shape": "rolled-back", "rollback_attempted": True, "rollback_succeeded": False},
+        # 恢复被拒绝却已经写入且从未回滚：会留下半成品。
+        {
+            "new_row_shape": "rejected",
+            "write_started": True,
+            "rollback_required": True,
+            "rollback_attempted": False,
+        },
+    ],
+)
+def test_new_row_shape_negative_controls(overrides):
+    payload = {
+        "new_row_shape": "not-needed",
+        "write_started": False,
+        "structure_changed": False,
+        "rollback_required": False,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+    }
+    payload.update(overrides)
+
+    with pytest.raises(AssertionError):
+        assert_new_row_shape_is_consistent(payload)
+
+
+def test_new_row_shape_failure_cannot_claim_an_untouched_document():
+    # 恢复失败（rejected）却声称已写入且从未回滚：这正是「半成品被当成未改动」的伪造形态。
+    payload = {
+        "new_row_shape": "rejected",
+        "write_started": True,
+        "rollback_required": True,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+    }
+
+    with pytest.raises(AssertionError):
+        assert_new_row_shape_is_consistent(payload)
 
 
 def test_column_policy_enum_is_fixed():

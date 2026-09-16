@@ -74,6 +74,62 @@ namespace WordTools.Tests
             Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationSummary()));
         }
 
+        /// <summary>
+        /// 发布阻断修复计划 Task 8.2 Step 2：风险正文只说明**真实会发生**的写操作。
+        /// 程序不再增删列，因此需要先保存文档的是「接续要新增图片行」这一种情况。
+        /// </summary>
+        [Fact]
+        public void Continuation_body_announces_the_new_rows_and_never_a_column_change()
+        {
+            var summary = ContinuationWithInsertedRowsSummary();
+            var text = BatchInsertRiskConfirmationDialog.BuildBodyText(summary);
+
+            Assert.Equal(1, summary.InsertedImageRowCount);
+            Assert.Contains("需要在当前表格中新增图片行", text);
+            Assert.Contains("按当前普通图片行的列数和宽度创建", text);
+            Assert.Contains("如果无法安全创建，将停止并恢复文档", text);
+            Assert.Contains("请先保存文档", text);
+            Assert.DoesNotContain("插件将新增", text);
+        }
+
+        /// <summary>任何模式下都不得再向用户承诺一件程序永远不会做的事。</summary>
+        [Fact]
+        public void Risk_body_never_mentions_a_column_change_in_any_mode()
+        {
+            var bodies = new[]
+            {
+                BatchInsertRiskConfirmationDialog.BuildBodyText(NormalSummary()),
+                BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationSummary()),
+                BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationWithInsertedRowsSummary()),
+            };
+
+            foreach (var text in bodies)
+            {
+                Assert.DoesNotContain("增加表格列数", text);
+                Assert.DoesNotContain("列增加到", text);
+                Assert.DoesNotContain("增加列", text.Replace("新增图片行", string.Empty));
+            }
+        }
+
+        private static BatchInsertRiskSummary ContinuationWithInsertedRowsSummary()
+        {
+            var plan = new WordTools.Services.BatchInsert.Planning.BatchInsertPlan(
+                new[] { new WordTools.Services.BatchInsert.Planning.PlannedRowInsertion(5, WordTools.Services.BatchInsert.Planning.PlannedRowKind.ImageRow) },
+                new[] { new WordTools.Services.BatchInsert.Planning.PlannedImagePlacement(4, 2, @"C:\a\1.jpg", 0) },
+                null,
+                null,
+                null,
+                null,
+                requiredColumnCount: 2);
+
+            return BatchInsertRiskSummary.FromPlan(
+                plan,
+                startRow: 4,
+                startColumn: 2,
+                isContinuation: true,
+                currentColumnCount: 2);
+        }
+
         [Fact]
         public void Null_summary_produces_empty_body()
         {

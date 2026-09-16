@@ -19,20 +19,20 @@ namespace WordTools.Tests
         [Fact]
         public void Current_row_only_plan_does_not_require_second_confirmation()
         {
-            Assert.False(BatchInsertRiskConfirmationState.RequiresConfirmation(
-                insertedRowCount: 0, addedColumnCount: 0));
+            Assert.False(BatchInsertRiskConfirmationState.RequiresConfirmation(insertedRowCount: 0));
         }
 
+        /// <summary>
+        /// 2026-09-16 列数边界变更：加列已不存在，确认只由「需要新增行」触发。
+        /// 参数里不再有 addedColumnCount —— 保留它会让「确认后改列数」看起来仍然可行。
+        /// </summary>
         [Theory]
-        [InlineData(1, 0, true)]
-        [InlineData(0, 1, true)]
-        [InlineData(2, 1, true)]
-        [InlineData(0, 0, false)]
-        public void Confirmation_is_required_for_row_insertion_or_column_expansion(
-            int insertedRowCount, int addedColumnCount, bool expected)
+        [InlineData(1, true)]
+        [InlineData(2, true)]
+        [InlineData(0, false)]
+        public void Confirmation_is_required_only_for_row_insertion(int insertedRowCount, bool expected)
         {
-            Assert.Equal(expected, BatchInsertRiskConfirmationState.RequiresConfirmation(
-                insertedRowCount, addedColumnCount));
+            Assert.Equal(expected, BatchInsertRiskConfirmationState.RequiresConfirmation(insertedRowCount));
         }
 
         [Fact]
