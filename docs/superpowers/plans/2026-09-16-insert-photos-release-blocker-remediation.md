@@ -1180,61 +1180,106 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --fil
 - Produces: 可审计的 `column_policy`、`structure_changed`、`risk_confirmation_*`、`rollback_*`。
 - Consumes: 生产运行结果，不允许由用例名称推断成功。
 
-- [ ] **Step 1: 固定字段枚举**
+- [x] **Step 1: 固定字段枚举**
 
-```text
-column_policy = exact-match | expand-with-confirmation | reject-no-delete | reject-strict-mismatch
-structure_changed = true | false
-risk_confirmation_required = true | false
-risk_confirmation_accepted = true | false | null
-rollback_required = true | false
-rollback_attempted = true | false
-rollback_succeeded = true | false | null
-```
+  证据（提交 `7cb2d1b`）：新增 `WordTools/Services/BatchInsert/BatchInsertRunAudit.cs`
+  （`BatchInsertRunAudit` 不可变结论 + `IBatchInsertAuditSink` + `CapturingBatchInsertAuditSink`）
+  与 `BatchInsertColumnPolicy` 常量类；取值集合在 Python 侧固定为
+  `COLUMN_POLICY_VALUES = {exact-match, expand-with-confirmation, expand-declined,
+  reject-no-delete, reject-strict-mismatch}`，由
+  `test_column_policy_enum_is_fixed` 锁定。
 
-- [ ] **Step 2: 写自洽性断言**
+  **有意扩展计划枚举**：计划只列了四个取值，实际新增 `expand-declined`。
+  原因：需要扩列但用户拒绝时，既不是 `exact-match`（列数并不匹配）、
+  也不是 `reject-*`（拒绝来自用户而不是能力闸门），更没有发生结构变化；
+  把它记成 `expand-with-confirmation` 会让计划自己要求的
+  「expand-with-confirmation ⇒ rollback_required 为真」自相矛盾。
 
-```python
-def assert_column_audit_is_consistent(result):
-    if result["column_policy"] == "exact-match":
-        assert result["structure_changed"] is False
-    elif result["column_policy"] == "expand-with-confirmation":
-        assert result["risk_confirmation_required"] is True
-        assert result["rollback_required"] is True
-    elif result["column_policy"].startswith("reject-"):
-        assert result["structure_changed"] is False
-        assert result["write_started"] is False
-```
+  ```text
+  column_policy = exact-match | expand-with-confirmation | expand-declined | reject-no-delete | reject-strict-mismatch
+  structure_changed = true | false
+  risk_confirmation_required = true | false
+  risk_confirmation_accepted = true | false | null
+  rollback_required = true | false
+  rollback_attempted = true | false
+  rollback_succeeded = true | false | null
+  ```
 
-- [ ] **Step 3: 扩展真实 Word 矩阵**
+  上述字段现在全部来自生产：协调器在每一次运行（含拒绝、确认拒绝、取消与回滚）的
+  `finally` 里汇总 `BatchInsertRunAudit` 并写入注入的审计汇；
+  `BatchInsertRecoverySession` 暴露 `RollbackAttempted`/`RollbackSucceeded`，
+  `ProgressService` 与 `InsertPhotosExecutionServices.AuditSink` 逐层透传。
 
-必需场景：
+- [x] **Step 2: 写自洽性断言**
 
-```text
-AC-COLUMN-DELETE-GUARD       4→2：拒绝、零修改
-AC-COLUMN-STRICT-GUARD       能力关闭时 2→4：拒绝、零修改
-AC-COLUMN-EXPAND-DECLINE     2→4：用户拒绝、零修改
-AC-COLUMN-EXPAND-ACCEPT      2→4：确认后扩列并完成
-AC-COLUMN-EXPAND-FAIL        2→4：加列后注入失败并完整回滚
-AC-NCOL-1/2/3/4              列数匹配的普通模式
-AC-CONT-2 / NA / CANCEL      接续兼容回归
-AC-CONT-DESC-DEFAULT         缺少描述行的默认样式
-```
+  证据（提交 `7cb2d1b`）：`automation/lib/expectations.py` 新增
+  `assert_column_audit_is_consistent(result)` 与 `_audit_is_consistent(result, base)`；
+  除计划片段中的三条规则外，还固定了：未知策略拒绝、`expand-with-confirmation` 必须
+  `risk_confirmation_accepted is True`、`expand-declined` 不得改变结构或触发回滚、
+  执行过回滚就必须 `rollback_required is True` 且 `rollback_succeeded is True`、
+  未回滚不得声称回滚成功。守卫用例与扩列用例都会调用该断言。
+  负向控制：`test_column_audit_negative_controls` 11 组伪造字段全部判失败。
 
-- [ ] **Step 4: 验证期望层**
+  ```python
+  def assert_column_audit_is_consistent(result):
+      if result["column_policy"] == "exact-match":
+          assert result["structure_changed"] is False
+      elif result["column_policy"] == "expand-with-confirmation":
+          assert result["risk_confirmation_required"] is True
+          assert result["rollback_required"] is True
+      elif result["column_policy"].startswith("reject-"):
+          assert result["structure_changed"] is False
+          assert result["write_started"] is False
+  ```
 
-```powershell
-python -m pytest automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py -q
-```
+- [x] **Step 3: 扩展真实 Word 矩阵**
 
-Expected: PASS；任何伪造 `column_policy`、拒绝后写入或回滚字段缺失均使测试失败。
+  证据（提交 `7cb2d1b`，DLL `22b77851…`、E2E exe `7b598921…`）：标准层由 43 扩到 **45** 个用例，
+  逐项真实 Word 结果：
 
-- [ ] **Step 5: 提交审计字段**
+  | 场景 | 实测 |
+  |---|---|
+  | `AC-COLUMN-DELETE-GUARD` | 4→4、指纹不变、`column_policy=reject-no-delete`、零写入 |
+  | `AC-COLUMN-STRICT-GUARD` | 2→2、`column_policy=reject-strict-mismatch`、零写入 |
+  | `AC-COLUMN-EXPAND-DECLINE` | 2→2、`column_policy=expand-declined`、asked=true/accepted=false |
+  | `AC-COLUMN-EXPAND-ACCEPT` | 2→4、4 张图片全部成功、`column_policy=expand-with-confirmation`、`structure_changed=true`、`rollback_required=true`、`rollback_attempted=false`、`rollback_succeeded=null` |
+  | `AC-COLUMN-EXPAND-FAIL` | 先加列后因目标格书签 fatal：最终 2→2、零图片、`structure_changed=false`、`rollback_attempted=true`、`rollback_succeeded=true`、文档指纹不变，提示含「恢复到执行前」 |
+  | `AC-NCOL-1/2/3/4`（含 TAIL） | 全部 PASS，`column_policy=exact-match` |
+  | `AC-CONT-2 / NA / CANCEL` | 全部 PASS，`column_policy=exact-match`、`rollback_required=true` |
+  | `AC-CONT-DESC-DEFAULT` | PASS，默认描述行 + 下游整体下移 |
 
-```powershell
-git add automation/dotnet/BatchInsertE2E/Program.cs automation/dotnet/BatchInsertUIE2E/Program.cs automation/lib/expectations.py automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py
-git commit -m "test: audit real batch column and recovery policy"
-```
+  失败注入方式：在目标格写入书签（`blockerMark`），使加列之后的 `PrepareTargets` 必然 fatal；
+  因此该用例证明的是「已经扩列也能整次回滚」，而不是「扩列前就被拒绝」。
+
+- [x] **Step 4: 验证期望层**
+
+  证据（提交 `7cb2d1b`）：
+  `python -m pytest tests/test_batch_insert_expectations.py -q` → 84 passed；
+  `python -m pytest -q` → 307 passed（exit 0）；
+  `python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 45 用例矩阵 1 passed（exit 0）。
+  伪造 `column_policy`、拒绝后写入、结构变化与回滚字段不一致都会使期望层失败（见 Step 2 负向控制）。
+
+  ```powershell
+  python -m pytest automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py -q
+  ```
+
+- [x] **Step 5: 提交审计字段**
+
+  证据：提交 `7cb2d1b`（`test: audit real batch column and recovery policy`）。
+  实际纳入范围＝计划清单 + 生产侧新增/改动：
+  `WordTools/Services/BatchInsert/BatchInsertRunAudit.cs`（新增）、
+  `BatchInsertRunCoordinator.cs`、`BatchInsertRecoverySession.cs`、
+  `ProgressService.cs`、`InsertPhotosExecutionServices.cs`、`InsertPhotosOrchestrator.cs`、
+  两个 csproj、`WordTools.Tests/BatchInsertRecoverySessionTests.cs`、
+  `automation/lib/e2e_tiers.py`（新增两个用例）。
+  未改动：`automation/dotnet/BatchInsertUIE2E/Program.cs` 与
+  `automation/tests/test_batch_insert_ui_risk_expectations.py`
+  —— UI 侧的审计字段接线留给 Task 3.2 的真实 FlaUI 轮次（避免在未运行 UI 用例时先改断言）。
+
+  ```powershell
+  git commit -m "test: audit real batch column and recovery policy"
+  ```
 
 ### Task 3.2：运行同一 SHA 的完整自动化门禁
 
