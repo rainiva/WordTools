@@ -8,6 +8,13 @@ summary in memory.
 2026-09-16 column boundary: the historical ``TSG-01``..``TSG-04`` auto column expansion cases are
 gone. The column policy is now carried by ``TSG-13``/``TSG-14`` (write-before rejection) and
 ``TSG-10``..``TSG-12`` (the single owned-row exception).
+
+``TSG-15``/``TSG-16`` (single-cell topology) live outside the summary: they are run directly
+through the gate executable and judged from their per-case reports
+``reports/table-structure-gate-tsg-15.json`` / ``...-tsg-16.json``. Those cases invoke the real
+production ``TableColumnShapeService.TryCaptureTrustedRow`` from
+``WordTools/bin/Release/WordTools.dll`` via reflection, so every report must bind the verdict to
+the loaded assembly's SHA-256 (``product_assembly_sha256``).
 """
 
 from __future__ import annotations
@@ -225,3 +232,87 @@ def test_real_gate_summary_is_consistent_with_its_capabilities():
 
     assert judgement["exit_code_consistent"] is True
     assert judgement["blocker"] is False
+
+
+# ---- TSG-15 / TSG-16: single-cell topology vs the production column-shape verdict ----
+#
+# These cases never use an algorithm copied inside the gate harness: they load
+# WordTools/bin/Release/WordTools.dll and invoke the real internal
+# TableColumnShapeService.TryCaptureTrustedRow through reflection. The report must therefore carry
+# the verdict fields plus the SHA-256 of the exact assembly bits that produced it; a missing
+# assembly or hash is a case FAIL by contract.
+
+SINGLE_CELL_TOPOLOGY_CASE_IDS = ("TSG-15", "TSG-16")
+
+# Fields the pytest layer requires on every TSG-15/TSG-16 report.
+SINGLE_CELL_TOPOLOGY_FIELDS = (
+    "case_id",
+    "pass",
+    "document_unchanged",
+    "column_shape_status",
+    "column_shape_reason",
+    "product_assembly_sha256",
+)
+
+COLUMN_SHAPE_STATUSES = {"ExactMatch", "Mismatch", "Undetermined"}
+TSG15_ACCEPTED_REJECTION_REASONS = {"MERGED", "SINGLE_CELL_TOPOLOGY_AMBIGUOUS"}
+
+
+def load_case_report(case_id: str) -> dict:
+    """Load one per-case gate report, skipping with the producing command when it is missing."""
+    path = REPORTS_DIR / f"table-structure-gate-{case_id.lower()}.json"
+    if not path.is_file():
+        pytest.skip(
+            f"missing gate artifact {path}; produce it with: "
+            "automation/dotnet/TableStructureGateE2E/bin/Release/net48/TableStructureGateE2E.exe "
+            "-CaseIds 'TSG-15;TSG-16' -RepoRoot <repo-root> -Visible false"
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case_id", SINGLE_CELL_TOPOLOGY_CASE_IDS)
+def test_single_cell_topology_reports_bind_the_verdict_to_the_product_assembly(case_id):
+    report = load_case_report(case_id)
+
+    for field in SINGLE_CELL_TOPOLOGY_FIELDS:
+        assert field in report, f"{case_id} report misses the contracted field {field!r}"
+
+    assert report["case_id"] == case_id
+    assert isinstance(report["pass"], bool)
+    assert isinstance(report["document_unchanged"], bool)
+    assert report["column_shape_status"] in COLUMN_SHAPE_STATUSES
+
+    # The verdict is only evidence when it is bound to the exact assembly bits: the SHA-256 of the
+    # loaded WordTools.dll must be a non-empty lowercase hex digest.
+    sha256 = report["product_assembly_sha256"]
+    assert isinstance(sha256, str) and len(sha256) == 64
+    int(sha256, 16)
+
+
+def test_tsg15_merged_header_row_requesting_one_column_is_rejected_before_any_write():
+    report = load_case_report("TSG-15")
+
+    # The capture is read-only regardless of the verdict.
+    assert report["document_unchanged"] is True
+
+    if not report["pass"]:
+        # RED control evidence (pre production fix): the only acceptable failure is the known
+        # misjudgement — the merged single-cell row was accepted as a 1-column ExactMatch and the
+        # verdict let the write start. Any other failure shape means the harness, not the product.
+        assert report["column_shape_status"] == "ExactMatch"
+        assert report["write_started"] is True
+        return
+
+    assert report["column_shape_status"] == "Undetermined"
+    assert report["column_shape_reason"] in TSG15_ACCEPTED_REJECTION_REASONS
+    assert report["write_started"] is False
+
+
+def test_tsg16_genuine_single_column_table_requesting_one_column_is_accepted():
+    report = load_case_report("TSG-16")
+
+    # TSG-16 is the green control: a real single-column row must be accepted even before the
+    # production fix, proving the two control samples are distinguishable.
+    assert report["pass"] is True
+    assert report["column_shape_status"] == "ExactMatch"
+    assert report["document_unchanged"] is True

@@ -15,6 +15,12 @@ namespace TableStructureGateE2E
     /// Independent real-Word COM gate for the two table-structure capabilities the batch-insert
     /// continuation feature depends on. This program intentionally never references WordTools.dll:
     /// the implementation under test must not be used as evidence for itself.
+    ///
+    /// TSG-15/TSG-16 are the deliberate exception: what they gate IS the production column-shape
+    /// verdict, so they load WordTools/bin/Release/WordTools.dll and invoke the real internal
+    /// TableColumnShapeService.TryCaptureTrustedRow through reflection (never a copy of the
+    /// algorithm inside this harness), and every report binds the verdict to the loaded assembly's
+    /// SHA-256 via product_assembly_sha256.
     /// </summary>
     internal static class Program
     {
@@ -45,6 +51,7 @@ namespace TableStructureGateE2E
         private static readonly string[] StrictColumnCases = { "TSG-13", "TSG-14" };
         private static readonly string[] OwnedRowCases = { "TSG-10", "TSG-11", "TSG-12" };
         private static readonly string[] ContinuationCases = { "TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09" };
+        private static readonly string[] SingleCellTopologyCases = { "TSG-15", "TSG-16" };
 
         private static int Main(string[] args)
         {
@@ -96,6 +103,16 @@ namespace TableStructureGateE2E
                 ["error"] = null,
             };
 
+            if (IsSingleCellTopologyCase(caseId))
+            {
+                // The pytest expectation layer requires these keys even when the case faults before
+                // the production verdict was read; the case overwrites them with real evidence.
+                foreach (var pair in NewSingleCellTopologyExtra())
+                {
+                    report[pair.Key] = pair.Value;
+                }
+            }
+
             Application word = null;
             Document document = null;
             var createdDocument = false;
@@ -125,6 +142,7 @@ namespace TableStructureGateE2E
                     Document = document,
                     ImagePath = assetPath,
                     CaseId = caseId,
+                    RepoRoot = options.RepoRoot,
                 };
 
                 Trace("executing case " + caseId);
@@ -135,6 +153,13 @@ namespace TableStructureGateE2E
                 report["after"] = outcome.After == null ? null : outcome.After.ToEvidence();
                 report["rollback_verified"] = outcome.RollbackVerified;
                 report["error"] = outcome.Error;
+                if (outcome.Extra != null)
+                {
+                    foreach (var pair in outcome.Extra)
+                    {
+                        report[pair.Key] = pair.Value;
+                    }
+                }
             }
             catch (FingerprintBlockedException blocked)
             {
@@ -246,11 +271,15 @@ namespace TableStructureGateE2E
                     return CaseTsg13(ctx);
                 case "TSG-14":
                     return CaseTsg14(ctx);
+                case "TSG-15":
+                    return CaseTsg15(ctx);
+                case "TSG-16":
+                    return CaseTsg16(ctx);
                 default:
                     return CaseOutcome.Failure(
                         null,
                         null,
-                        "unknown case_id '" + caseId + "'; expected one of TSG-05..TSG-14");
+                        "unknown case_id '" + caseId + "'; expected one of TSG-05..TSG-16");
             }
         }
 
@@ -858,6 +887,377 @@ namespace TableStructureGateE2E
             }
 
             return CaseOutcome.Success(before, after, false);
+        }
+
+        // ---- TSG-15 .. TSG-16 : single-cell topology vs the production verdict ----
+        //
+        // A horizontally merged row covering every grid column and a genuine single-column row are
+        // topologically identical at the row level: both report Row.Cells.Count == 1 and their only
+        // cell reports matching (row, column) coordinates. The batch caller's only write gate is
+        // TableColumnShapeService.TryCaptureTrustedRow (WordBatchInsertPlanPreparationSource aborts
+        // before any write when it returns false), so these cases must judge the REAL production
+        // algorithm — they load WordTools/bin/Release/WordTools.dll and invoke the internal method
+        // through reflection, never a copy inside this harness. A case FAILs when the assembly
+        // cannot be loaded or its SHA-256 cannot be reported.
+        //
+        // Report field semantics (all required by the pytest expectation layer):
+        //   column_shape_status / column_shape_reason
+        //     snapshot.Status / snapshot.ReasonCode of the production verdict;
+        //   write_started
+        //     true when the production verdict let the caller continue (TryCaptureTrustedRow
+        //     returned true), i.e. the batch would have proceeded towards writing on this row;
+        //   document_unchanged
+        //     the table fingerprint is identical before/after the (read-only) capture;
+        //   product_assembly_sha256
+        //     SHA-256 of the exact WordTools.dll bits that produced the verdict;
+        //   pass
+        //     true only when every assertion of the case held.
+
+        private const string ProductAssemblyRelativePath = "WordTools\\bin\\Release\\WordTools.dll";
+        private const string ProductShapeServiceTypeName = "WordTools.Services.Tables.TableColumnShapeService";
+        private const string ProductShapeMethodName = "TryCaptureTrustedRow";
+
+        private static bool IsSingleCellTopologyCase(string caseId)
+        {
+            return Array.IndexOf(SingleCellTopologyCases, caseId) >= 0;
+        }
+
+        /// <summary>
+        /// Merged header row + request 1 column must be rejected. A 4-column table whose first row
+        /// is one horizontally merged title cell (row 2 keeps 4 normal cells); the target row is
+        /// the merged row 1. The production column-shape read must answer Undetermined with reason
+        /// MERGED or SINGLE_CELL_TOPOLOGY_AMBIGUOUS, and the verdict must not let a write start.
+        /// </summary>
+        private static CaseOutcome CaseTsg15(GateContext ctx)
+        {
+            var extra = NewSingleCellTopologyExtra();
+            var table = BuildUniformTable(ctx, 4, 4, "R");
+            table.Cell(1, 1).Range.Text = "MERGED TITLE";
+            table.Cell(1, 1).Merge(table.Cell(1, 4));
+
+            // The control sample is only valid when row 1 really collapsed to a single merged cell
+            // while row 2 kept the 4 normal cells; anything else means Word could not construct
+            // the distinguishable sample this case depends on.
+            if (CountCellsInRow(table, 1) != 1 || CountCellsInRow(table, 2) != 4)
+            {
+                return SingleCellTopologyFailure(extra, null, null, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-15 setup invalid: expected row 1 to hold 1 merged cell and row 2 to hold 4 normal cells, got {0} and {1}",
+                    CountCellsInRow(table, 1),
+                    CountCellsInRow(table, 2)));
+            }
+
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var verdict = CaptureProductColumnShape(ctx.RepoRoot, table, rowIndex: 1, requestedColumns: 1);
+            var after = TableFingerprint.Capture(table, ctx.Document);
+            FillSingleCellTopologyExtra(extra, verdict, before, after);
+
+            if (verdict.Error != null)
+            {
+                return SingleCellTopologyFailure(extra, before, after, "TSG-15: " + verdict.Error);
+            }
+
+            var diff = before.Diff(after);
+            if (diff != null)
+            {
+                return SingleCellTopologyFailure(extra, before, after,
+                    "TSG-15: the read-only column-shape capture changed the document; fingerprint changed: " + diff);
+            }
+
+            if (!string.Equals(verdict.Status, "Undetermined", StringComparison.Ordinal))
+            {
+                return SingleCellTopologyFailure(extra, before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-15: a merged single-cell title row must be rejected as Undetermined, but the production verdict was {0} "
+                    + "(trusted={1}, reason=[{2}]): the batch would start writing on a row whose column count is unprovable",
+                    verdict.Status,
+                    verdict.Trusted,
+                    verdict.Reason));
+            }
+
+            if (!string.Equals(verdict.Reason, "MERGED", StringComparison.Ordinal)
+                && !string.Equals(verdict.Reason, "SINGLE_CELL_TOPOLOGY_AMBIGUOUS", StringComparison.Ordinal))
+            {
+                return SingleCellTopologyFailure(extra, before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-15: the rejection reason must be MERGED or SINGLE_CELL_TOPOLOGY_AMBIGUOUS, got [{0}]",
+                    verdict.Reason));
+            }
+
+            if (verdict.Trusted)
+            {
+                return SingleCellTopologyFailure(extra, before, after,
+                    "TSG-15: the production verdict let the write start (TryCaptureTrustedRow returned true) on a merged title row");
+            }
+
+            return SingleCellTopologySuccess(extra, before, after);
+        }
+
+        /// <summary>
+        /// Genuine single-column table + request 1 column must be accepted: the production verdict
+        /// is ExactMatch, the actual column count and the cell width are readable, and the
+        /// read-only capture leaves the document fingerprint untouched.
+        /// </summary>
+        private static CaseOutcome CaseTsg16(GateContext ctx)
+        {
+            var extra = NewSingleCellTopologyExtra();
+            var table = BuildUniformTable(ctx, 3, 1, "S");
+
+            // The control sample is only valid when this is a real single-column table: the grid
+            // column count is readable (it throws on mixed-width merged tables) and equals 1, and
+            // every row holds exactly one normal cell.
+            int columnCount;
+            try
+            {
+                columnCount = table.Columns.Count;
+            }
+            catch (Exception ex)
+            {
+                return SingleCellTopologyFailure(extra, null, null,
+                    "TSG-16 setup invalid: the single-column table's column count is unreadable: " + Describe(ex));
+            }
+
+            if (columnCount != 1
+                || CountCellsInRow(table, 1) != 1
+                || CountCellsInRow(table, 2) != 1
+                || CountCellsInRow(table, 3) != 1)
+            {
+                return SingleCellTopologyFailure(extra, null, null, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-16 setup invalid: expected a 1-column table whose 3 rows each hold 1 cell, got columns={0} cells=[{1},{2},{3}]",
+                    columnCount,
+                    CountCellsInRow(table, 1),
+                    CountCellsInRow(table, 2),
+                    CountCellsInRow(table, 3)));
+            }
+
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var verdict = CaptureProductColumnShape(ctx.RepoRoot, table, rowIndex: 1, requestedColumns: 1);
+            var after = TableFingerprint.Capture(table, ctx.Document);
+            FillSingleCellTopologyExtra(extra, verdict, before, after);
+
+            if (verdict.Error != null)
+            {
+                return SingleCellTopologyFailure(extra, before, after, "TSG-16: " + verdict.Error);
+            }
+
+            var diff = before.Diff(after);
+            if (diff != null)
+            {
+                return SingleCellTopologyFailure(extra, before, after,
+                    "TSG-16: the read-only column-shape capture changed the document; fingerprint changed: " + diff);
+            }
+
+            if (!verdict.Trusted || !string.Equals(verdict.Status, "ExactMatch", StringComparison.Ordinal))
+            {
+                return SingleCellTopologyFailure(extra, before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-16: a genuine single-column row with 1 column requested must be accepted as ExactMatch, "
+                    + "but the production verdict was {0} (trusted={1}, reason=[{2}])",
+                    verdict.Status,
+                    verdict.Trusted,
+                    verdict.Reason));
+            }
+
+            if (verdict.ActualColumnCount != 1)
+            {
+                return SingleCellTopologyFailure(extra, before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-16: the trusted row must report exactly 1 column, got {0}",
+                    verdict.ActualColumnCount));
+            }
+
+            if (verdict.CellWidthCount != 1)
+            {
+                return SingleCellTopologyFailure(extra, before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-16: the trusted row's cell width must be readable (1 width), got {0}",
+                    verdict.CellWidthCount));
+            }
+
+            return SingleCellTopologySuccess(extra, before, after);
+        }
+
+        // ---- production assembly binding (reflection, never a copied algorithm) ---------------
+
+        private sealed class ProductColumnShapeVerdict
+        {
+            public bool Loaded { get; set; }
+            public bool Trusted { get; set; }
+            public string AssemblySha256 { get; set; }
+            public string Status { get; set; }
+            public int? ActualColumnCount { get; set; }
+            public int CellWidthCount { get; set; }
+            public string Reason { get; set; }
+            public string Error { get; set; }
+        }
+
+        /// <summary>
+        /// Invokes the real production WordTools.Services.Tables.TableColumnShapeService's
+        /// TryCaptureTrustedRow (internal static) through reflection. There is deliberately no
+        /// fallback to a harness-side copy of the algorithm: any missing assembly, unreadable
+        /// SHA-256, load failure or missing member is returned as <see cref="ProductColumnShapeVerdict.Error"/>
+        /// and the case FAILs.
+        /// </summary>
+        private static ProductColumnShapeVerdict CaptureProductColumnShape(
+            string repoRoot,
+            Table table,
+            int rowIndex,
+            int requestedColumns)
+        {
+            var verdict = new ProductColumnShapeVerdict();
+            var assemblyPath = Path.Combine(repoRoot, ProductAssemblyRelativePath);
+
+            if (!File.Exists(assemblyPath))
+            {
+                verdict.Error = "product assembly missing: " + assemblyPath;
+                return verdict;
+            }
+
+            try
+            {
+                verdict.AssemblySha256 = ComputeSha256Hex(assemblyPath);
+            }
+            catch (Exception ex)
+            {
+                verdict.Error = "product assembly SHA-256 unreadable for " + assemblyPath + ": " + Describe(ex);
+                return verdict;
+            }
+
+            Assembly assembly;
+            try
+            {
+                assembly = Assembly.LoadFrom(assemblyPath);
+            }
+            catch (Exception ex)
+            {
+                verdict.Error = "product assembly failed to load from " + assemblyPath + ": " + Describe(ex);
+                return verdict;
+            }
+
+            var serviceType = assembly.GetType(ProductShapeServiceTypeName, throwOnError: false);
+            if (serviceType == null)
+            {
+                verdict.Error = "type " + ProductShapeServiceTypeName + " not found in " + assemblyPath;
+                return verdict;
+            }
+
+            var method = serviceType.GetMethod(
+                ProductShapeMethodName,
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (method == null)
+            {
+                verdict.Error = "method " + ProductShapeMethodName + " not found on " + ProductShapeServiceTypeName;
+                return verdict;
+            }
+
+            // Signature: bool TryCaptureTrustedRow(Table, int rowIndex, int requestedColumns,
+            // out TableColumnShapeSnapshot, out string). The harness never references WordTools.dll,
+            // so the Table argument crosses as the live COM RCW and the out values are read back
+            // from the argument array.
+            object[] arguments = { table, rowIndex, requestedColumns, null, null };
+            object invoked;
+            try
+            {
+                invoked = method.Invoke(null, arguments);
+            }
+            catch (Exception ex)
+            {
+                verdict.Error = "invoking the production " + ProductShapeMethodName + " failed: " + Describe(ex);
+                return verdict;
+            }
+
+            verdict.Loaded = true;
+            verdict.Trusted = invoked is bool trusted && trusted;
+
+            var snapshot = arguments[3];
+            if (snapshot == null)
+            {
+                verdict.Error = "the production call returned no column-shape snapshot; error out-parameter: "
+                    + (arguments[4] as string ?? "<null>");
+                return verdict;
+            }
+
+            verdict.Status = Convert.ToString(ReadSnapshotMember(snapshot, "Status"), CultureInfo.InvariantCulture);
+            verdict.Reason = ReadSnapshotMember(snapshot, "ReasonCode") as string;
+            verdict.ActualColumnCount = ReadSnapshotMember(snapshot, "ActualColumnCount") as int?;
+            var widths = ReadSnapshotMember(snapshot, "CellWidths") as System.Collections.ICollection;
+            verdict.CellWidthCount = widths == null ? 0 : widths.Count;
+            return verdict;
+        }
+
+        /// <summary>Reads an internal property of the production snapshot type through reflection.</summary>
+        private static object ReadSnapshotMember(object snapshot, string propertyName)
+        {
+            var property = snapshot.GetType().GetProperty(
+                propertyName,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            return property == null ? null : property.GetValue(snapshot, null);
+        }
+
+        private static string ComputeSha256Hex(string path)
+        {
+            using (var sha256 = System.Security.Cryptography.SHA256.Create())
+            using (var stream = File.OpenRead(path))
+            {
+                var hash = sha256.ComputeHash(stream);
+                var builder = new StringBuilder(hash.Length * 2);
+                foreach (var value in hash)
+                {
+                    builder.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                }
+
+                return builder.ToString();
+            }
+        }
+
+        private static SortedDictionary<string, object> NewSingleCellTopologyExtra()
+        {
+            return new SortedDictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["pass"] = false,
+                ["document_unchanged"] = false,
+                ["write_started"] = false,
+                ["column_shape_status"] = null,
+                ["column_shape_reason"] = null,
+                ["product_assembly_sha256"] = null,
+            };
+        }
+
+        private static void FillSingleCellTopologyExtra(
+            SortedDictionary<string, object> extra,
+            ProductColumnShapeVerdict verdict,
+            TableFingerprint before,
+            TableFingerprint after)
+        {
+            extra["product_assembly_sha256"] = verdict.AssemblySha256;
+            extra["column_shape_status"] = verdict.Status;
+            extra["column_shape_reason"] = verdict.Reason;
+            extra["write_started"] = verdict.Loaded && verdict.Trusted;
+            extra["document_unchanged"] = before != null && after != null && before.Diff(after) == null;
+        }
+
+        private static CaseOutcome SingleCellTopologySuccess(
+            SortedDictionary<string, object> extra,
+            TableFingerprint before,
+            TableFingerprint after)
+        {
+            extra["pass"] = true;
+            var outcome = CaseOutcome.Success(before, after, rollbackVerified: false);
+            outcome.Extra = extra;
+            return outcome;
+        }
+
+        private static CaseOutcome SingleCellTopologyFailure(
+            SortedDictionary<string, object> extra,
+            TableFingerprint before,
+            TableFingerprint after,
+            string error)
+        {
+            extra["pass"] = false;
+            var outcome = CaseOutcome.Failure(before, after, error);
+            outcome.Extra = extra;
+            return outcome;
         }
 
         // ---- owned new-row helpers -------------------------------------------
@@ -3805,7 +4205,8 @@ namespace TableStructureGateE2E
             // never add files to reports/.
             if (!StrictColumnCases.Contains(caseId)
                 && !OwnedRowCases.Contains(caseId)
-                && !ContinuationCases.Contains(caseId))
+                && !ContinuationCases.Contains(caseId)
+                && !SingleCellTopologyCases.Contains(caseId))
             {
                 return;
             }
@@ -3940,6 +4341,7 @@ namespace TableStructureGateE2E
             public Document Document { get; set; }
             public string ImagePath { get; set; }
             public string CaseId { get; set; }
+            public string RepoRoot { get; set; }
         }
 
         private sealed class CaseOutcome
@@ -3949,6 +4351,9 @@ namespace TableStructureGateE2E
             public TableFingerprint After { get; set; }
             public bool RollbackVerified { get; set; }
             public string Error { get; set; }
+
+            /// <summary>Additional report fields (TSG-15/TSG-16 production-verdict evidence).</summary>
+            public SortedDictionary<string, object> Extra { get; set; }
 
             public static CaseOutcome Success(TableFingerprint before, TableFingerprint after, bool rollbackVerified)
             {
