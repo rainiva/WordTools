@@ -1486,11 +1486,13 @@ git commit -m "docs: close insert photos accessibility acceptance"
 - [x] **Step 4: 最终状态检查并提交**
 
   证据：本步的检查命令与实际结果：
-  `rg -n "^- \[ \]"`（两个计划）→ 修复计划剩 9 项（Task 3.3 人工 5 项 + Task 4.1 的 1 项未满足条件 + 本步自身），
-  旧计划剩 87 项（86 个实施步骤 + Task 4.1 Step 8），每项都有明确原因；
+  `rg -n "^- \[ \]"`（两个计划）→ 检查当时（勾选本步之前）修复计划剩 **9** 项
+  ＝ Task 3.3 人工 5 项 + Task 4.1 的 4 步；勾选本步后修复计划只剩 **Task 3.3 的 5 项**
+  （另有 1 处反引号内的 `- [ ]` 是说明文字，不是复选框）。
+  旧计划剩 87 项（86 个实施步骤 + Task 4.1 Step 8），每项都有明确原因，逐项保留原始状态；
   `rg -n "IMPLEMENTED AND VERIFIED"` 规格 → 仅出现在「不写 / 条件未满足」的语境；
   `git status --short` → 仅本轮计划内的文档修改（`.vscode/` 为既有未跟踪目录，未触碰）。
-  提交信息：`docs: reconcile batch insertion release status`。
+  提交信息：`docs: reconcile batch insertion release status`（实际提交 `bba3a94`）。
 
 ```powershell
 rg -n "^- \[ \]" docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md

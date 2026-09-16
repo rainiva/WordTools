@@ -31,7 +31,7 @@
 | Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c；当前 SHA 由 45 用例矩阵覆盖） |
 | Phase 2 接续插图与中间插行 | **PASS**（6/6 真实 Word 用例，含描述只写新增列、起始编号接续与整次回滚；见 2.6d、2.6k；缺描述行场景已在 Task 2.2 改为默认描述行并通过） |
 | Phase 3 UI / 配置 / 自动化收口 | **PARTIAL（自动化项 PASS，人工项未运行）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；**真实 FlaUI 4/4 PASS（含扩列确认）**；DPI/Tab/高对比度/屏幕阅读器为人工检查项，见 2.6f 与 Task 3.3） |
-| Phase 4 分层验收 | **PARTIAL（自动化门禁已全部闭合；人工无障碍与文档收敛未完成）**（当前 SHA：单测 442、pytest 327、四个项目 0 error、真实 Word 45 用例、真实 FlaUI 4/4、性能 A/B 9 次采样；见 §2.0d） |
+| Phase 4 分层验收 | **PARTIAL（自动化门禁与文档收敛已闭合；人工无障碍未运行）**（当前 SHA：单测 442、pytest 327、四个项目 0 error、真实 Word 45 用例、真实 FlaUI 4/4、性能 A/B 9 次采样；文档收敛见 §2.0d 与提交 `bba3a94`） |
 | 功能是否可发布 | **否**（自动化门禁全部 PASS，但人工无障碍验收与 Phase 4 文档收敛未完成）。规格状态仍**不写** `IMPLEMENTED AND VERIFIED`，见 `docs/specs/insert-photos-per-row-and-continue-feasibility.md`。 |
 
 ---
@@ -187,7 +187,8 @@ python -m pytest -q                                                             
 | 项 | 状态 |
 |---|---|
 | 人工 UI 无障碍（任务 3.3：DPI 100/125/150/200%、Tab 顺序、高对比度、屏幕阅读器） | **BLOCKED（人工项，未运行）** |
-| Phase 4 文档收敛（任务 4.1） | **NOT RUN** |
+| Phase 4 文档收敛（任务 4.1） | **PASS**（提交 `bba3a94`；本文件 §1 总体表与 §5 矛盾已消除、规格状态已收敛） |
+| 完整 FlaUI 矩阵（全部 `AC-UI-*`） | **NOT RUN**（本轮只跑 4 例关键路径） |
 
 ### 2.1 单元测试（Task 4.1 Step 1）
 
