@@ -8,108 +8,13 @@ namespace WordTools.Services.Tables
     /// 表格结构变更服务。
     ///
     /// 硬性约束：
-    /// - 只允许加列，源码中不得出现任何删除列调用。
-    /// - 每一步变更后都必须读取实际列数做后置条件校验，不满足即返回失败并交给恢复边界。
+    /// - 只能新增行；源码中不得出现任何增列或删列调用。
+    ///   列数不匹配由写前的列形校验直接拒绝，程序不替用户改表（2026-09-16 列数边界变更）。
+    /// - 每一步变更后都必须读取实际结构做后置条件校验，不满足即返回失败并交给恢复边界。
     /// - 中间插行前必须确认受影响边界没有受保护对象，插入后必须核对行数增量。
     /// </summary>
     internal static class TableStructureService
     {
-        /// <summary>
-        /// 确保列数等于目标值。
-        /// <paramref name="autoExpansionValidated"/> 为 false 时退化为严格匹配，不做任何写入。
-        /// </summary>
-        internal static bool TryEnsureColumns(
-            Table table,
-            int targetColumnCount,
-            bool autoExpansionValidated,
-            bool complexStructure,
-            out TableStructureChangeResult result)
-        {
-            result = null;
-            if (table == null)
-            {
-                result = TableStructureChangeResult.Reject(
-                    TableStructureFailureCode.ColumnCountMismatch, "表格为空。");
-                return false;
-            }
-
-            int before;
-            try
-            {
-                before = table.Columns.Count;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[TableStructureService] 读取列数失败: " + ex.Message);
-                result = TableStructureChangeResult.Reject(
-                    TableStructureFailureCode.ComplexStructure, "无法读取表格列数：" + ex.Message);
-                return false;
-            }
-
-            var evaluation = TableStructurePolicy.Evaluate(
-                before, targetColumnCount, autoExpansionValidated, complexStructure);
-
-            if (!evaluation.IsSuccess)
-            {
-                result = evaluation;
-                return false;
-            }
-
-            if (!TableStructurePolicy.RequiresExpansion(evaluation))
-            {
-                result = evaluation;
-                return true;
-            }
-
-            // 逐列添加，每加一列都重新读取实际列数以验证后置条件。
-            int expectedColumns = before;
-            for (int i = before; i < targetColumnCount; i++)
-            {
-                try
-                {
-                    table.Columns.Add();
-                }
-                catch (Exception ex)
-                {
-                    result = TableStructureChangeResult.Reject(
-                        TableStructureFailureCode.ColumnAddFailed,
-                        string.Format("第 {0} 次加列失败：{1}", i - before + 1, ex.Message),
-                        before,
-                        expectedColumns);
-                    return false;
-                }
-
-                int actual;
-                try
-                {
-                    actual = table.Columns.Count;
-                }
-                catch (Exception ex)
-                {
-                    result = TableStructureChangeResult.Reject(
-                        TableStructureFailureCode.PostconditionFailed,
-                        "加列后无法读取列数：" + ex.Message,
-                        before,
-                        expectedColumns);
-                    return false;
-                }
-
-                expectedColumns++;
-                if (actual != expectedColumns)
-                {
-                    result = TableStructureChangeResult.Reject(
-                        TableStructureFailureCode.PostconditionFailed,
-                        string.Format("加列后置条件不满足：期望 {0} 列，实际 {1} 列。", expectedColumns, actual),
-                        before,
-                        actual);
-                    return false;
-                }
-            }
-
-            result = TableStructureChangeResult.Success(before, expectedColumns);
-            return true;
-        }
-
         /// <summary>
         /// 在 <paramref name="beforeRowIndex"/> 之前插入 <paramref name="count"/> 行。
         /// 只接受计划器给出的位置与数量；插入后核对行数增量。

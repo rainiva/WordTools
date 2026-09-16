@@ -74,8 +74,7 @@ namespace WordTools.Tests
             int columnCount,
             BatchDescriptionMode mode = BatchDescriptionMode.None,
             bool createTitleRow = false,
-            bool fixedColumnWidth = true,
-            bool autoExpansion = false)
+            bool fixedColumnWidth = true)
         {
             var files = new List<string>();
             for (int i = 0; i < fileCount; i++)
@@ -96,9 +95,24 @@ namespace WordTools.Tests
                 Target(2, 1),
                 rows,
                 groups,
-                tableColumnCount: columnCount,
-                tableUsesFixedColumnWidth: fixedColumnWidth,
-                autoColumnExpansionValidated: autoExpansion);
+                Shape(columnCount, imagesPerRow),
+                tableUsesFixedColumnWidth: fixedColumnWidth);
+        }
+
+        /// <summary>
+        /// 列形三态的最小夹具：0 表示读不出来（Undetermined），与请求一致即 ExactMatch，
+        /// 否则 Mismatch。计划器只消费三态事实，不再自己读表格列数。
+        /// </summary>
+        private static TableColumnShapeStatus Shape(int columnCount, int requestedColumns)
+        {
+            if (columnCount < 1)
+            {
+                return TableColumnShapeStatus.Undetermined;
+            }
+
+            return columnCount == requestedColumns
+                ? TableColumnShapeStatus.ExactMatch
+                : TableColumnShapeStatus.Mismatch;
         }
 
         private static BatchInsertPlanningInput ContinuationInput(
@@ -145,9 +159,8 @@ namespace WordTools.Tests
                 Target(targetRow.RowIndex, startColumn),
                 rows,
                 groups,
-                tableColumnCount: columnCount,
-                tableUsesFixedColumnWidth: true,
-                autoColumnExpansionValidated: false);
+                Shape(columnCount, imagesPerRow),
+                tableUsesFixedColumnWidth: true);
         }
 
         // ------------------------------------------------------------ 普通模式矩阵
@@ -272,7 +285,7 @@ namespace WordTools.Tests
             var options = BatchInsertOptions.Create(
                 2, false, 30f, BatchDescriptionMode.FileName, removeFilenameNumberPrefix: true);
             var input = new BatchInsertPlanningInput(
-                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 2) }, groups, 2, true, false);
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 2) }, groups, Shape(2, 2), true);
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
@@ -292,7 +305,7 @@ namespace WordTools.Tests
             var options = BatchInsertOptions.Create(
                 3, false, 30f, BatchDescriptionMode.FileName, needAutoNumbering: true);
             var input = new BatchInsertPlanningInput(
-                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 3) }, groups, 3, true, false);
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 3) }, groups, Shape(3, 3), true);
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
@@ -339,22 +352,20 @@ namespace WordTools.Tests
                 folderInput.Target,
                 folderInput.Rows,
                 folderInput.Groups,
-                folderInput.TableColumnCount,
+                folderInput.ColumnShapeStatus,
                 folderInput.TableUsesFixedColumnWidth,
-                folderInput.AutoColumnExpansionValidated,
                 isFolderMode: true));
 
             Assert.True(folder.IsSuccess);
             Assert.True(folder.Plan.HasMutation(PlannedTableMutationKind.PreAllocateRows));
         }
 
-        // ------------------------------------------------------------ 列数策略
+        // ------------------------------------------------------------ 列数策略（Task 6.1：只读判定、严格匹配）
 
         [Fact]
-        public void Fewer_columns_are_rejected_when_gate_not_validated()
+        public void Fewer_columns_are_rejected()
         {
-            var result = BatchInsertPlanner.CreatePlan(
-                NormalInput(4, 4, columnCount: 2, autoExpansion: false));
+            var result = BatchInsertPlanner.CreatePlan(NormalInput(4, 4, columnCount: 2));
 
             Assert.False(result.IsSuccess);
             Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
@@ -362,26 +373,26 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Fewer_columns_produce_add_column_mutation_when_gate_validated()
+        public void Fewer_columns_produce_no_column_mutation_of_any_kind()
         {
             var result = BatchInsertPlanner.CreatePlan(
-                NormalInput(4, 4, columnCount: 2, autoExpansion: true));
+                NormalInput(4, 4, columnCount: 2));
 
-            Assert.True(result.IsSuccess);
-            Assert.True(result.Plan.RequiresColumnExpansion);
-            Assert.Contains(
-                result.Plan.TableMutations,
-                x => x.Kind == PlannedTableMutationKind.AddColumns && x.Count == 2);
+            Assert.False(result.IsSuccess);
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
+            Assert.Null(result.Plan);
         }
 
         [Fact]
         public void More_columns_than_requested_is_rejected_not_deleted()
         {
             var result = BatchInsertPlanner.CreatePlan(
-                NormalInput(2, 4, columnCount: 4, autoExpansion: true));
+                NormalInput(2, 4, columnCount: 4));
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("COLUMN_DELETE_FORBIDDEN", result.RejectionCode);
+            // 2026-09-16 之后「多于请求」与「少于请求」是同一种拒绝：
+            // 程序不删列，也不加列，只读判定。
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
             Assert.Null(result.Plan);
         }
 
@@ -398,11 +409,11 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Table_column_count_drives_policy_not_the_padded_row_snapshot()
+        public void Column_shape_not_the_padded_row_snapshot_drives_the_policy()
         {
             // 真实 COM 来源按「每行图片数」截取行快照，表格缺列时该列会以 Unreadable 占位补齐，
-            // 因此快照宽度恒等于 ImagesPerRow。列数策略只能相信 TableColumnCount，
-            // 否则 2 列表 + ImagesPerRow=4 会被误判成「列数已匹配」而放弃加列。
+            // 因此快照宽度恒等于 ImagesPerRow。列形判定只能相信写前捕获的可信普通行，
+            // 否则 2 列表 + ImagesPerRow=4 会被行快照的 4 个「格」误判成「列数已匹配」。
             var files = new List<string>
             {
                 @"C:\images\01.jpg", @"C:\images\02.jpg", @"C:\images\03.jpg", @"C:\images\04.jpg",
@@ -424,26 +435,70 @@ namespace WordTools.Tests
                 Target(2, 1),
                 new List<TableRowSnapshot> { paddedRow },
                 groups,
-                tableColumnCount: 2,
-                tableUsesFixedColumnWidth: true,
-                autoColumnExpansionValidated: true);
+                TableColumnShapeStatus.Mismatch,
+                tableUsesFixedColumnWidth: true);
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
-            Assert.True(result.IsSuccess);
-            Assert.True(result.Plan.RequiresColumnExpansion);
-            Assert.Contains(
-                result.Plan.TableMutations,
-                x => x.Kind == PlannedTableMutationKind.AddColumns && x.Count == 2);
+            Assert.False(result.IsSuccess);
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
         }
 
         [Fact]
-        public void Unknown_table_column_count_is_rejected_instead_of_guessed()
+        public void Unknown_column_shape_is_rejected_instead_of_guessed()
         {
             var result = BatchInsertPlanner.CreatePlan(NormalInput(2, 2, columnCount: 0));
 
             Assert.False(result.IsSuccess);
-            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
+            // 读不出列形必须是「无法判定」这一档，而不是含糊的「不一致」：
+            // 两者的用户提示和下一步动作完全不同。
+            Assert.Equal("COLUMN_SHAPE_UNDETERMINED", result.RejectionCode);
+        }
+
+        /// <summary>
+        /// Task 5.2 / Phase 6.1：纯计划器在任何输入组合下都不得再产出「加列」。
+        /// 该枚举值本身已在 Task 6.1 删除，这条用例改为锁定可观察结果：
+        /// 列形不是 ExactMatch 时既没有计划，也不会有任何结构动作。
+        /// </summary>
+        [Fact]
+        public void CreatePlan_NeverProducesAddColumns()
+        {
+            var inputs = new[]
+            {
+                NormalInput(4, 4, columnCount: 2),
+                NormalInput(3, 3, columnCount: 1),
+                NormalInput(2, 2, columnCount: 1),
+                NormalInput(4, 4, columnCount: 0),
+                NormalInput(2, 4, columnCount: 4),
+            };
+
+            foreach (var input in inputs)
+            {
+                var result = BatchInsertPlanner.CreatePlan(input);
+
+                Assert.False(result.IsSuccess, "列形不是精确匹配时必须拒绝");
+                Assert.Null(result.Plan);
+            }
+        }
+
+        /// <summary>
+        /// 计划里出现过的结构动作类别只有这几种；一旦有人重新引入「加列」，
+        /// 这条断言会连同上面的拒绝契约一起失败。
+        /// </summary>
+        [Fact]
+        public void Plan_mutations_are_limited_to_non_column_structure_actions()
+        {
+            var result = BatchInsertPlanner.CreatePlan(NormalInput(2, 4, 2));
+
+            Assert.True(result.IsSuccess);
+            Assert.All(
+                result.Plan.TableMutations,
+                mutation => Assert.True(
+                    mutation.Kind == PlannedTableMutationKind.FixColumnWidth
+                    || mutation.Kind == PlannedTableMutationKind.ClearNumbering
+                    || mutation.Kind == PlannedTableMutationKind.PreAllocateRows
+                    || mutation.Kind == PlannedTableMutationKind.CreateTitleRow,
+                    "计划中出现了非预期的结构动作：" + mutation.Kind));
         }
 
         // ------------------------------------------------------------ 无有效文件

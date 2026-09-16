@@ -53,12 +53,12 @@ namespace WordTools.Services
 
         public int InsertedRowCount => InsertedImageRowCount + InsertedDescriptionRowCount;
 
-        /// <summary>只有计划需要插行或加列时才要求二次确认。</summary>
-        public bool RequiresConfirmation => RequiresConfirmationFor(InsertedRowCount, AddedColumnCount);
+        /// <summary>只有计划需要插行时才要求二次确认；列数变化已不再是可能的结构动作。</summary>
+        public bool RequiresConfirmation => RequiresConfirmationFor(InsertedRowCount);
 
-        internal static bool RequiresConfirmationFor(int insertedRowCount, int addedColumnCount)
+        internal static bool RequiresConfirmationFor(int insertedRowCount)
         {
-            return insertedRowCount > 0 || addedColumnCount > 0;
+            return insertedRowCount > 0;
         }
 
         /// <summary>
@@ -71,20 +71,8 @@ namespace WordTools.Services
             bool isContinuation,
             int currentColumnCount)
         {
-            int addedColumns = 0;
-            bool requiresExpansion = plan != null && plan.RequiresColumnExpansion;
-            if (requiresExpansion && plan.TableMutations != null)
-            {
-                for (int i = 0; i < plan.TableMutations.Count; i++)
-                {
-                    var mutation = plan.TableMutations[i];
-                    if (mutation.Kind == PlannedTableMutationKind.AddColumns)
-                    {
-                        addedColumns += mutation.Count;
-                    }
-                }
-            }
-
+            // Phase 6 之后不存在加列动作，列差恒为 0；字段保留是因为确认框文案仍按它分支，
+            // 该分支与文案的删除属于 Phase 8.2（本阶段只保证风险判定不再把列差算作风险）。
             return new BatchInsertRiskSummary(
                 isContinuation,
                 startRow,
@@ -92,7 +80,7 @@ namespace WordTools.Services
                 plan?.Images?.Count ?? 0,
                 plan?.InsertedImageRowCount ?? 0,
                 plan?.InsertedDescriptionRowCount ?? 0,
-                addedColumns,
+                addedColumnCount: 0,
                 currentColumnCount,
                 plan?.RequiredColumnCount ?? currentColumnCount);
         }

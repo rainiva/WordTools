@@ -21,8 +21,7 @@ namespace WordTools.Services.BatchInsert.Planning
             IReadOnlyList<PlannedCellWrite> numberings,
             IReadOnlyList<PlannedCellWrite> naWrites,
             IReadOnlyList<PlannedTableMutation> tableMutations,
-            int requiredColumnCount,
-            bool requiresColumnExpansion)
+            int requiredColumnCount)
         {
             RowInsertions = Copy(rowInsertions, EmptyInsertions);
             Images = Copy(images, EmptyImages);
@@ -31,7 +30,6 @@ namespace WordTools.Services.BatchInsert.Planning
             NaWrites = Copy(naWrites, EmptyWrites);
             TableMutations = Copy(tableMutations, EmptyMutations);
             RequiredColumnCount = requiredColumnCount;
-            RequiresColumnExpansion = requiresColumnExpansion;
             MaxTargetRow = ComputeMaxTargetRow();
         }
 
@@ -49,8 +47,6 @@ namespace WordTools.Services.BatchInsert.Planning
 
         public int RequiredColumnCount { get; }
 
-        public bool RequiresColumnExpansion { get; }
-
         /// <summary>
         /// 计划用到的最大行号（1 基，0 表示计划不触碰任何行）。
         /// 行供给、恢复边界判定都以此为唯一依据，执行期不得再搜索行。
@@ -58,12 +54,12 @@ namespace WordTools.Services.BatchInsert.Planning
         public int MaxTargetRow { get; }
 
         /// <summary>
-        /// 计划是否包含会改变表格结构的动作（加列、行预分配、标题行）。
+        /// 计划是否包含会改变表格结构的动作（行预分配、标题行）。
         /// 这类计划必须由操作级恢复会话统一覆盖，不能再嵌套编号撤销记录。
+        /// 加列已不再是可能的结构动作：程序不修改既有表格的列数。
         /// </summary>
         public bool HasStructureMutation =>
-            HasMutation(PlannedTableMutationKind.AddColumns)
-            || HasMutation(PlannedTableMutationKind.PreAllocateRows)
+            HasMutation(PlannedTableMutationKind.PreAllocateRows)
             || HasMutation(PlannedTableMutationKind.CreateTitleRow);
 
 

@@ -66,20 +66,14 @@ namespace WordTools.Services.BatchInsert
     /// <summary>列策略取值的唯一来源，测试与收据都按这里的字符串核对。</summary>
     public static class BatchInsertColumnPolicy
     {
-        /// <summary>列数与每行图片数一致，无需结构变更。</summary>
+        /// <summary>可信普通行的列数与每行图片数一致，继续执行。</summary>
         public const string ExactMatch = "exact-match";
 
-        /// <summary>列数不足且用户确认后自动扩列。</summary>
-        public const string ExpandWithConfirmation = "expand-with-confirmation";
+        /// <summary>可信普通行可读但列数不同：拒绝，且不提供继续入口。</summary>
+        public const string RejectMismatch = "reject-mismatch";
 
-        /// <summary>需要扩列但用户拒绝（或确认服务缺失），文档不变。</summary>
-        public const string ExpandDeclined = "expand-declined";
-
-        /// <summary>列数多于每行图片数：为避免删列一律拒绝。</summary>
-        public const string RejectNoDelete = "reject-no-delete";
-
-        /// <summary>列数不足但扩列能力关闭：要求严格匹配，拒绝且不写入。</summary>
-        public const string RejectStrictMismatch = "reject-strict-mismatch";
+        /// <summary>列形无法可靠判定：拒绝，并引导用户把光标放到普通未合并图片行。</summary>
+        public const string RejectUndetermined = "reject-undetermined";
     }
 
     /// <summary>审计结论的接收方。生产默认不需要，headless 自动化注入捕获实现。</summary>

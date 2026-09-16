@@ -1,8 +1,9 @@
-"""生产目录的破坏性表格调用门禁（发布阻断修复计划 Task 2.1 Step 4）。
+"""生产目录的破坏性表格调用门禁（发布阻断修复计划 Task 2.1 Step 4 / Task 6.1 Step 3）。
 
-这些断言保护两条已确认的发布阻断结论：
+这些断言保护三条已确认的发布阻断结论：
 1. 任何列数减少都必须被拒绝，因此生产源码里不允许出现删除列的调用；
-2. 候选扫描必须是纯读操作（规格 R9），因此查询路径不允许写文本或解除域。
+2. 程序不得替用户改表，因此生产源码里同样不允许出现增加列的调用；
+3. 候选扫描必须是纯读操作（规格 R9），因此查询路径不允许写文本或解除域。
 """
 
 from pathlib import Path
@@ -10,6 +11,17 @@ import re
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION_ROOT = REPO_ROOT / "WordTools"
+
+# 2026-09-16 列数边界变更：自动扩列能力整体删除后，这些符号不得再出现在生产目录。
+REMOVED_CAPABILITY_SYMBOLS = (
+    ".Columns.Add",
+    "TryEnsureColumns",
+    "PlannedTableMutationKind.AddColumns",
+    "AutoColumnExpansionEnabled",
+    "AutoColumnExpansionValidated",
+    "RequiresColumnExpansion",
+    "TableStructurePolicy",
+)
 
 
 def _production_sources():
@@ -31,6 +43,31 @@ def test_production_contains_no_column_delete_calls():
             offenders.append(f"{path}: {match.group(0)}")
 
     assert offenders == [], "生产代码不允许删除表格列：" + "; ".join(offenders)
+
+
+def test_production_contains_no_column_add_calls():
+    """程序只读判定列数：既有表格既不删列也不加列。"""
+
+    offenders = []
+    for path in _production_sources():
+        text = _read(path)
+        if ".Columns.Add" in text:
+            offenders.append(f"{path}: .Columns.Add")
+        for match in re.finditer(r"\.Columns\[[^\]]+\]\.Add\(", text):
+            offenders.append(f"{path}: {match.group(0)}")
+
+    assert offenders == [], "生产代码不允许增加表格列：" + "; ".join(offenders)
+
+
+def test_production_contains_no_removed_expansion_symbols():
+    offenders = []
+    for path in _production_sources():
+        text = _read(path)
+        for symbol in REMOVED_CAPABILITY_SYMBOLS:
+            if symbol in text:
+                offenders.append(f"{path}: {symbol}")
+
+    assert offenders == [], "自动扩列能力或其残留引用仍然存在：" + "; ".join(offenders)
 
 
 def test_production_does_not_define_adjust_table_columns():

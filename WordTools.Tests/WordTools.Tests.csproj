@@ -58,6 +58,10 @@
     <Compile Include="..\WordTools\Services\Tables\TableRowSnapshot.cs" Link="Services\Tables\TableRowSnapshot.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellClassifier.cs" Link="Services\Tables\TableCellClassifier.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableStructureChangeResult.cs" Link="Services\Tables\TableStructureChangeResult.cs" />
+    <!-- 列形判定的纯类型：判定规则必须能脱离 Word 穷举。COM 读取实现
+         （TableColumnShapeService）刻意不链接进来。 -->
+    <Compile Include="..\WordTools\Services\Tables\TableColumnShapeStatus.cs" Link="Services\Tables\TableColumnShapeStatus.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableColumnShapeSnapshot.cs" Link="Services\Tables\TableColumnShapeSnapshot.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableRowFormatSnapshot.cs" Link="Services\Tables\TableRowFormatSnapshot.cs" />
     <Compile Include="..\WordTools\Services\ImageRowPlanner.cs" Link="Services\ImageRowPlanner.cs" />
     <Compile Include="..\WordTools\Services\InsertionPerformanceDiagnostics.cs" Link="Services\InsertionPerformanceDiagnostics.cs" />

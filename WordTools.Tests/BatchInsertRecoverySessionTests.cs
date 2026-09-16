@@ -311,11 +311,10 @@ namespace WordTools.Tests
         [Fact]
         public void Column_policy_values_are_fixed_strings()
         {
+            // 2026-09-16 列数边界变更后的唯一取值集合：不存在 expand-*。
             Assert.Equal("exact-match", BatchInsertColumnPolicy.ExactMatch);
-            Assert.Equal("expand-with-confirmation", BatchInsertColumnPolicy.ExpandWithConfirmation);
-            Assert.Equal("expand-declined", BatchInsertColumnPolicy.ExpandDeclined);
-            Assert.Equal("reject-no-delete", BatchInsertColumnPolicy.RejectNoDelete);
-            Assert.Equal("reject-strict-mismatch", BatchInsertColumnPolicy.RejectStrictMismatch);
+            Assert.Equal("reject-mismatch", BatchInsertColumnPolicy.RejectMismatch);
+            Assert.Equal("reject-undetermined", BatchInsertColumnPolicy.RejectUndetermined);
         }
 
         [Fact]

@@ -192,6 +192,9 @@
     <Compile Include="Services\Tables\TableCellInspector.cs" />
     <Compile Include="Services\Tables\TableStructureChangeResult.cs" />
     <Compile Include="Services\Tables\TableStructureService.cs" />
+    <Compile Include="Services\Tables\TableColumnShapeStatus.cs" />
+    <Compile Include="Services\Tables\TableColumnShapeSnapshot.cs" />
+    <Compile Include="Services\Tables\TableColumnShapeService.cs" />
     <Compile Include="Services\Tables\TableRowFormatSnapshot.cs" />
     <Compile Include="Services\Tables\TableRowFormatService.cs" />
     <Compile Include="Services\InsertPhotosOrchestrator.cs" />

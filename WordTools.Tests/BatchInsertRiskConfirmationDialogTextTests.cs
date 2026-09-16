@@ -16,18 +16,16 @@ namespace WordTools.Tests
                 currentColumnCount: 2);
         }
 
-        private static BatchInsertRiskSummary NormalAutoColumnSummary()
+        private static BatchInsertRiskSummary NormalSummary()
         {
             var plan = new WordTools.Services.BatchInsert.Planning.BatchInsertPlan(
                 null,
+                new[] { new WordTools.Services.BatchInsert.Planning.PlannedImagePlacement(2, 1, @"C:\a\1.jpg", 0) },
                 null,
                 null,
                 null,
                 null,
-                new[] { new WordTools.Services.BatchInsert.Planning.PlannedTableMutation(
-                    WordTools.Services.BatchInsert.Planning.PlannedTableMutationKind.AddColumns, 0, 2) },
-                requiredColumnCount: 4,
-                requiresColumnExpansion: true);
+                requiredColumnCount: 2);
 
             return BatchInsertRiskSummary.FromPlan(
                 plan,
@@ -51,7 +49,7 @@ namespace WordTools.Tests
         [Fact]
         public void Normal_mode_body_does_not_promise_no_overwrite_or_rollback()
         {
-            var text = BatchInsertRiskConfirmationDialog.BuildBodyText(NormalAutoColumnSummary());
+            var text = BatchInsertRiskConfirmationDialog.BuildBodyText(NormalSummary());
 
             // 普通模式沿用既有覆盖规则与「取消保留已成功图片」语义，
             // 不得出现与之一致的相反承诺。
@@ -61,22 +59,19 @@ namespace WordTools.Tests
             Assert.Contains("保留已经插入成功的图片", text);
         }
 
+        /// <summary>
+        /// 程序不再改列，因此确认框正文永远不得出现「增加列数」这类承诺。
+        /// （正文里那段按 AddedColumnCount 分支的历史文案属于 Phase 8.2 的清理范围，
+        /// 这里锁定的是可观察行为：加列已不可能发生，摘要恒为 0 列增量。）
+        /// </summary>
         [Fact]
-        public void Body_reports_column_expansion_numbers_when_present()
+        public void Body_never_reports_a_column_change()
         {
-            var summary = NormalAutoColumnSummary();
-            var text = BatchInsertRiskConfirmationDialog.BuildBodyText(summary);
+            var summary = NormalSummary();
 
-            Assert.Equal(2, summary.AddedColumnCount);
-            Assert.Contains("从 2 列增加到 4 列", text);
-        }
-
-        [Fact]
-        public void Body_omits_column_line_when_no_expansion_is_planned()
-        {
-            var text = BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationSummary());
-
-            Assert.DoesNotContain("增加到", text);
+            Assert.Equal(0, summary.AddedColumnCount);
+            Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(summary));
+            Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationSummary()));
         }
 
         [Fact]

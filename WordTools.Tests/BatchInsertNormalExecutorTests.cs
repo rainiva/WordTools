@@ -4,6 +4,7 @@ using WordTools.Services;
 using WordTools.Services.BatchInsert;
 using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Numbering;
+using WordTools.Services.Tables;
 using Xunit;
 
 namespace WordTools.Tests
@@ -42,8 +43,7 @@ namespace WordTools.Tests
                 {
                     new PlannedTableMutation(PlannedTableMutationKind.FixColumnWidth),
                 },
-                requiredColumnCount: 2,
-                requiresColumnExpansion: false);
+                requiredColumnCount: 2);
         }
 
         private static BatchInsertPreparedRun PreparedWithAllActionKinds()
@@ -52,8 +52,21 @@ namespace WordTools.Tests
                 PlanWithAllActionKinds(),
                 new List<BatchInsertPlanningGroup>(),
                 new List<(string, string)>(),
-                originalColumnCount: 2,
+                ColumnShape(2),
                 columnAction: BatchInsertColumnAction.Keep);
+        }
+
+        /// <summary>精确匹配的可信行快照（执行器编排测试只需要一个合法值）。</summary>
+        private static TableColumnShapeSnapshot ColumnShape(int columns)
+        {
+            var widths = new List<float>();
+            for (var i = 0; i < columns; i++)
+            {
+                widths.Add(100f + i);
+            }
+
+            return TableColumnShapeSnapshot.FromTrustedRow(
+                templateRowIndex: 1, cellWidths: widths, requestedColumns: columns);
         }
 
         /// <summary>

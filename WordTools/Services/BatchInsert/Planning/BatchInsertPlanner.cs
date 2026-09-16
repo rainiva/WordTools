@@ -35,18 +35,16 @@ namespace WordTools.Services.BatchInsert.Planning
             BatchInsertTargetIdentity target,
             IReadOnlyList<TableRowSnapshot> rows,
             IReadOnlyList<BatchInsertPlanningGroup> groups,
-            int tableColumnCount,
+            TableColumnShapeStatus columnShapeStatus,
             bool tableUsesFixedColumnWidth,
-            bool autoColumnExpansionValidated,
             bool isFolderMode = false)
         {
             Options = options ?? throw new ArgumentNullException(nameof(options));
             Target = target ?? throw new ArgumentNullException(nameof(target));
             Rows = rows ?? throw new ArgumentNullException(nameof(rows));
             Groups = groups ?? throw new ArgumentNullException(nameof(groups));
-            TableColumnCount = tableColumnCount;
+            ColumnShapeStatus = columnShapeStatus;
             TableUsesFixedColumnWidth = tableUsesFixedColumnWidth;
-            AutoColumnExpansionValidated = autoColumnExpansionValidated;
             IsFolderMode = isFolderMode;
         }
 
@@ -63,17 +61,13 @@ namespace WordTools.Services.BatchInsert.Planning
         public IReadOnlyList<BatchInsertPlanningGroup> Groups { get; }
 
         /// <summary>
-        /// 目标表格的真实列数。
-        /// 不能从 <see cref="Rows"/> 推导：行快照按「每行图片数」截取，
-        /// 少了列的行会以 Unreadable 占位补齐，用它判断列数会把 2 列表误判成 4 列。
+        /// 写前捕获的可信普通行列形（三态）。计划器只消费事实，不读取 COM、不读取
+        /// <c>Table.Columns.Count</c>：混合宽度表里后者不可靠，只允许作为诊断字段。
         /// </summary>
-        public int TableColumnCount { get; }
+        public TableColumnShapeStatus ColumnShapeStatus { get; }
 
         /// <summary>表格当前是否已是固定列宽策略（决定是否需要 FixColumnWidth 动作）。</summary>
         public bool TableUsesFixedColumnWidth { get; }
-
-        /// <summary>Phase 0 真实 Word 闸门是否已证明加列与回滚安全。</summary>
-        public bool AutoColumnExpansionValidated { get; }
 
         /// <summary>文件夹模式（分组标题行 + 行预分配）；接续模式不会与它同时为 true。</summary>
         public bool IsFolderMode { get; }
@@ -155,9 +149,8 @@ namespace WordTools.Services.BatchInsert.Planning
             int columns = options.ImagesPerRow;
 
             var mutations = new List<PlannedTableMutation>();
-            bool requiresExpansion = false;
 
-            var columnResult = ResolveColumnPolicy(input, mutations, out requiresExpansion);
+            var columnResult = ResolveColumnPolicy(input);
             if (columnResult != null)
             {
                 return columnResult;
@@ -239,7 +232,7 @@ namespace WordTools.Services.BatchInsert.Planning
             }
 
             var plan = new BatchInsertPlan(
-                null, images, descriptions, numberings, naWrites, mutations, columns, requiresExpansion);
+                null, images, descriptions, numberings, naWrites, mutations, columns);
             return BatchInsertPlanResult.Success(plan);
         }
 
@@ -259,8 +252,7 @@ namespace WordTools.Services.BatchInsert.Planning
 
             // 先做列数策略：结构不匹配时无需再判断单元格内容。
             var mutations = new List<PlannedTableMutation>();
-            bool requiresExpansion = false;
-            var columnResult = ResolveColumnPolicy(input, mutations, out requiresExpansion);
+            var columnResult = ResolveColumnPolicy(input);
             if (columnResult != null)
             {
                 return columnResult;
@@ -377,7 +369,7 @@ namespace WordTools.Services.BatchInsert.Planning
 
             // 接续模式整次任务不写新的 N/A。
             var plan = new BatchInsertPlan(
-                insertions, images, descriptions, numberings, null, mutations, columns, requiresExpansion);
+                insertions, images, descriptions, numberings, null, mutations, columns);
             return BatchInsertPlanResult.Success(plan);
         }
 
@@ -540,43 +532,23 @@ namespace WordTools.Services.BatchInsert.Planning
         // ---------------------------------------------------------------- 公共部分
 
         /// <summary>
-        /// 列数策略。禁止删列；列数不足时只有闸门通过才允许加列，否则严格匹配。
+        /// 列形策略：只读判定、严格匹配、失败即停。
+        ///
+        /// 2026-09-16 列数边界变更后，这里不再有任何「加列」分支：
+        /// 可信行可读但列数不同 → 不匹配拒绝；列形读不出来 → 无法判定拒绝。
         /// 返回非 null 表示必须拒绝。
         /// </summary>
-        private static BatchInsertPlanResult ResolveColumnPolicy(
-            BatchInsertPlanningInput input,
-            List<PlannedTableMutation> mutations,
-            out bool requiresExpansion)
+        private static BatchInsertPlanResult ResolveColumnPolicy(BatchInsertPlanningInput input)
         {
-            requiresExpansion = false;
-
-            int required = input.Options.ImagesPerRow;
-            int actual = input.TableColumnCount;
-            if (actual < 1)
+            switch (input.ColumnShapeStatus)
             {
-                // 列数未知时不得猜测；按列数不匹配拒绝，绝不落入「加列」分支。
-                return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnCountMismatch);
+                case TableColumnShapeStatus.ExactMatch:
+                    return null;
+                case TableColumnShapeStatus.Mismatch:
+                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnCountMismatch);
+                default:
+                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnShapeUndetermined);
             }
-
-            if (actual > required)
-            {
-                return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnDeleteForbidden);
-            }
-
-            if (actual == required)
-            {
-                return null;
-            }
-
-            if (!input.AutoColumnExpansionValidated)
-            {
-                return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnCountMismatch);
-            }
-
-            requiresExpansion = true;
-            mutations.Add(new PlannedTableMutation(
-                PlannedTableMutationKind.AddColumns, 0, required - actual));
-            return null;
         }
 
         private static void AddWidthAndCleanUpMutations(

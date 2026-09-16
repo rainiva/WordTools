@@ -11,11 +11,12 @@ namespace WordTools.Services.BatchInsert
     /// 固定顺序（任何一步失败都返回 false 且不产生任何写入）：
     /// 1. 校验全部图片文件；
     /// 2. 只读读取目标表与计划所需行（<see cref="IBatchInsertPlanPreparationSource"/> 没有写方法）；
-    /// 3. 构造分组与 <see cref="BatchInsertPlanningInput"/>；
-    /// 4. 调用纯计划器 <see cref="BatchInsertPlanner.CreatePlan"/>。
+    /// 3. 只读判定目标图片行的列形（三态）；不匹配或无法判定即终止；
+    /// 4. 构造分组与 <see cref="BatchInsertPlanningInput"/>；
+    /// 5. 调用纯计划器 <see cref="BatchInsertPlanner.CreatePlan"/>。
     ///
-    /// 能力开关只来自 <see cref="BatchInsertExecutionPolicy"/>：
-    /// <c>autoColumnExpansionValidated</c> 不允许在调用点写死字面量。
+    /// 列形策略来自 <see cref="BatchInsertExecutionPolicy"/>：调用点不得写死任何能力开关，
+    /// 也不存在「允许自动扩列」这一档。
     /// </summary>
     internal sealed class BatchInsertPlanPreparationService
     {
@@ -33,8 +34,25 @@ namespace WordTools.Services.BatchInsert
             out BatchInsertPreparedRun prepared,
             out string error)
         {
+            BatchInsertColumnAction columnAction;
+            return TryPrepare(request, target, executionPolicy, out prepared, out error, out columnAction);
+        }
+
+        /// <summary>
+        /// 与上一个重载相同，但即使失败也返回本次的列形动作，
+        /// 让调用方能把真实的列策略写进审计结论（拒绝路径同样要可审计）。
+        /// </summary>
+        internal bool TryPrepare(
+            BatchInsertRequest request,
+            BatchInsertTargetIdentity target,
+            BatchInsertExecutionPolicy executionPolicy,
+            out BatchInsertPreparedRun prepared,
+            out string error,
+            out BatchInsertColumnAction columnAction)
+        {
             prepared = null;
             error = null;
+            columnAction = BatchInsertColumnAction.Keep;
 
             if (request == null)
             {
@@ -49,7 +67,7 @@ namespace WordTools.Services.BatchInsert
             }
 
             var options = request.Options;
-            var policy = executionPolicy ?? new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
+            var policy = executionPolicy ?? new BatchInsertExecutionPolicy();
 
             // 1) 文件有效性：磁盘校验必须在任何 Word 读取之前完成。
             var invalidFiles = new List<(string fileName, string errorReason)>();
@@ -85,7 +103,17 @@ namespace WordTools.Services.BatchInsert
                 return false;
             }
 
-            // 3) 纯计划。接续模式按规格不得改变列宽，因此对计划器始终声明「已固定列宽」。
+            // 3) 列形判定：普通与接续都在 Planner 之前完成（Task 6.2 Step 3）。
+            //    不匹配与无法判定都在这里终止，执行器与接续执行器都不会被调用。
+            var columnShape = snapshot.ColumnShape;
+            columnAction = policy.ResolveColumnAction(columnShape.Status);
+            if (columnAction != BatchInsertColumnAction.Keep)
+            {
+                error = DescribeColumnAction(columnAction, columnShape, options.ImagesPerRow);
+                return false;
+            }
+
+            // 4) 纯计划。接续模式按规格不得改变列宽，因此对计划器始终声明「已固定列宽」。
             var tableUsesFixedColumnWidth = options.ContinueFromCursor
                 || snapshot.TableUsesFixedColumnWidth;
 
@@ -94,9 +122,8 @@ namespace WordTools.Services.BatchInsert
                 target,
                 snapshot.Rows,
                 groups,
-                snapshot.TableColumnCount,
-                tableUsesFixedColumnWidth,
-                autoColumnExpansionValidated: policy.AutoColumnExpansionEnabled);
+                columnShape.Status,
+                tableUsesFixedColumnWidth);
 
             var planResult = BatchInsertPlanner.CreatePlan(planningInput);
             if (!planResult.IsSuccess)
@@ -109,9 +136,31 @@ namespace WordTools.Services.BatchInsert
                 planResult.Plan,
                 groups,
                 invalidFiles,
-                snapshot.TableColumnCount,
-                policy.ResolveColumnAction(snapshot.TableColumnCount, options.ImagesPerRow));
+                columnShape,
+                columnAction);
             return true;
+        }
+
+        /// <summary>
+        /// 列形终止提示。必须说人话：发生了什么、为什么停止、用户下一步做什么、
+        /// 以及「文档未被修改」；不得出现 COM、策略、指纹、事务等内部术语。
+        /// </summary>
+        private static string DescribeColumnAction(
+            BatchInsertColumnAction action,
+            TableColumnShapeSnapshot shape,
+            int requestedColumns)
+        {
+            if (action == BatchInsertColumnAction.RejectUndetermined)
+            {
+                return "无法安全确认当前图片行有几列，可能存在合并单元格或复杂表格结构。"
+                    + "为避免改乱表格，本次没有插入图片。请把光标放到普通、未合并的图片行后重试。";
+            }
+
+            return string.Format(
+                "当前图片行有 {0} 列，但“每行图片数”设置为 {1}。程序不会自动修改表格列数。"
+                + "请先调整表格或修改“每行图片数”，然后重试。文档未被修改。",
+                shape.ActualColumnCount ?? 0,
+                requestedColumns);
         }
     }
 }

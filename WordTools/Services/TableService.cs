@@ -654,8 +654,8 @@ namespace WordTools.Services
         /// <summary>
         /// 确保表格行存在。
         ///
-        /// 列数后置条件必须由调用方（计划执行器经 <c>TableStructureService.TryEnsureColumns</c>）
-        /// 事先满足：本方法不再改动列数，历史实现里的删列分支已彻底删除。
+        /// 列数后置条件必须由调用方（准备阶段的列形校验）事先满足：
+        /// 本方法不再改动列数，历史实现里的增删列分支已彻底删除。
         /// <paramref name="imagesPerRow"/> 仅保留用于兼容旧调用签名。
         /// </summary>
         public static void EnsureRowExists(Table tbl, int rowIndex, int imagesPerRow)
@@ -730,8 +730,7 @@ namespace WordTools.Services
         /// 创建标题行；标题横向合并范围适配为 1..N 列。
         /// 每行 1 张时不存在「与自身合并」，直接跳过合并。
         ///
-        /// 列数后置条件必须由调用方事先满足（计划执行器经
-        /// <c>TableStructureService.TryEnsureColumns</c> 应用加列动作），
+        /// 列数后置条件必须由调用方事先满足（准备阶段的列形校验已经要求精确匹配），
         /// 本方法不再改动列数。
         /// </summary>
         public static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow)

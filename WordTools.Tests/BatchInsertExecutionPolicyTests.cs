@@ -1,48 +1,91 @@
+using System.Collections.Generic;
 using WordTools.Services.BatchInsert;
+using WordTools.Services.Tables;
 using Xunit;
 
 namespace WordTools.Tests
 {
     /// <summary>
-    /// 发布阻断修复计划 Task 0.2 Step 1：列策略必须 fail-closed。
-    /// 4→2 永远拒绝（删列会丢数据）；能力关闭时 2→4 也必须拒绝。
+    /// 列形策略契约（发布阻断修复计划 Task 6.1）。
+    ///
+    /// 2026-09-16 列数边界变更后不存在「扩列」这一档：
+    /// 列数与「每行图片数」不一致就是不一致，两个方向都必须拒绝；
+    /// 列形读不出来同样拒绝，并且必须是**另一种**拒绝（提示与后续动作不同）。
+    ///
+    /// 这些用例刻意走真实的 <see cref="TableColumnShapePolicy"/> 判定，
+    /// 而不是直接给枚举赋值：否则「策略层正确、判定层把它喂错」这类缺陷照样能通过。
     /// </summary>
     public sealed class BatchInsertExecutionPolicyTests
     {
-        [Theory]
-        [InlineData(4, 2, true, (int)BatchInsertColumnAction.RejectWouldDelete)]
-        [InlineData(4, 2, false, (int)BatchInsertColumnAction.RejectWouldDelete)]
-        [InlineData(2, 4, false, (int)BatchInsertColumnAction.RejectStrictMismatch)]
-        [InlineData(2, 4, true, (int)BatchInsertColumnAction.Expand)]
-        [InlineData(3, 3, true, (int)BatchInsertColumnAction.Keep)]
-        [InlineData(3, 3, false, (int)BatchInsertColumnAction.Keep)]
-        [InlineData(2, 3, true, (int)BatchInsertColumnAction.Expand)]
-        [InlineData(1, 4, false, (int)BatchInsertColumnAction.RejectStrictMismatch)]
-        public void ResolveColumnAction_is_fail_closed(
-            int actual,
-            int requested,
-            bool expansionEnabled,
-            int expected)
+        [Fact]
+        public void ResolveColumnAction_LessThanRequested_ReturnsRejectMismatch()
         {
-            var policy = new BatchInsertExecutionPolicy(expansionEnabled);
+            var shape = TableColumnShapePolicy.Classify(
+                ReadableRow(cellCount: 2), templateRowIndex: 1, requestedColumns: 4);
 
-            // 期望值用 int 传入：策略枚举是生产内部类型，public 测试方法不能把它写进签名。
-            Assert.Equal((BatchInsertColumnAction)expected, policy.ResolveColumnAction(actual, requested));
+            Assert.Equal(TableColumnShapeStatus.Mismatch, shape.Status);
+            Assert.Equal(
+                BatchInsertColumnAction.RejectMismatch,
+                new BatchInsertExecutionPolicy().ResolveColumnAction(shape.Status));
         }
 
         [Fact]
-        public void Column_reduction_is_rejected_even_when_expansion_is_enabled()
+        public void ResolveColumnAction_GreaterThanRequested_ReturnsRejectMismatch()
         {
-            var policy = new BatchInsertExecutionPolicy(true);
+            var shape = TableColumnShapePolicy.Classify(
+                ReadableRow(cellCount: 4), templateRowIndex: 1, requestedColumns: 2);
 
-            Assert.Equal(BatchInsertColumnAction.RejectWouldDelete, policy.ResolveColumnAction(6, 4));
+            Assert.Equal(TableColumnShapeStatus.Mismatch, shape.Status);
+            Assert.Equal(
+                BatchInsertColumnAction.RejectMismatch,
+                new BatchInsertExecutionPolicy().ResolveColumnAction(shape.Status));
         }
 
         [Fact]
-        public void Expansion_capability_is_reported()
+        public void ResolveColumnAction_Exact_ReturnsKeep()
         {
-            Assert.False(new BatchInsertExecutionPolicy(false).AutoColumnExpansionEnabled);
-            Assert.True(new BatchInsertExecutionPolicy(true).AutoColumnExpansionEnabled);
+            foreach (var columns in new[] { 1, 2, 3, 4 })
+            {
+                var shape = TableColumnShapePolicy.Classify(
+                    ReadableRow(columns), templateRowIndex: 1, requestedColumns: columns);
+
+                Assert.Equal(TableColumnShapeStatus.ExactMatch, shape.Status);
+                Assert.Equal(
+                    BatchInsertColumnAction.Keep,
+                    new BatchInsertExecutionPolicy().ResolveColumnAction(shape.Status));
+            }
+        }
+
+        /// <summary>
+        /// 无法判定必须走独立的一档：如果它也返回 RejectMismatch，
+        /// 用户会收到「列数与设置不一致」，从而去改「每行图片数」——
+        /// 而真正该做的是把光标放到普通、未合并的图片行。
+        /// </summary>
+        [Fact]
+        public void ResolveColumnAction_Undetermined_ReturnsRejectUndetermined()
+        {
+            var shape = TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonMerged);
+
+            Assert.Equal(
+                BatchInsertColumnAction.RejectUndetermined,
+                new BatchInsertExecutionPolicy().ResolveColumnAction(shape.Status));
+        }
+
+        /// <summary>可信、宽度可读、无合并的普通行信号。</summary>
+        private static TableColumnShapeRowSignals ReadableRow(int cellCount)
+        {
+            var widths = new List<float>(cellCount);
+            for (var i = 0; i < cellCount; i++)
+            {
+                widths.Add(100f + i);
+            }
+
+            return new TableColumnShapeRowSignals(
+                cellCount: cellCount,
+                hasMergeSignal: false,
+                hasUnreadableSignal: false,
+                widthsReadable: true,
+                cellWidths: widths);
         }
     }
 }

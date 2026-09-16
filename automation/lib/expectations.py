@@ -49,14 +49,13 @@ CONTINUATION_INSERTS_ROWS = frozenset(
     {"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC", "AC-CONT-NUM", "AC-CONT-DESC-DEFAULT", "AC-CONT-DESC-DEFAULT-ROLLBACK"}
 )
 
-# Task 3.1 Step 1：由生产自报的列策略字段的完整取值集合。
+# 2026-09-16 列数边界变更：由生产自报的列策略字段的完整取值集合。
+# 自动扩列已整体删除，历史 expand-* 取值只允许出现在带日期的历史证据里。
 COLUMN_POLICY_VALUES = frozenset(
     {
         "exact-match",
-        "expand-with-confirmation",
-        "expand-declined",
-        "reject-no-delete",
-        "reject-strict-mismatch",
+        "reject-mismatch",
+        "reject-undetermined",
     }
 )
 
@@ -72,22 +71,15 @@ def assert_column_audit_is_consistent(result: dict[str, Any]) -> None:
 
     if policy == "exact-match":
         assert result.get("structure_changed") is False, "exact-match 不得改变表格结构"
-        assert result.get("rollback_required") is not True, "exact-match 不应要求操作级回滚"
+        # 注意：exact-match **可以**要求操作级恢复边界——列数匹配不代表不插行，
+        # 接续与普通模式的「需要新增图片行」都必须落在同一个 Required 会话里。
         assert result.get("risk_confirmation_accepted") in (None, False, True)
-    elif policy == "expand-with-confirmation":
-        assert result.get("risk_confirmation_required") is True, "扩列必须要求确认"
-        assert result.get("risk_confirmation_accepted") is True, "扩列必须被接受"
-        assert result.get("rollback_required") is True, "扩列必须处于操作级恢复边界内"
-    elif policy == "expand-declined":
-        assert result.get("risk_confirmation_required") is True, "拒绝扩列前必须询问过"
-        assert result.get("risk_confirmation_accepted") is False, "拒绝扩列不得记为已接受"
-        assert result.get("structure_changed") is False, "拒绝扩列后结构不得改变"
-        assert result.get("rollback_attempted") is False, "拒绝扩列不得触发回滚"
     else:
-        # reject-*
+        # reject-mismatch / reject-undetermined：都是写前终止。
         assert result.get("structure_changed") is False, "拒绝路径不得改变结构"
         assert result.get("write_started") is False, "拒绝路径不得开始写入"
         assert result.get("rollback_attempted") is False, "拒绝路径不得触发回滚"
+        assert result.get("risk_confirmation_required") is not True, "列数校验是终止提示，不得借用风险确认"
 
     if result.get("rollback_attempted") is True:
         assert result.get("rollback_required") is True, "执行过回滚就必须有恢复边界"
@@ -310,18 +302,12 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         return base
 
-    if case_id in {"AC-COLUMN-DELETE-GUARD", "AC-COLUMN-STRICT-GUARD", "AC-COLUMN-EXPAND-DECLINE"}:
-        # 发布阻断复现（修复计划 Task 0.1/0.2）与扩列确认拒绝（Task 1.3 Step 5）：
-        # 列数不一致必须在写前拒绝，且文档完整语义指纹不变、没有开始写入。
-        # 区别只在「是否需要弹扩列确认」：只有 AC-COLUMN-EXPAND-DECLINE 会请求确认，
-        # 并且用户拒绝后同样必须零修改。
+    if case_id in {"AC-COLUMN-DELETE-GUARD", "AC-COLUMN-STRICT-GUARD"}:
+        # 2026-09-16 列数边界变更：列数与「每行图片数」不一致时，
+        # 两个方向都必须在写前拒绝（程序既不删列也不加列），
+        # 文档完整语义指纹不变、没有开始写入，并且不弹结构风险确认。
         expected_columns = 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2
-        if case_id == "AC-COLUMN-DELETE-GUARD":
-            expected_policy = "reject-no-delete"
-        elif case_id == "AC-COLUMN-EXPAND-DECLINE":
-            expected_policy = "expand-declined"
-        else:
-            expected_policy = "reject-strict-mismatch"
+        expected_policy = "reject-mismatch"
         guard_ok = (
             result.get("guard_ok") is True
             and result.get("column_policy") == expected_policy
@@ -330,32 +316,19 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             and result.get("columns_after") == expected_columns
             and result.get("document_unchanged") is True
             and result.get("write_started") is False
+            and result.get("risk_confirmation_required") is False
+            and result.get("risk_confirmation_asked") is False
+            # 生产装配里不得再出现任何「自动扩列」能力开关。
+            and result.get("production_column_capability_switch_absent") is True
+            # 终止提示必须告诉用户程序不会改表。
+            and result.get("guard_warning_seen") is True
         )
-        if case_id == "AC-COLUMN-EXPAND-DECLINE":
-            guard_ok = (
-                guard_ok
-                and result.get("risk_confirmation_required") is True
-                and result.get("risk_confirmation_asked") is True
-                and result.get("risk_confirmation_accepted") is False
-                and result.get("structure_changed") is False
-                # 注入策略与生产默认装配必须一致，否则用例通过不代表生产链路通过。
-                and result.get("production_expansion_default") is True
-                and result.get("expansion_wiring_matches_production") is True
-            )
-        else:
-            guard_ok = (
-                guard_ok
-                and result.get("risk_confirmation_required") is False
-                and result.get("risk_confirmation_asked") is False
-            )
-        if case_id == "AC-COLUMN-DELETE-GUARD":
-            guard_ok = guard_ok and result.get("guard_warning_seen") is True
         guard_ok = guard_ok and _audit_is_consistent(result, base)
         base["pass"] = guard_ok
         if not guard_ok:
             base["details"].append(
-                "expected a write-before column guard rejection for {0}: policy={1} columns={2}->{3} "
-                "unchanged={4} writeStarted={5} warningSeen={6} asked={7} accepted={8}".format(
+                "expected a write-before column mismatch rejection for {0}: policy={1} columns={2}->{3} "
+                "unchanged={4} writeStarted={5} warningSeen={6} asked={7} switchAbsent={8}".format(
                     case_id,
                     result.get("column_policy"),
                     result.get("columns_before"),
@@ -364,7 +337,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     result.get("write_started"),
                     result.get("guard_warning_seen"),
                     result.get("risk_confirmation_asked"),
-                    result.get("risk_confirmation_accepted")))
+                    result.get("production_column_capability_switch_absent")))
         return base
 
     if case_id == "AC-SCAN-READONLY":
@@ -390,53 +363,12 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     result.get("scan_negative_control_write_ok")))
         return base
 
-    if case_id in {"AC-COLUMN-EXPAND-ACCEPT", "AC-COLUMN-EXPAND-FAIL"}:
-        # Task 3.1：确认后扩列完成，以及扩列后注入结构失败并整次回滚。
-        # 字段全部来自生产自报的 BatchInsertRunAudit，期望层只做自洽性核对。
-        is_fail = case_id == "AC-COLUMN-EXPAND-FAIL"
-        expected_columns = 2 if is_fail else 4
-        expansion_ok = (
-            result.get("expansion_ok") is True
-            and result.get("column_policy") == "expand-with-confirmation"
-            and result.get("columns_before") == 2
-            and result.get("columns_after") == expected_columns
-            and result.get("risk_confirmation_required") is True
-            and result.get("risk_confirmation_accepted") is True
-            and result.get("risk_confirmation_asked") is True
-            and result.get("rollback_required") is True
-        )
-        if is_fail:
-            expansion_ok = (
-                expansion_ok
-                and result.get("rollback_attempted") is True
-                and result.get("rollback_succeeded") is True
-                and result.get("structure_changed") is False
-                and result.get("expansion_document_unchanged") is True
-                and int(result.get("expansion_shapes", -1)) == 0
-            )
-        else:
-            expansion_ok = (
-                expansion_ok
-                and result.get("rollback_attempted") is False
-                and result.get("structure_changed") is True
-                and int(result.get("expansion_shapes", -1)) == 4
-            )
-        expansion_ok = expansion_ok and _audit_is_consistent(result, base)
-        base["pass"] = expansion_ok
-        if not expansion_ok:
-            base["details"].append(
-                "expected column expansion audit for {0}: policy={1} columns={2}->{3} asked={4} accepted={5} "
-                "required={6} attempted={7} succeeded={8} structureChanged={9}".format(
-                    case_id,
-                    result.get("column_policy"),
-                    result.get("columns_before"),
-                    result.get("columns_after"),
-                    result.get("risk_confirmation_asked"),
-                    result.get("risk_confirmation_accepted"),
-                    result.get("rollback_required"),
-                    result.get("rollback_attempted"),
-                    result.get("rollback_succeeded"),
-                    result.get("structure_changed")))
+    if case_id in {"AC-COLUMN-EXPAND-ACCEPT", "AC-COLUMN-EXPAND-FAIL", "AC-COLUMN-EXPAND-DECLINE"}:
+        # 2026-09-16 列数边界变更：这三个用例随「自动扩列」能力整体删除，
+        # 不再注册进当前矩阵。这里保留显式拒绝，避免它们被误当成当前 PASS 计入。
+        base["pass"] = False
+        base["details"].append(
+            "case removed: automatic column expansion no longer exists; use the mismatch cases instead")
         return base
 
     if case_id.startswith("AC-NUM-"):
@@ -495,14 +427,10 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
 
     if case_id.startswith("AC-STRUCT-"):
         # 生产路径结构复验（Task 1.5 Step 7）：由 E2E 直接调用生产结构服务与恢复适配器，
-        # 期望层只复核 struct_ok 与关键拒绝码，避免两套判定漂移。
-        expected_codes = {
-            "AC-STRUCT-REJECT-DELETE": "COLUMN_DELETE_FORBIDDEN",
-            "AC-STRUCT-REJECT-STRICT": "COLUMN_COUNT_MISMATCH",
-        }
+        # 期望层只复核 struct_ok 与关键字段，避免两套判定漂移。
+        # 2026-09-16 列数边界变更后只剩「插行」与「恢复」两类结构用例：
+        # 加列相关用例（AC-STRUCT-COLUMNS / REJECT-DELETE / REJECT-STRICT）已随能力删除。
         ok = result.get("struct_ok") is True
-        if case_id in expected_codes:
-            ok = ok and result.get("struct_shrink_code" if case_id.endswith("DELETE") else "struct_strict_code") == expected_codes[case_id]
         if case_id == "AC-STRUCT-ROLLBACK":
             ok = ok and result.get("struct_restored") is True and result.get("struct_rollback_ok") is True
 

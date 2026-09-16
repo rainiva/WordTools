@@ -1,10 +1,8 @@
 namespace WordTools.Services.BatchInsert.Planning
 {
-    /// <summary>计划中的一次表格结构变更类别。</summary>
+    /// <summary>计划中的一次表格结构变更类别。注意：不存在「增列」——程序不修改既有表格列数。</summary>
     internal enum PlannedTableMutationKind
     {
-        /// <summary>增加列是唯一允许的自动列变更；计划中永不出现删除列。</summary>
-        AddColumns,
         FixColumnWidth,
         ClearNumbering,
         PreAllocateRows,

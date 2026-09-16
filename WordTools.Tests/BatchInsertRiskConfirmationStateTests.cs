@@ -106,7 +106,7 @@ namespace WordTools.Tests
         {
             var plan = new WordTools.Services.BatchInsert.Planning.BatchInsertPlan(
                 new[] { new WordTools.Services.BatchInsert.Planning.PlannedRowInsertion(5, WordTools.Services.BatchInsert.Planning.PlannedRowKind.ImageRow) },
-                null, null, null, null, null, 2, false);
+                null, null, null, null, null, 2);
 
             var risky = BatchInsertRiskSummary.FromPlan(plan, 4, 1, true, 2);
             Assert.True(BatchInsertRiskConfirmationState.RequiresConfirmation(risky));

@@ -46,8 +46,8 @@ namespace WordTools.Services
             _notificationService = notificationService;
             _riskConfirmationService = riskConfirmationService;
             _auditSink = auditSink;
-            // 缺省即最保守策略：不允许扩列、任何列数减少一律拒绝。
-            _executionPolicy = executionPolicy ?? new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
+            // 缺省即最保守策略：列数只读判定、严格匹配、失败即停；没有可绕过的能力开关。
+            _executionPolicy = executionPolicy ?? new BatchInsertExecutionPolicy();
             _escapeMonitor = new EscapeKeyMonitor(appContext);
             _perfController = new HighPerformanceModeController(appContext);
             _resultPresenter = new InsertionResultPresenter(notificationService, failureDetailsPresenter, appContext);
@@ -162,72 +162,31 @@ namespace WordTools.Services
                     return;
                 }
 
-                // 普通模式的列策略保险（发布阻断修复计划 Task 0.2 Step 3）：
-                // 必须在任何结构动作（加列、固定列宽、编号清理、预分配或写行）之前生效。
-                // 接续分支在上面已经返回：接续只按坐标写入、从不调整列数，
-                // 因此对它套用「列数多于每行图片数即拒绝」会误伤合法的宽表接续。
-                var columnAction = _executionPolicy.ResolveColumnAction(
-                    tbl.Columns.Count,
-                    options.ImagesPerRow);
-
-                switch (columnAction)
-                {
-                    case BatchInsertColumnAction.RejectWouldDelete:
-                        audit.ColumnPolicy = BatchInsertColumnPolicy.RejectNoDelete;
-                        break;
-                    case BatchInsertColumnAction.RejectStrictMismatch:
-                        audit.ColumnPolicy = BatchInsertColumnPolicy.RejectStrictMismatch;
-                        break;
-                    case BatchInsertColumnAction.Expand:
-                        audit.ColumnPolicy = BatchInsertColumnPolicy.ExpandWithConfirmation;
-                        break;
-                    default:
-                        audit.ColumnPolicy = BatchInsertColumnPolicy.ExactMatch;
-                        break;
-                }
-
-                if (columnAction == BatchInsertColumnAction.RejectWouldDelete)
-                {
-                    benchmarkStatus = "Rejected";
-                    benchmarkError = "COLUMN_REDUCTION_FORBIDDEN";
-                    _notificationService?.ShowWarning(
-                        string.Format(
-                            "当前表格有 {0} 列，多于每行图片数 {1}。为避免删除多余列及其中内容，插件不会自动删除表格列，本次未执行。请新建列数匹配的表格后重试。",
-                            tbl.Columns.Count,
-                            options.ImagesPerRow),
-                        "未修改文档");
-                    return;
-                }
-
-                if (columnAction == BatchInsertColumnAction.RejectStrictMismatch)
-                {
-                    benchmarkStatus = "Rejected";
-                    benchmarkError = "COLUMN_COUNT_MISMATCH";
-                    _notificationService?.ShowWarning(
-                        string.Format(
-                            "当前表格有 {0} 列，每行图片数为 {1}。安全扩列功能尚未启用，本次未执行，也未修改文档。",
-                            tbl.Columns.Count,
-                            options.ImagesPerRow),
-                        "未修改文档");
-                    return;
-                }
-
+                // 列形保险（发布阻断修复计划 Phase 6）已经并入共用的准备服务：
+                // 文件校验 → 只读快照 → 列形三态判定 → 纯计划，全部发生在首次写入之前，
+                // 普通与接续走同一条路径（Task 6.2 Step 3）。
+                // 这里刻意不再单独读一次表格列数：重复实现会让「列形来源」出现第二个定义，
+                // 而混合宽度表里 Table.Columns.Count 恰恰是不可靠的那个来源。
+                //
                 // 普通模式与接续模式共用准备服务（Task 1.2 Step 5）：
-                // 文件校验 → 只读快照 → 纯计划全部发生在首次写入之前。
-                // 结构动作（加列、固定列宽、编号清理、行预分配、标题行）此后只能作为
+                // 结构动作（固定列宽、编号清理、行预分配、标题行）此后只能作为
                 // 计划里的 PlannedTableMutation 被执行器消费，不再散落在协调器里。
                 var preparationService = new BatchInsertPlanPreparationService(
                     new WordBatchInsertPlanPreparationSource(target));
                 BatchInsertPreparedRun preparedRun;
                 string prepareError;
+                BatchInsertColumnAction columnAction;
                 if (!preparationService.TryPrepare(
-                    request, target.Identity, _executionPolicy, out preparedRun, out prepareError))
+                    request, target.Identity, _executionPolicy, out preparedRun, out prepareError, out columnAction))
                 {
+                    audit.ColumnPolicy = MapColumnPolicy(columnAction);
                     benchmarkStatus = "Rejected";
                     benchmarkError = prepareError;
                     _notificationService?.ShowWarning(prepareError, "提示");
                     return;
                 }
+
+                audit.ColumnPolicy = MapColumnPolicy(columnAction);
 
                 var plan = preparedRun.Plan;
 
@@ -246,12 +205,6 @@ namespace WordTools.Services
                     if (confirmation == null || !confirmation.Confirm(riskSummary))
                     {
                         audit.RiskConfirmationAccepted = false;
-                        // 需要扩列但被拒绝：策略结论不能记成「确认后扩列」。
-                        if (audit.ColumnPolicy == BatchInsertColumnPolicy.ExpandWithConfirmation)
-                        {
-                            audit.ColumnPolicy = BatchInsertColumnPolicy.ExpandDeclined;
-                        }
-
                         benchmarkStatus = "Rejected";
                         benchmarkError = "未确认表格结构变更";
                         _notificationService?.ShowWarning(
@@ -649,23 +602,28 @@ namespace WordTools.Services
             var options = request.Options;
             var batchContext = new ImageInsertionBatchContext(new InsertionPerformanceDiagnostics());
 
-            // 接续模式从不调整列数：列策略恒为「列数匹配」，审计字段据此与普通模式区分。
-            audit.ColumnPolicy = BatchInsertColumnPolicy.ExactMatch;
+            // 接续不修改列宽，但列形仍然必须严格校验：否则切换模式就能绕过新边界
+            // （计划 G2-01）。校验由共用的准备服务在 Planner 之前完成。
             audit.ColumnsBefore = ReadColumnCount(table);
 
-            // 1)-3) 文件校验 → 只读快照 → 纯计划，统一走准备服务（Task 1.1）：
+            // 1)-3) 文件校验 → 只读快照 → 列形判定 → 纯计划，统一走准备服务（Task 1.1 / 6.2）：
             // 准备阶段没有任何写方法可用，因此「计划之前不改文档」由类型保证。
             var preparationService = new BatchInsertPlanPreparationService(
                 new WordBatchInsertPlanPreparationSource(target));
             BatchInsertPreparedRun preparedRun;
             string prepareError;
-            if (!preparationService.TryPrepare(request, target.Identity, _executionPolicy, out preparedRun, out prepareError))
+            BatchInsertColumnAction columnAction;
+            if (!preparationService.TryPrepare(
+                request, target.Identity, _executionPolicy, out preparedRun, out prepareError, out columnAction))
             {
+                audit.ColumnPolicy = MapColumnPolicy(columnAction);
                 benchmarkStatus = "Rejected";
                 benchmarkError = prepareError;
                 _notificationService?.ShowWarning(prepareError, "提示");
                 return;
             }
+
+            audit.ColumnPolicy = MapColumnPolicy(columnAction);
 
             var plan = preparedRun.Plan;
 
@@ -876,6 +834,23 @@ namespace WordTools.Services
             {
                 SafeIgnore(ex, "读取表格列数失败");
                 return 0;
+            }
+        }
+
+        /// <summary>
+        /// 列形动作到审计字段的映射。拒绝路径同样要写出真实策略，
+        /// 否则收据无法区分「精确匹配」与两种拒绝。
+        /// </summary>
+        private static string MapColumnPolicy(BatchInsertColumnAction columnAction)
+        {
+            switch (columnAction)
+            {
+                case BatchInsertColumnAction.RejectMismatch:
+                    return BatchInsertColumnPolicy.RejectMismatch;
+                case BatchInsertColumnAction.RejectUndetermined:
+                    return BatchInsertColumnPolicy.RejectUndetermined;
+                default:
+                    return BatchInsertColumnPolicy.ExactMatch;
             }
         }
 

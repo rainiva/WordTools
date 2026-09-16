@@ -13,7 +13,7 @@ namespace WordTools.Services
     ///
     /// 约束：
     /// - 不搜索「下一个可覆盖行」：每个目标坐标都来自计划；
-    /// - 不自行决定列数：加列只能是计划里的 <see cref="PlannedTableMutationKind.AddColumns"/>；
+    /// - 不修改既有表格列数：计划里根本不存在「加列」动作，列数不匹配在写前就被拒绝；
     /// - 行供给由「计划最大行号」推导，属于计划动作的延伸，不是执行期搜索；
     /// - 单文件插图失败只记入失败列表并继续；结构/坐标/后置条件失败一律 fatal。
     ///
@@ -60,30 +60,6 @@ namespace WordTools.Services
                 var mutation = plan.TableMutations[index];
                 switch (mutation.Kind)
                 {
-                    case PlannedTableMutationKind.AddColumns:
-                    {
-                        TableStructureChangeResult result;
-                        if (!TableStructureService.TryEnsureColumns(
-                            table,
-                            plan.RequiredColumnCount,
-                            autoExpansionValidated: plan.RequiresColumnExpansion,
-                            complexStructure: false,
-                            out result))
-                        {
-                            error = result != null ? result.Message : "自动加列失败，已停止且未继续写入。";
-                            return false;
-                        }
-
-                        // 审计/性能：只记录计划真正应用的列增量，用于核对「没有隐式扩列」。
-                        if (result != null)
-                        {
-                            context.Diagnostics.RecordColumnAdd(
-                                result.AfterColumnCount - result.BeforeColumnCount);
-                        }
-
-                        break;
-                    }
-
                     case PlannedTableMutationKind.FixColumnWidth:
                         TableService.SetTableFixedColumnWidth(table);
                         if (!TableService.IsTableFixedColumnWidth(table))

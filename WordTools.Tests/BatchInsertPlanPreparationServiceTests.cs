@@ -53,7 +53,7 @@ namespace WordTools.Tests
             var success = service.TryPrepare(
                 Request(imagesPerRow: 2, Path.Combine(_tempDirectory, "missing.jpg")),
                 Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false),
+                new BatchInsertExecutionPolicy(),
                 out prepared,
                 out error);
 
@@ -75,7 +75,7 @@ namespace WordTools.Tests
             var success = service.TryPrepare(
                 Request(imagesPerRow: 2, CreateTempImage("a.jpg")),
                 Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: true),
+                new BatchInsertExecutionPolicy(),
                 out prepared,
                 out error);
 
@@ -86,50 +86,35 @@ namespace WordTools.Tests
             Assert.Equal(1, source.ReadCount);
         }
 
+        /// <summary>
+        /// 列数不足不再是「可以自动修复的差异」：准备服务必须拒绝，
+        /// 且拒绝发生在 Planner 之前（因此不会产出任何带结构动作的计划）。
+        /// </summary>
         [Fact]
-        public void Prepare_two_to_four_emits_add_columns_without_writing()
+        public void Prepare_two_to_four_is_rejected_as_a_mismatch_before_any_action()
         {
             var source = new RecordingPreparationSource(columns: 2);
             var service = new BatchInsertPlanPreparationService(source);
 
             BatchInsertPreparedRun prepared;
             string error;
+            BatchInsertColumnAction columnAction;
             var success = service.TryPrepare(
                 Request(imagesPerRow: 4, CreateTempImage("a.jpg")),
                 Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: true),
+                new BatchInsertExecutionPolicy(),
                 out prepared,
-                out error);
-
-            Assert.True(success, error);
-            Assert.NotNull(prepared);
-            Assert.True(prepared.Plan.RequiresColumnExpansion);
-            Assert.Contains(
-                prepared.Plan.TableMutations,
-                mutation => mutation.Kind == PlannedTableMutationKind.AddColumns);
-            Assert.Equal(2, prepared.OriginalColumnCount);
-            Assert.Equal(BatchInsertColumnAction.Expand, prepared.ColumnAction);
-            Assert.Equal(1, source.ReadCount);
-        }
-
-        [Fact]
-        public void Prepare_two_to_four_without_capability_returns_column_count_mismatch()
-        {
-            var source = new RecordingPreparationSource(columns: 2);
-            var service = new BatchInsertPlanPreparationService(source);
-
-            BatchInsertPreparedRun prepared;
-            string error;
-            var success = service.TryPrepare(
-                Request(imagesPerRow: 4, CreateTempImage("a.jpg")),
-                Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false),
-                out prepared,
-                out error);
+                out error,
+                out columnAction);
 
             Assert.False(success);
             Assert.Null(prepared);
-            Assert.Contains("列", error);
+            Assert.Equal(BatchInsertColumnAction.RejectMismatch, columnAction);
+            // 提示必须带上真实列数与设置值，用户才知道该改哪一边。
+            Assert.Contains("当前图片行有 2 列", error);
+            Assert.Contains("每行图片数", error);
+            Assert.Contains("文档未被修改", error);
+            Assert.Equal(1, source.ReadCount);
         }
 
         [Fact]
@@ -143,7 +128,7 @@ namespace WordTools.Tests
             var success = service.TryPrepare(
                 Request(imagesPerRow: 2, CreateTempImage("a.jpg")),
                 Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false),
+                new BatchInsertExecutionPolicy(),
                 out prepared,
                 out error);
 
@@ -166,7 +151,7 @@ namespace WordTools.Tests
             var success = service.TryPrepare(
                 Request(imagesPerRow: 2, good, bad),
                 Identity(),
-                new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false),
+                new BatchInsertExecutionPolicy(),
                 out prepared,
                 out error);
 
@@ -186,7 +171,7 @@ namespace WordTools.Tests
             var success = service.TryPrepare(
                 Request(imagesPerRow: 2, CreateTempImage("a.jpg")),
                 target: null,
-                executionPolicy: new BatchInsertExecutionPolicy(false),
+                executionPolicy: new BatchInsertExecutionPolicy(),
                 prepared: out prepared,
                 error: out error);
 
@@ -195,11 +180,101 @@ namespace WordTools.Tests
             Assert.Contains("目标表格不可用", error);
         }
 
+        // ---------------------------------------------------------------- Task 5.2 / 6.2：严格列校验
+
+        /// <summary>
+        /// 普通模式下列数不足（2 列表请求 4 张/行）必须在写入前拒绝。
+        /// 目标语义：列数与「每行图片数」不一致即拒绝，程序不替用户改表。
+        /// </summary>
+        [Fact]
+        public void Prepare_NormalMismatch_RejectsBeforeAnyAction()
+        {
+            var source = new RecordingPreparationSource(columns: 2);
+            var service = new BatchInsertPlanPreparationService(source);
+
+            BatchInsertPreparedRun prepared;
+            string error;
+            var success = service.TryPrepare(
+                Request(imagesPerRow: 4, CreateTempImage("a.jpg")),
+                Identity(),
+                new BatchInsertExecutionPolicy(),
+                out prepared,
+                out error);
+
+            Assert.False(success);
+            Assert.Null(prepared);
+            Assert.Contains("列", error);
+            // 只读一次快照；端口没有写方法，因此「写前拒绝」是类型层面的保证。
+            Assert.Equal(1, source.ReadCount);
+        }
+
+        /// <summary>
+        /// 接续模式同样必须严格校验：否则用户只要切换模式就能绕过新边界。
+        /// </summary>
+        [Fact]
+        public void Prepare_ContinuationMismatch_RejectsBeforeAnyAction()
+        {
+            var source = new RecordingPreparationSource(columns: 2);
+            var service = new BatchInsertPlanPreparationService(source);
+
+            BatchInsertPreparedRun prepared;
+            string error;
+            var success = service.TryPrepare(
+                Request(imagesPerRow: 4, continueFromCursor: true, CreateTempImage("a.jpg")),
+                Identity(),
+                new BatchInsertExecutionPolicy(),
+                out prepared,
+                out error);
+
+            Assert.False(success);
+            Assert.Null(prepared);
+            Assert.Contains("列", error);
+            Assert.Equal(1, source.ReadCount);
+        }
+
+        /// <summary>
+        /// 无法可靠判定列形时必须拒绝，并且给「无法安全确认」这一条专用提示。
+        ///
+        /// 如果落回通用的「列数与设置不一致」提示，用户会去改「每行图片数」，
+        /// 而真正该做的是把光标放到普通、未合并的图片行。
+        /// </summary>
+        [Fact]
+        public void Prepare_UndeterminedColumnShape_RejectsBeforeAnyAction()
+        {
+            // columns: 0 表示列形不可读（注入 Undetermined 快照）。
+            var source = new RecordingPreparationSource(columns: 0);
+            var service = new BatchInsertPlanPreparationService(source);
+
+            BatchInsertPreparedRun prepared;
+            string error;
+            BatchInsertColumnAction columnAction;
+            var success = service.TryPrepare(
+                Request(imagesPerRow: 4, CreateTempImage("a.jpg")),
+                Identity(),
+                new BatchInsertExecutionPolicy(),
+                out prepared,
+                out error,
+                out columnAction);
+
+            Assert.False(success);
+            Assert.Null(prepared);
+            Assert.Equal(BatchInsertColumnAction.RejectUndetermined, columnAction);
+            Assert.Equal(1, source.ReadCount);
+            Assert.Contains("无法安全确认", error);
+            Assert.Contains("没有插入图片", error);
+            Assert.Contains("普通、未合并的图片行", error);
+        }
+
         private BatchInsertRequest Request(int imagesPerRow, params string[] files)
+        {
+            return Request(imagesPerRow, continueFromCursor: false, files);
+        }
+
+        private BatchInsertRequest Request(int imagesPerRow, bool continueFromCursor, params string[] files)
         {
             var options = BatchInsertOptions.Create(
                 imagesPerRow,
-                continueFromCursor: false,
+                continueFromCursor: continueFromCursor,
                 minHeight: 30f,
                 descriptionMode: BatchDescriptionMode.None,
                 removeFilenameNumberPrefix: false,
@@ -279,11 +354,35 @@ namespace WordTools.Tests
                         normalizedText: string.Empty));
                 }
 
+                // columns <= 0 表示列形读不出来：必须落进 Undetermined，而不是被当成「0 列」。
+                var columnShape = _columns < 1
+                    ? TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonMerged)
+                    : TableColumnShapePolicy.Classify(
+                        new TableColumnShapeRowSignals(
+                            _columns,
+                            hasMergeSignal: false,
+                            hasUnreadableSignal: false,
+                            widthsReadable: true,
+                            cellWidths: Widths(_columns)),
+                        templateRowIndex: 1,
+                        requestedColumns: options.ImagesPerRow);
+
                 snapshot = new BatchInsertPreparationSnapshot(
                     new List<TableRowSnapshot> { new TableRowSnapshot(1, cells) },
-                    _columns,
+                    columnShape,
                     tableUsesFixedColumnWidth: true);
                 return true;
+            }
+
+            private static List<float> Widths(int count)
+            {
+                var widths = new List<float>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    widths.Add(100f + i);
+                }
+
+                return widths;
             }
         }
     }

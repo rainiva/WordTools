@@ -40,12 +40,22 @@ namespace WordTools.Services.BatchInsert
             try
             {
                 var table = _target.Table;
-                var columnCount = table.Columns.Count;
                 var targetRowIndex = target != null ? target.RowIndex : _target.RowIndex;
                 var descriptionRowIndex = targetRowIndex + 1;
                 var lastRowIndex = options.ContinueFromCursor && options.NeedDescription
                     ? descriptionRowIndex
                     : targetRowIndex;
+
+                // 列形判定：模板行就是本次的起始图片行。
+                // 接续时它是光标所在图片行，普通模式时它是计划起始图片行——两者都是 targetRowIndex。
+                TableColumnShapeSnapshot columnShape;
+                string shapeError;
+                if (!TableColumnShapeService.TryCaptureTrustedRow(
+                    table, targetRowIndex, options.ImagesPerRow, out columnShape, out shapeError))
+                {
+                    error = shapeError;
+                    return false;
+                }
 
                 var rows = new List<TableRowSnapshot>(lastRowIndex);
                 for (var rowIndex = 1; rowIndex <= lastRowIndex; rowIndex++)
@@ -63,7 +73,7 @@ namespace WordTools.Services.BatchInsert
 
                 snapshot = new BatchInsertPreparationSnapshot(
                     rows,
-                    columnCount,
+                    columnShape,
                     TableService.IsTableFixedColumnWidth(table));
                 return true;
             }

@@ -44,10 +44,10 @@ namespace WordTools.Services.BatchInsert.Planning
             {
                 case BatchInsertRejectionCode.NoValidFiles:
                     return "没有可用的图片文件，未做任何修改。";
-                case BatchInsertRejectionCode.ColumnDeleteForbidden:
-                    return "表格列数多于本次每行图片数；为避免删除现有列，已停止且未做任何修改。";
                 case BatchInsertRejectionCode.ColumnCountMismatch:
-                    return "表格列数与本次每行图片数不一致，且未通过自动加列技术闸门；已停止且未做任何修改。请先调整表格列数。";
+                    return "当前图片行的列数与“每行图片数”不一致。程序不会自动修改表格列数。请先调整表格或修改“每行图片数”，然后重试。文档未被修改。";
+                case BatchInsertRejectionCode.ColumnShapeUndetermined:
+                    return "无法安全确认当前图片行有几列，可能存在合并单元格或复杂表格结构。为避免改乱表格，本次没有插入图片。请把光标放到普通、未合并的图片行后重试。";
                 case BatchInsertRejectionCode.ComplexStructure:
                     return "表格结构过于复杂（存在合并或受保护对象），无法安全自动调整，已停止且未做任何修改。";
                 case BatchInsertRejectionCode.ContinuationNotSupportedForFolder:
@@ -83,8 +83,11 @@ namespace WordTools.Services.BatchInsert.Planning
     {
         None,
         NoValidFiles,
-        ColumnDeleteForbidden,
         ColumnCountMismatch,
+
+        /// <summary>列形无法可靠判定（无可信普通行、合并、不可读或宽度读不出）。</summary>
+        ColumnShapeUndetermined,
+
         ComplexStructure,
         ContinuationNotSupportedForFolder,
         TargetColumnOutOfRange,
@@ -110,8 +113,8 @@ namespace WordTools.Services.BatchInsert.Planning
             switch (code)
             {
                 case BatchInsertRejectionCode.NoValidFiles: return "NO_VALID_FILES";
-                case BatchInsertRejectionCode.ColumnDeleteForbidden: return "COLUMN_DELETE_FORBIDDEN";
                 case BatchInsertRejectionCode.ColumnCountMismatch: return "COLUMN_COUNT_MISMATCH";
+                case BatchInsertRejectionCode.ColumnShapeUndetermined: return "COLUMN_SHAPE_UNDETERMINED";
                 case BatchInsertRejectionCode.ComplexStructure: return "COMPLEX_STRUCTURE";
                 case BatchInsertRejectionCode.ContinuationNotSupportedForFolder: return "CONTINUATION_NOT_SUPPORTED_FOR_FOLDER";
                 case BatchInsertRejectionCode.TargetColumnOutOfRange: return "TARGET_COLUMN_OUT_OF_RANGE";

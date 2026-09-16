@@ -299,31 +299,26 @@ def test_evaluate_ac_f02_fails_without_overwrite_warning():
 
 def _column_guard_payload(case_id, **overrides):
     is_delete = case_id == "AC-COLUMN-DELETE-GUARD"
-    is_expand_decline = case_id == "AC-COLUMN-EXPAND-DECLINE"
     payload = {
         "case_id": case_id,
         "pass": True,
         "guard_ok": True,
-        "column_policy": (
-            "reject-no-delete"
-            if is_delete
-            else ("expand-declined" if is_expand_decline else "reject-strict-mismatch")
-        ),
+        # 2026-09-16 列数边界变更：两个方向都是同一种「不匹配」拒绝。
+        "column_policy": "reject-mismatch",
         "guard_expected_columns": 4 if is_delete else 2,
         "columns_before": 4 if is_delete else 2,
         "columns_after": 4 if is_delete else 2,
         "document_unchanged": True,
         "write_started": False,
         "structure_changed": False,
-        "risk_confirmation_required": is_expand_decline,
-        "risk_confirmation_asked": is_expand_decline,
+        "risk_confirmation_required": False,
+        "risk_confirmation_asked": False,
         "risk_confirmation_accepted": False,
         "rollback_required": False,
         "rollback_attempted": False,
         "rollback_succeeded": None,
-        "production_expansion_default": is_expand_decline,
-        "expansion_wiring_matches_production": is_expand_decline,
-        "guard_warning_seen": is_delete,
+        "production_column_capability_switch_absent": True,
+        "guard_warning_seen": True,
     }
     payload.update(overrides)
     return payload
@@ -359,20 +354,18 @@ def test_scan_readonly_case_passes():
 def test_column_policy_enum_is_fixed():
     assert COLUMN_POLICY_VALUES == {
         "exact-match",
-        "expand-with-confirmation",
-        "expand-declined",
-        "reject-no-delete",
-        "reject-strict-mismatch",
+        "reject-mismatch",
+        "reject-undetermined",
     }
 
 
 def _audit_payload(**overrides):
     payload = {
-        "column_policy": "expand-with-confirmation",
-        "structure_changed": True,
-        "risk_confirmation_required": True,
-        "risk_confirmation_accepted": True,
-        "rollback_required": True,
+        "column_policy": "exact-match",
+        "structure_changed": False,
+        "risk_confirmation_required": False,
+        "risk_confirmation_accepted": None,
+        "rollback_required": False,
         "rollback_attempted": False,
         "rollback_succeeded": None,
         "write_started": True,
@@ -381,25 +374,30 @@ def _audit_payload(**overrides):
     return payload
 
 
-def test_expand_with_confirmation_audit_is_consistent():
+def test_exact_match_audit_is_consistent():
     assert_column_audit_is_consistent(_audit_payload())
 
 
-def test_exact_match_audit_is_consistent():
+def test_reject_mismatch_audit_is_consistent():
     assert_column_audit_is_consistent(
-        _audit_payload(
-            column_policy="exact-match",
-            structure_changed=False,
-            risk_confirmation_required=False,
-            risk_confirmation_accepted=None,
-            rollback_required=False,
-        )
+        _audit_payload(column_policy="reject-mismatch", write_started=False)
+    )
+
+
+def test_reject_undetermined_audit_is_consistent():
+    assert_column_audit_is_consistent(
+        _audit_payload(column_policy="reject-undetermined", write_started=False)
     )
 
 
 def test_successful_rollback_audit_is_consistent():
     assert_column_audit_is_consistent(
-        _audit_payload(structure_changed=False, rollback_attempted=True, rollback_succeeded=True)
+        _audit_payload(
+            structure_changed=False,
+            rollback_required=True,
+            rollback_attempted=True,
+            rollback_succeeded=True,
+        )
     )
 
 
@@ -408,27 +406,32 @@ def test_successful_rollback_audit_is_consistent():
     [
         # 未知策略：不允许由用例名或自由文本冒充。
         {"column_policy": "whatever"},
-        # 声称扩列但从未确认。
-        {"risk_confirmation_required": False},
-        {"risk_confirmation_accepted": False},
-        # 声称扩列却不处于恢复边界内。
-        {"rollback_required": False},
+        # 历史取值不得复活。
+        {"column_policy": "expand-with-confirmation"},
+        {"column_policy": "reject-no-delete"},
         # 拒绝路径却改了结构或已经写入。
-        {"column_policy": "reject-no-delete", "structure_changed": True, "write_started": False},
-        {"column_policy": "reject-no-delete", "structure_changed": False, "write_started": True},
-        # 拒绝路径却触发回滚。
-        {"column_policy": "reject-strict-mismatch", "structure_changed": False, "write_started": False, "rollback_attempted": True},
+        {"column_policy": "reject-mismatch", "structure_changed": True, "write_started": False},
+        {"column_policy": "reject-mismatch", "structure_changed": False, "write_started": True},
+        {"column_policy": "reject-undetermined", "structure_changed": False, "write_started": True},
+        # 拒绝路径却触发回滚，或借用风险确认绕过校验。
+        {
+            "column_policy": "reject-mismatch",
+            "structure_changed": False,
+            "write_started": False,
+            "rollback_attempted": True,
+        },
+        {
+            "column_policy": "reject-undetermined",
+            "structure_changed": False,
+            "write_started": False,
+            "risk_confirmation_required": True,
+        },
         # 回滚结论自相矛盾。
         {"rollback_attempted": True, "rollback_succeeded": False},
         {"rollback_attempted": True, "rollback_required": False},
         {"rollback_attempted": False, "rollback_succeeded": True},
-        # 确认拒绝却改了结构。
-        {
-            "column_policy": "expand-declined",
-            "risk_confirmation_required": True,
-            "risk_confirmation_accepted": False,
-            "structure_changed": True,
-        },
+        # 精确匹配却声称改了结构。
+        {"column_policy": "exact-match", "structure_changed": True},
     ],
 )
 def test_column_audit_negative_controls(overrides):
@@ -436,123 +439,12 @@ def test_column_audit_negative_controls(overrides):
         assert_column_audit_is_consistent(_audit_payload(**overrides))
 
 
-def test_expansion_accept_case_passes():
-    payload = {
-        "pass": True,
-        "expansion_ok": True,
-        "column_policy": "expand-with-confirmation",
-        "columns_before": 2,
-        "columns_after": 4,
-        "risk_confirmation_required": True,
-        "risk_confirmation_accepted": True,
-        "risk_confirmation_asked": True,
-        "rollback_required": True,
-        "rollback_attempted": False,
-        "rollback_succeeded": None,
-        "structure_changed": True,
-        "expansion_shapes": 4,
-    }
-    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-ACCEPT", payload)
-    assert result["pass"] is True, result
-
-
-def test_expansion_fail_case_passes():
-    payload = {
-        "pass": True,
-        "expansion_ok": True,
-        "column_policy": "expand-with-confirmation",
-        "columns_before": 2,
-        "columns_after": 2,
-        "risk_confirmation_required": True,
-        "risk_confirmation_accepted": True,
-        "risk_confirmation_asked": True,
-        "rollback_required": True,
-        "rollback_attempted": True,
-        "rollback_succeeded": True,
-        "structure_changed": False,
-        "expansion_shapes": 0,
-        "expansion_document_unchanged": True,
-    }
-    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-FAIL", payload)
-    assert result["pass"] is True, result
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        # 列数没有真的变化。
-        ("columns_after", 2),
-        ("columns_before", 4),
-        # 确认链路没有被走通。
-        ("risk_confirmation_asked", False),
-        ("risk_confirmation_accepted", False),
-        # 没有处于恢复边界内。
-        ("rollback_required", False),
-        # 结构变化被伪造。
-        ("structure_changed", False),
-        ("expansion_shapes", 3),
-        # 宿主自身判定必须为真。
-        ("expansion_ok", False),
-    ],
-)
-def test_expansion_accept_negative_controls(field, value):
-    payload = {
-        "pass": True,
-        "expansion_ok": True,
-        "column_policy": "expand-with-confirmation",
-        "columns_before": 2,
-        "columns_after": 4,
-        "risk_confirmation_required": True,
-        "risk_confirmation_accepted": True,
-        "risk_confirmation_asked": True,
-        "rollback_required": True,
-        "rollback_attempted": False,
-        "rollback_succeeded": None,
-        "structure_changed": True,
-        "expansion_shapes": 4,
-        field: value,
-    }
-    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-ACCEPT", payload)
-    assert result["pass"] is False, result
-    assert result["details"], result
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        # 没有真的回滚。
-        ("rollback_attempted", False),
-        ("rollback_succeeded", False),
-        # 回滚后文档或结构没有恢复。
-        ("columns_after", 4),
-        ("structure_changed", True),
-        ("expansion_document_unchanged", False),
-        ("expansion_shapes", 4),
-        # 宿主自身判定必须为真。
-        ("expansion_ok", False),
-    ],
-)
-def test_expansion_fail_negative_controls(field, value):
-    payload = {
-        "pass": True,
-        "expansion_ok": True,
-        "column_policy": "expand-with-confirmation",
-        "columns_before": 2,
-        "columns_after": 2,
-        "risk_confirmation_required": True,
-        "risk_confirmation_accepted": True,
-        "risk_confirmation_asked": True,
-        "rollback_required": True,
-        "rollback_attempted": True,
-        "rollback_succeeded": True,
-        "structure_changed": False,
-        "expansion_shapes": 0,
-        "expansion_document_unchanged": True,
-        field: value,
-    }
-    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-FAIL", payload)
-    assert result["pass"] is False, result
-    assert result["details"], result
+def test_expansion_cases_are_removed():
+    # 2026-09-16 列数边界变更：自动扩列已删除，这三个用例不得再被当作当前 PASS。
+    for case_id in ("AC-COLUMN-EXPAND-ACCEPT", "AC-COLUMN-EXPAND-FAIL", "AC-COLUMN-EXPAND-DECLINE"):
+        result = evaluate_batch_insert_case(case_id, {"pass": True})
+        assert result["pass"] is False, result
+        assert result["details"], result
 
 
 @pytest.mark.parametrize(
@@ -586,11 +478,11 @@ def test_strict_column_guard_is_noop():
 
 
 def test_expand_decline_is_confirmed_then_noop():
-    # Task 1.3 Step 5：能力开启时 2→4 必须先弹扩列确认；用户拒绝后列数与完整指纹不变。
+    # Task 1.3 Step 5 的用例已随自动扩列能力删除（2026-09-16 列数边界变更）。
     result = evaluate_batch_insert_case(
         "AC-COLUMN-EXPAND-DECLINE", _column_guard_payload("AC-COLUMN-EXPAND-DECLINE")
     )
-    assert result["pass"] is True, result
+    assert result["pass"] is False, result
 
 
 @pytest.mark.parametrize(
@@ -599,33 +491,26 @@ def test_expand_decline_is_confirmed_then_noop():
         # 列被删/被加：必须判失败。
         ("AC-COLUMN-DELETE-GUARD", "columns_after", 2),
         ("AC-COLUMN-STRICT-GUARD", "columns_after", 4),
-        ("AC-COLUMN-EXPAND-DECLINE", "columns_after", 4),
         # 文档被修改或已开始写入。
         ("AC-COLUMN-DELETE-GUARD", "document_unchanged", False),
         ("AC-COLUMN-DELETE-GUARD", "write_started", True),
         ("AC-COLUMN-STRICT-GUARD", "write_started", True),
-        ("AC-COLUMN-EXPAND-DECLINE", "document_unchanged", False),
-        ("AC-COLUMN-EXPAND-DECLINE", "write_started", True),
-        # 策略字段被伪造。
-        ("AC-COLUMN-DELETE-GUARD", "column_policy", "strict-match"),
+        ("AC-COLUMN-STRICT-GUARD", "document_unchanged", False),
+        # 策略字段被伪造（含历史取值）。
+        ("AC-COLUMN-DELETE-GUARD", "column_policy", "reject-no-delete"),
         ("AC-COLUMN-STRICT-GUARD", "column_policy", "exact-match"),
-        ("AC-COLUMN-EXPAND-DECLINE", "column_policy", "reject-strict-mismatch"),
-        # 不该出现扩列确认。
+        ("AC-COLUMN-STRICT-GUARD", "column_policy", "reject-undetermined"),
+        # 列数不匹配不得借用风险确认绕过校验。
         ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_required", True),
         ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_asked", True),
-        # 扩列确认链路必须真的被走通：没问过、被接受、或结构变了都判失败。
-        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_required", False),
-        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_asked", False),
-        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_accepted", True),
-        ("AC-COLUMN-EXPAND-DECLINE", "structure_changed", True),
-        # 生产装配必须真的把扩列默认打开，否则注入路径通过不算数。
-        ("AC-COLUMN-EXPAND-DECLINE", "production_expansion_default", False),
-        ("AC-COLUMN-EXPAND-DECLINE", "expansion_wiring_matches_production", False),
-        # 4→2 必须给出可执行提示。
+        # 生产装配里不得重新出现扩列能力开关。
+        ("AC-COLUMN-DELETE-GUARD", "production_column_capability_switch_absent", False),
+        # 终止提示必须告诉用户程序不会改表。
         ("AC-COLUMN-DELETE-GUARD", "guard_warning_seen", False),
+        ("AC-COLUMN-STRICT-GUARD", "guard_warning_seen", False),
         # 宿主的自身判定也必须为真。
         ("AC-COLUMN-DELETE-GUARD", "guard_ok", False),
-        ("AC-COLUMN-EXPAND-DECLINE", "guard_ok", False),
+        ("AC-COLUMN-STRICT-GUARD", "guard_ok", False),
     ],
 )
 def test_column_guard_negative_controls(case_id, field, value):

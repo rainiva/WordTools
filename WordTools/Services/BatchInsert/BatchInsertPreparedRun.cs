@@ -19,13 +19,13 @@ namespace WordTools.Services.BatchInsert
             BatchInsertPlan plan,
             IReadOnlyList<BatchInsertPlanningGroup> groups,
             IReadOnlyList<(string fileName, string errorReason)> invalidFiles,
-            int originalColumnCount,
+            TableColumnShapeSnapshot columnShape,
             BatchInsertColumnAction columnAction)
         {
             Plan = plan ?? throw new ArgumentNullException(nameof(plan));
             Groups = groups ?? throw new ArgumentNullException(nameof(groups));
             InvalidFiles = invalidFiles ?? throw new ArgumentNullException(nameof(invalidFiles));
-            OriginalColumnCount = originalColumnCount;
+            ColumnShape = columnShape ?? TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonRowNotCaptured);
             ColumnAction = columnAction;
         }
 
@@ -35,8 +35,14 @@ namespace WordTools.Services.BatchInsert
 
         internal IReadOnlyList<(string fileName, string errorReason)> InvalidFiles { get; }
 
-        /// <summary>准备阶段读到的真实列数（不是计划目标列数）。</summary>
-        internal int OriginalColumnCount { get; }
+        /// <summary>
+        /// 写前捕获的可信普通行列形（三态）。执行器与新行恢复都以它为准，
+        /// 不再重新读取 <c>Table.Columns.Count</c>。
+        /// </summary>
+        internal TableColumnShapeSnapshot ColumnShape { get; }
+
+        /// <summary>准备阶段读到的真实列数（诊断字段，不是列形判定依据）。</summary>
+        internal int OriginalColumnCount => ColumnShape.ActualColumnCount ?? 0;
 
         internal BatchInsertColumnAction ColumnAction { get; }
 
@@ -63,18 +69,25 @@ namespace WordTools.Services.BatchInsert
     {
         internal BatchInsertPreparationSnapshot(
             IReadOnlyList<TableRowSnapshot> rows,
-            int tableColumnCount,
+            TableColumnShapeSnapshot columnShape,
             bool tableUsesFixedColumnWidth)
         {
             Rows = rows ?? throw new ArgumentNullException(nameof(rows));
-            TableColumnCount = tableColumnCount;
+            ColumnShape = columnShape ?? TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonRowNotCaptured);
             TableUsesFixedColumnWidth = tableUsesFixedColumnWidth;
         }
 
         /// <summary>按行号索引：第 i 个元素对应第 i+1 行；未读取的行用 null 占位。</summary>
         internal IReadOnlyList<TableRowSnapshot> Rows { get; }
 
-        internal int TableColumnCount { get; }
+        /// <summary>目标图片行的列形判定结果（三态）。</summary>
+        internal TableColumnShapeSnapshot ColumnShape { get; }
+
+        /// <summary>
+        /// 整表列数，仅供诊断与审计；**不得**用作列形判定依据
+        /// （混合宽度或含合并行的表格里它不可靠）。
+        /// </summary>
+        internal int TableColumnCount => ColumnShape.ActualColumnCount ?? 0;
 
         internal bool TableUsesFixedColumnWidth { get; }
     }
