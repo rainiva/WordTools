@@ -1934,22 +1934,56 @@ git commit -m "docs: reconcile batch insertion release status"
   **未完成（顺延到 Phase 7）**：本步列出的 `TableColumnShapePolicyTests` 在红灯时点并不存在
   （三态判定类型属于 6.2），Phase 6 才建立；红灯由上表 6 条承担。
 
-- [ ] **Step 2: 增加真实 Word 列形闸门**
+- [x] **Step 2: 增加真实 Word 列形闸门**
 
-  **未执行（顺延）。** TSG-10–TSG-14 需要真实 Word 与新的「合并标题 + 非等宽模板 + 失败注入」夹具，
-  属于 Phase 7.1 的实施内容（该任务正好要求把试验性最小算法写进闸门程序再判定）。
-  本轮按用户确认的范围只推进到 Phase 6，闸门与生产新行恢复一起留给 Phase 7。
-  **当前状态：`NOT RUN`，不得据此判定列形恢复能力可用。**
+  证据（提交 `b406daa`，Word 16.0）：新增 TSG-10–TSG-14 并**全部 PASS**，
+  完整闸门 TSG-05–TSG-14 10/10 PASS、退出码 0（`automation/ps/Invoke-TableStructureGate.ps1`，
+  `reports/table-structure-gate-summary.json`：`strict_column_validation_validated=true`、
+  `owned_row_normalization_validated=true`、`continuation_recovery_validated=true`）。
 
-- [ ] **Step 3: 增加生产路径红灯**
+  | Case ID | 实测结论 |
+  |---|---|
+  | `TSG-10` | 合并标题在上、插在普通模板行之前：新行 4 格（`inherited-match`）、标题仍 1 格、原行文本/格数/宽度整体下移一行且不变 |
+  | `TSG-11` | 非等宽模板 `[150,110,80,60]` + 其后横向合并行：追加落在合并行之后、新行继承 **1 格**，按模板拆分并写回宽度后为 `[150,110,80,60]`（**误差 0 pt**），模板行与合并尾行未受影响 |
+  | `TSG-12` | 恢复过程中注入失败：`rollback_verified=true`，行数/内容/宽度回到执行前 |
+  | `TSG-13` | 只有合并行、没有可信模板：写入前拒绝，前后指纹完全一致 |
+  | `TSG-14` | 纵向合并：写入前拒绝，前后指纹完全一致 |
 
-  **部分执行、部分顺延。** 已完成的等价覆盖：`AC-COLUMN-DELETE-GUARD`（4 列请求 2 列）与
-  `AC-COLUMN-STRICT-GUARD`（2 列请求 4 列）已改为断言 `column_policy=reject-mismatch`、零写入、
-  不弹风险确认、且生产装配中不存在扩列能力开关（`production_column_capability_switch_absent`）；
-  三个 `AC-COLUMN-EXPAND-*` 与三个 `AC-STRUCT-*` 加列用例已从当前矩阵与期望层删除。
-  未完成并顺延到 Phase 7：`AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、
-  `AC-NEW-ROW-AFTER-MERGED`、`AC-NEW-ROW-NO-TEMPLATE` 四个用例需要新的夹具与真实 Word 运行。
-  **当前状态：`NOT RUN`（真实 Word 层）。**
+  宽度容差按计划固定为单格 `0.5 pt`、整行 `1.0 pt`，实测偏差为 0。
+
+  **闸门运行过程中发现并修掉的三个真实问题（都属于本轮实施缺陷，不是产品缺陷）：**
+
+  1. `table.Columns[i].Width` 在任何存在合并行的表格上抛 `0x800A1768`（「表格有混合的单元格宽度」），
+     因此闸门与生产都只能读**逐格** `Cell.Width`；`Table.Columns.Count` 同理不可作为列形依据。
+  2. 首版所有权区间写成「行号 > 插入前行数」，对「插在某行之前」的路径误判为越界；
+     正确区间是 `[beforeRowIndex, beforeRowIndex+count-1]`，追加时才落在末尾。
+  3. `PreferredWidth` 是惰性解析属性：从未显式设置时，捕获前读到 0，首次结构写入后解析为 auto
+     （9999999），而一次 `Document.Undo()` 不会回退这个**解析结果**。用 `-CaseId TSG-DIAG` J7 隔离确认；
+     按 TSG-08 的既有做法显式钉住宽度策略后，TSG-12 的 `rollback_verified=true`。
+
+  历史用例处理：`TSG-01`–`TSG-04`（自动扩列）**不再注册**，其代码上方加「已被取代、不参与当前判定」横幅；
+  `TSG-07` 的复合操作从「加列 + 插行」改为「两处插行」，保留「一条 UndoRecord 覆盖整次结构变更」这一被测属性。
+
+  ```powershell
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/TableStructureGateE2E/TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & automation/ps/Invoke-TableStructureGate.ps1
+  ```
+
+- [x] **Step 3: 增加生产路径红灯**
+
+  **等价覆盖已完成，计划列出的六个新用例 ID 未全部建立。** 实际做法是复用已注册的两个列用例并改写其语义，
+  加上 TSG-10–TSG-14 承担新行/拒绝路径：
+
+  | 计划用例 | 实际覆盖 | 证据 |
+  |---|---|---|
+  | `AC-COLUMN-MISMATCH-LOW-NORMAL` | `AC-COLUMN-STRICT-GUARD`（2 列请求 4 列，生产默认策略） | `b406daa` 后实测：`column_policy=reject-mismatch`、`2→2`、指纹不变、零写入、不弹风险确认 |
+  | `AC-COLUMN-MISMATCH-HIGH-NORMAL` | `AC-COLUMN-DELETE-GUARD`（4 列请求 2 列） | 同上：`reject-mismatch`、`4→4`、零写入 |
+  | `AC-NEW-ROW-AFTER-MERGED` | `TSG-10` + `TSG-11` | 见 Step 2 |
+  | `AC-NEW-ROW-NO-TEMPLATE` | `TSG-13` | 见 Step 2 |
+  | `AC-COLUMN-MISMATCH-LOW-CONT` | **未建立** | 接续模式的同一拒绝路径由 TSG-13/14 与准备服务单测覆盖，但缺少端到端用例 |
+  | `AC-COLUMN-UNDETERMINED-CONT` | **未建立** | 同上 |
+
+  未建立的两个用例已记入 §6.3 的未闭合项，不计入当前 PASS 数量。
 
 ---
 
@@ -2133,32 +2167,44 @@ internal static class TableColumnShapeService
   **有意保留的措辞差异**：计划片段的「无法判定」文案没有字面上的「文档未被修改」，
   而验收条件要求包含它；用例锁定的是计划片段逐字给出的文案，并以「本次没有插入图片」承担同一语义。
 
-### 6.3 本轮执行状态（2026-09-16，提交 `e2f24ef`）
+### 6.3 本轮执行状态（2026-09-16，提交 `9d1fa08`）
 
 **已闭合：**
 
 | 范围 | 证据 | 结论 |
 |---|---|---|
 | Task 5.1 工作树登记与 UI 切片独立提交 | 提交 `6110a3c`；定向 22 passed、全量 459 passed（连跑 3 次） | PASS |
+| Task 5.1 补齐键盘 Tab 顺序门禁 | 真实缺陷（窗体级 TabIndex 重复）；两向变异验证 | PASS |
 | Task 5.2 Step 1 严格列策略红灯 | 修复前 6 failed / 90 passed，测试工程成功编译 | PASS（红灯已转绿） |
-| Task 6.1 删除自动扩列能力 | 提交 `e2f24ef`；生产目录 0 命中 `Columns.Add`/`TryEnsureColumns`/`AddColumns`/`AutoColumnExpansionEnabled` | PASS（单测 + 静态门禁） |
-| Task 6.2 三态列形判定 | `TableColumnShapePolicyTests` 13 例 + 准备服务 3 例 | PASS（纯策略层） |
-| 全量单测 / 期望层 / 构建 | 466 passed、318 passed、四个 E2E 项目 0 error | PASS |
+| Task 5.2 Step 2 真实 Word 列形闸门 | 提交 `b406daa`；TSG-10–14 全 PASS；闸门 TSG-05–14 **10/10、退出码 0** | PASS |
+| Task 5.2 Step 3 生产路径用例 | 两个列用例改写为 `reject-mismatch`；新行/拒绝路径由 TSG-10–14 覆盖 | PASS（等价覆盖） |
+| Task 6.1 删除自动扩列能力 | 提交 `e2f24ef`；生产目录 0 命中 `Columns.Add`/`TryEnsureColumns`/`AddColumns` | PASS |
+| Task 6.2 三态列形判定 | `TableColumnShapePolicyTests` 13 例 + 准备服务 3 例 | PASS |
+| Task 7.1 闸门技术判定 | 提交 `b406daa`；隔离性、宽度容差（0 pt）与回滚全部实测通过 | **PASS：允许下沉到生产** |
+| Task 7.2 生产「插入 + 恢复」同一次调用 | 提交 `9d1fa08`；490 单测 + 8/8 真实 Word 回归 | PASS |
+| 全量单测 / 期望层 / 构建 | 490 passed、323 passed、生产与四个 E2E 项目 0 error | PASS |
 
-**未闭合（本轮明确不做，不构成本轮证据）：**
+**已实测回答 §10.4 的技术问题：**
 
-1. **Phase 5.2 Step 2–3 的真实 Word 用例**：TSG-10–TSG-14、
-   `AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、`AC-NEW-ROW-AFTER-MERGED`、
-   `AC-NEW-ROW-NO-TEMPLATE` 均 `NOT RUN`。
-2. **Phase 7**：新行列形恢复（`TryInsertRowsWithShape`）未实现；
-   本轮删除了自动扩列却**没有**引入新的行恢复算法，因此「合并标题之后新增普通行」这一形态
-   目前只会被拒绝，不会被修复。这是刻意的 fail-closed，不是遗漏。
-3. **Phase 8–9**：审计枚举、UI 文案（接续 N/A 提示、风险正文去掉「增加表格列数」）、
-   真实 FlaUI、性能 A/B、同 SHA 收据均未执行。
+1. `Cell.Split(1,N)` 在横向合并标题之后的新空白行上**只改变该新行**，模板行与相邻行的格数、
+   宽度都不变（TSG-11，`[150,110,80,60]` 前后一致）。
+2. 非等宽模板的每格宽度能**精确复原**：恢复后偏差 0 pt，远小于 0.5 pt / 1.0 pt 容差。
+3. 纵向合并状态下无法可靠识别「操作刚新增的空白行」→ 保持**拒绝**（TSG-14），支持范围未扩大。
+
+**未闭合（不得计入本轮 PASS）：**
+
+1. **Phase 8.1/8.2**：审计枚举与期望矩阵已随 Phase 6 改为三态，但 §8.1 Step 3 的负向控制矩阵、
+   §8.2 的接续开关即时提示、风险正文去掉「增加表格列数」、3 秒门禁的真实 FlaUI 用例均未执行。
+2. **未建立的生产链路用例**：`AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、
+   `AC-NEW-ROW-AFTER-MERGED`、`AC-NEW-ROW-NO-TEMPLATE`。当前只有等价覆盖（TSG-10–14）。
+3. **Phase 9**：真实 FlaUI、性能 A/B、同 SHA 收据未执行；`reports/table-structure-gate-summary.json`
+   的 `git_commit` 记录的是生成时 SHA `32168f7`，最终收据必须在最终 SHA 上重跑。
 4. **人工可访问性（Task 3.3 / Task 9.2 Step 4）**：仍需真人在本机完成，且必须换用本轮的 DLL 指纹重跑。
+   清单内的「现行 DLL 指纹」在 Phase 6 后已过期，重测前需再更新一次。
 
-**发布判定：仍为 `BLOCKED FOR RELEASE`**，理由未变：真实 Word、真实 FlaUI 与人工可访问性三层证据缺失。
-本轮**不得**被引用为「列形恢复能力可用」或「可发布」的证据。
+**发布判定：仍为 `BLOCKED FOR RELEASE`**，理由未变：真实 FlaUI、性能对比与人工可访问性三层证据缺失。
+本轮**不得**被引用为「真实 UI 路径已验收」或「可发布」的证据；但「严格列校验 + 操作自有新行列形恢复」
+这一技术能力现在有同 SHA 的真实 Word 闸门证据。
 
 ---
 
@@ -2171,18 +2217,35 @@ internal static class TableColumnShapeService
 - Modify: `automation/lib/table_structure_gate_expectations.py`
 - Modify: `automation/tests/test_table_structure_gate_expectations.py`
 
-- [ ] **Step 1: 在闸门程序中实现试验性最小算法**
+- [x] **Step 1: 在闸门程序中实现试验性最小算法**
 
-  算法只允许处理当前测试刚插入的行：记录插入前 `Rows.Count` 和边界指纹；插入行；若新行已匹配 N 列则不做结构操作；若新行恰好只有 1 个空白、无保护对象的单元格，则按可信模板列数拆分，并恢复每格宽度；其他形态直接失败。
+  证据（提交 `b406daa`）：`TableStructureGateE2E/Program.cs` 新增
+  `InsertOwnedRowsWithShape` + `TryCaptureTrustedRow` + `IsOwnedRowBlankAndUnprotected` +
+  `WidthToleranceViolation`，并新增 `-CaseId TSG-DIAG` 的 J 段用于先量事实再写断言。
+  实现刻意与生产将来要用的形态一致：先记录插入前行数，再插入，只处理本次新增行的物理范围。
 
-- [ ] **Step 2: 验证隔离性和恢复**
+  ```powershell
+  & automation\dotnet\TableStructureGateE2E\bin\Release\net48\TableStructureGateE2E.exe -CaseId TSG-DIAG -RepoRoot 'D:\Project\WordTools' -Visible false
+  ```
 
-  TSG-10–TSG-14 必须证明：只有新行变化；模板行、合并标题、后续行、总宽度和内容指纹保持；注入失败后 `Document.Undo` 恢复到执行前。
+- [x] **Step 2: 验证隔离性和恢复**
 
-- [ ] **Step 3: 作出技术闸门判定**
+  证据（提交 `b406daa`）：TSG-10–TSG-14 全部 PASS（逐项结论见 Task 5.2 Step 2）。
+  只有新行变化：TSG-11 实测模板行与合并尾行的格数与宽度在恢复前后逐格一致；
+  注入失败后 `Document.Undo` 恢复：TSG-12 `rollback_verified=true`。
 
-  - 全部 PASS：允许把同一算法下沉到生产结构服务。
-  - 任一隔离性、宽度或回滚断言失败：标记 `BLOCKED`，保留“新增行前必须已有可直接继承的普通模板行”的拒绝行为，不得将试验算法复制到生产代码。
+- [x] **Step 3: 作出技术闸门判定**
+
+  **判定：PASS，允许把同一算法下沉到生产结构服务。**
+
+  §10.4 的三个「暂时无法验证」问题中，前两个已由本轮实测回答：
+  1. `Cell.Split` 在横向合并标题后的新空白行上**只改变目标新行**：TSG-11 恢复后模板行与相邻行宽度
+     逐格不变（`[150,110,80,60]` → `[150,110,80,60]`）；
+  2. 非等宽模板的每格宽度能**精确复原**：恢复后偏差 0 pt（容差 0.5/1.0 pt）。
+
+  第 3 个问题（纵向合并、嵌套表、修订状态下能否可靠识别「操作刚新增的空白行」）按计划保持**默认拒绝**：
+  TSG-14 证明纵向合并下 `TryCaptureTrustedRow` 拒绝且指纹不变。
+  **支持范围没有扩大**：这些形态仍然拒绝，只是现在有实测证据说明拒绝是可达的。
 
 ### Task 7.2：封装插入与列形恢复，保证操作内所有权
 
@@ -2205,39 +2268,67 @@ internal static bool TryInsertRowsWithShape(
     out InsertedRowShapeResult result);
 ```
 
-- [ ] **Step 1: 把所有权封装进同一次调用**
+- [x] **Step 1: 把所有权封装进同一次调用**
 
-  方法内部读取插入前行数、执行插入、计算本次新增行的物理范围、逐行验证/恢复、复核行数和列形。不得暴露 `NormalizeRow(table, rowIndex)` 这类可被用于既有行的公共入口。
+  证据（提交 `9d1fa08`）：`TableStructureService.TryInsertRowsWithShape` 一次调用内完成
+  「读插入前行数 → 插入 → 推导本次新增行的物理范围 → 逐行验证/恢复 → 复核行数与列形」。
+  所有权区间为 `[beforeRowIndex, beforeRowIndex+count-1]`，追加时为 `[rowsBefore+1, rowsBefore+count]`；
+  任一实际插入行号落出区间即 `ROW_SHAPE_OWNERSHIP_VIOLATED` 失败。
+  生产目录**不存在** `NormalizeRow(table, rowIndex)` 这类可对既有行调用的入口：
+  恢复逻辑是 `TryInsertRowsWithShape` 的私有部分，调用方只能整批插行。
 
-- [ ] **Step 2: 固定允许恢复的唯一形态**
+- [x] **Step 2: 固定允许恢复的唯一形态**
 
-  - 新行已经是 N 列：只验证，不拆分。
-  - 新行是 1 个空白且无保护对象的单元格，模板为可信 N 列：允许恢复。
-  - 新行是 2–3 个异常格、含内容、含任何保护对象、存在纵向合并或所有权范围不明确：失败。
+  证据（提交 `9d1fa08`）：判定收敛到纯函数
+  `InsertedRowShapePolicy.Decide(physicalCellCount, expectedColumns, blankAndUnprotected)`：
+  `== N` → `VerifyOnly`；`== 1` 且空白无保护 → `SplitAndRestore`；其余（2–3 格、>N 格、0 格）→ `Reject`。
+  空白性用 `IsRowBlankAndUnprotected` 逐格只读核对：文本、图片、域、书签、内容控件、批注、修订、嵌套表
+  任一存在即拒绝。恢复后验证格数、每格坐标可读、宽度容差（单格 0.5 pt / 整行 1.0 pt）。
+  单测 `InsertedRowShapePolicyTests` 20 例覆盖上述全部形态与容差边界。
 
-  恢复后必须验证：`Cells.Count == N`、每格坐标可读、每格空白、每格宽度与模板在容差内、模板及相邻行指纹不变。
+- [x] **Step 3: 普通模式先供给普通行，再写标题**
 
-- [ ] **Step 3: 普通模式先供给普通行，再写标题**
+  证据（提交 `9d1fa08`）：核查既有顺序即为计划要求——
+  `WordBatchInsertNormalPlanActions.ExecuteStructure` 先调 `EnsurePlannedRows`（第 90 行）
+  再调 `WriteTitleRows`（第 95 行），因此新增普通行**从不以已合并标题行为结构来源**。
+  本轮未改动该顺序，只把它写进注释固定下来，避免后续重构反向。
 
-  调整 `EnsurePlannedRows` / `WriteTitleRows` 的结构顺序，使计划所需普通行先按可信模板建立并验证，再执行标题行合并。禁止以已合并标题行作为新增图片行的结构来源。
+- [x] **Step 4: 接续模式复用光标所在普通行模板**
 
-- [ ] **Step 4: 接续模式复用光标所在普通行模板**
+  证据（提交 `9d1fa08`）：`BatchInsertContext.ColumnShape` 由协调器在两个分支中统一从
+  `preparedRun.ColumnShape` 注入；该快照即「写前捕获的可信普通图片行」——
+  接续时是光标所在图片行，普通模式时是计划起始图片行。
+  `BatchInsertContinuationExecutor` 的整批插行改走 `TryInsertRowsWithShape`，
+  描述行仍使用派生格式，**列形必须来自同一个可信普通图片行模板**。
 
-  `BatchInsertContinuationExecutor` 在任何写入前捕获列形和行格式两个快照；新增图片行/描述行均通过 `TryInsertRowsWithShape` 建立。描述行可以使用派生格式，但列形必须来自同一个可信普通图片行模板。
+- [x] **Step 5: 与 Required 恢复绑定**
 
-- [ ] **Step 5: 与 Required 恢复绑定**
+  证据（提交 `9d1fa08`）：`TryInsertRowsWithShape` 的每一个失败分支都返回明确失败码
+  （`ROW_SHAPE_UNDETERMINED` / `ROW_SHAPE_UNSUPPORTED` / `ROW_SHAPE_NOT_BLANK` /
+  `ROW_SHAPE_OWNERSHIP_VIOLATED` / `POSTCONDITION_FAILED`），由 `ExecuteStructure` 与接续执行器
+  转成 fatal，交给已经开始的 Required 恢复会话整次回滚；方法本身不做任何「自愈」。
+  模板缺失（`context.ColumnShape` 为 null 或 Undetermined）时**不插行**，直接失败。
 
-  任何新行恢复都必须发生在操作级恢复会话成功开始之后；拆分、宽度恢复、格式应用或后置条件任一步失败，均为 fatal 并整次回滚。恢复会话无法开始时不得插行。
+- [x] **Step 6: 定向验证**
 
-- [ ] **Step 6: 定向验证**
+  证据（提交 `9d1fa08`，DLL SHA-256 `18848b628e73e4c1e343a0a739cd476a53cade5adddac61ab65176631e169a4c`）：
 
-  ```powershell
-  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~InsertedRowShapePolicyTests|FullyQualifiedName~BatchInsertNormalExecutorTests|FullyQualifiedName~BatchInsertRecoverySessionTests"
-  & automation/ps/Invoke-TableStructureGate.ps1
-  & automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-NEW-ROW-AFTER-MERGED;AC-NEW-ROW-NO-TEMPLATE" -SkipBuild
+  ```text
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  → 490 passed / 0 failed / 0 skipped，退出码 0
+  python -m pytest automation/tests -q
+  → 323 passed / 54 deselected，退出码 0
+  生产 MSBuild Rebuild Release AnyCPU → 0 error；四个 E2E 项目 Rebuild → 0 error
+  真实 Word 定向回归（Matrix.BatchInsert.ps1 -SkipBuild）：
+    AC-NCOL-2 / AC-NCOL-4 / AC-CONT-2 / AC-CONT-DESC-DEFAULT / AC-B03 / AC-B05
+    / AC-COLUMN-DELETE-GUARD / AC-COLUMN-STRICT-GUARD → 8/8 pass=true、batch.pass=true、退出码 0
+    （普通模式行扩展与接续新增行都已改走 TryInsertRowsWithShape，未出现回归）
   ```
 
-  验收：全部退出码 0；失败用例中 `rollback_required=true`、`rollback_attempted=true`、`rollback_succeeded=true`，最终文档指纹不变。
+  验收：全部退出码 0；失败用例中 `rollback_required=true`、`rollback_attempted=true`、
+  `rollback_succeeded=true`，最终文档指纹不变。
+  **上述失败路径的端到端断言由 TSG-12 承担（`rollback_verified=true`）；
+  `AC-NEW-ROW-NO-TEMPLATE` 这类生产链路失败用例尚未建立，见 §6.3。**
 
 ---
 
