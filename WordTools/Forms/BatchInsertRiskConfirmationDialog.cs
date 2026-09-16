@@ -16,12 +16,45 @@ namespace WordTools.Forms
     /// - 倒计时状态由纯状态机 <see cref="BatchInsertRiskConfirmationState"/> 承载，
     ///   窗体只负责在窗口激活时按短周期推进虚拟 elapsed（不使用真实 Sleep）。
     /// - 接续模式与普通模式的正文语义不同：普通模式不得承诺「不覆盖」或「撤销本次接续」。
+    /// - 版式（窗口尺寸、正文高度、按钮宽度）全部由实测文本尺寸推导：
+    ///   固定像素 + 字体差异会把正文裁成半句、把倒计时按钮裁成「请阅读以上」。
     /// </summary>
     public sealed class BatchInsertRiskConfirmationDialog : Form
     {
         private const int TimerIntervalMs = 100;
 
+        /// <summary>正文与标题的左右内边距。</summary>
+        private const int HorizontalPadding = 20;
+
+        /// <summary>按钮高度。</summary>
+        private const int ButtonHeight = 34;
+
+        /// <summary>按钮之间的距离，以及按钮到窗体右边距。</summary>
+        private const int ButtonGap = 8;
+
+        /// <summary>按钮文字左右留白，用于把文案宽度换算成按钮宽度。</summary>
+        private const int ButtonTextPadding = 24;
+
+        /// <summary>窗口客户区宽度。正文在此宽度内自动折行，窗口不随长文案横向膨胀。</summary>
+        private const int ClientWidth = 560;
+
+        /// <summary>标题顶边距、标题与正文、正文与按钮、按钮与底边的垂直间距。</summary>
+        private const int TitleTop = 18;
+        private const int TitleBodyGap = 8;
+        private const int BodyButtonsGap = 14;
+        private const int ButtonsBottomMargin = 20;
+
+        /// <summary>窗体高度的保守下界；正文折行更多时自动变高，不会截断。</summary>
+        private const int MinimumClientHeight = 300;
+
         private static readonly TimeSpan RequiredFocusedTime = TimeSpan.FromSeconds(3);
+
+        /// <summary>
+        /// 主按钮的最宽文案。倒计时文案比就绪文案长，按钮宽度必须按最宽的那个算，
+        /// 否则会出现「请阅读以上…」被按钮右边界裁掉、用户只看到半句话的情况。
+        /// </summary>
+        private static readonly string WidestPrimaryButtonText =
+            string.Format("请阅读以上说明（{0}）", (int)Math.Ceiling(RequiredFocusedTime.TotalSeconds));
 
         private readonly BatchInsertRiskConfirmationState _state;
         private readonly BatchInsertRiskSummary _summary;
@@ -29,6 +62,8 @@ namespace WordTools.Forms
         private readonly System.Windows.Forms.Timer _timer;
         private Button _primaryButton;
         private Button _secondaryButton;
+        private Font _titleFont;
+        private Font _bodyFont;
 
         public BatchInsertRiskConfirmationDialog(BatchInsertRiskSummary summary)
         {
@@ -45,13 +80,23 @@ namespace WordTools.Forms
         /// <summary>主按钮当前是否可用。</summary>
         public bool CanConfirm => _state.CanConfirm;
 
+        /// <summary>
+        /// 版式交给 WinForms 自己量，不在本文件里用固定像素猜尺寸。
+        ///
+        /// 历史缺陷（两轮）：第一轮写死 560×300 + 固定高 150 的正文，正文第 4 行被裁成半句；
+        /// 第二轮改成自行 MeasureText 推算，但在高 DPI 机器上「测量时的可用宽度」与
+        /// 「实际渲染的折行宽度」不一致，正文和按钮文字依然被截断。
+        ///
+        /// 现在改为：正文标签 AutoSize + 固定最大宽度（由 WinForms 用当前 DPI 的真实字体折行），
+        /// 按钮用 PreferredSize 定宽（按最宽文案），窗体高度在 OnShown 里按实测排版结算。
+        /// 这样任何 DPI、字体回退或字体替换下都不会出现半截文字。
+        /// </summary>
         private void InitializeComponent()
         {
             SuspendLayout();
 
             AutoScaleMode = AutoScaleMode.Font;
             Text = "请确认表格调整";
-            ClientSize = new Size(560, 300);
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = false;
             MaximizeBox = false;
@@ -59,14 +104,23 @@ namespace WordTools.Forms
             ShowInTaskbar = false;
             TopMost = true;
 
+            _titleFont = new Font(Font.FontFamily, 11.5F, FontStyle.Bold);
+            _bodyFont = new Font(Font.FontFamily, 9.5F, FontStyle.Regular);
+
+            string bodyText = BuildBodyText(_summary);
+            int bodyWidth = ClientWidth - HorizontalPadding * 2;
+
+            // 高度先给保守下界，OnShown 再按实际折行结算（标签 AutoSize 后高度才是准的）。
+            ClientSize = new Size(ClientWidth, MinimumClientHeight);
+
             var lblTitle = new Label
             {
                 Name = "lblRiskTitle",
                 AccessibleName = "风险提示标题",
                 Text = "这次操作会调整表格",
-                Location = new Point(20, 18),
-                Size = new Size(ClientSize.Width - 40, 28),
-                Font = new Font(Font.FontFamily, 11.5F, FontStyle.Bold),
+                Location = new Point(HorizontalPadding, TitleTop),
+                AutoSize = true,
+                Font = _titleFont,
                 ForeColor = Color.FromArgb(150, 60, 20),
                 TextAlign = ContentAlignment.MiddleLeft
             };
@@ -76,22 +130,30 @@ namespace WordTools.Forms
             {
                 Name = "lblRiskBody",
                 AccessibleName = "风险提示正文",
-                Text = BuildBodyText(_summary),
-                Location = new Point(20, 56),
-                Size = new Size(ClientSize.Width - 40, 150),
-                Font = new Font(Font.FontFamily, 9.5F, FontStyle.Regular),
+                Text = bodyText,
+                Location = new Point(HorizontalPadding, TitleTop + lblTitle.PreferredHeight + TitleBodyGap),
+                // 关键：AutoSize 让 WinForms 按当前 DPI 的真实字体折行算高度；
+                // 固定最大宽度保证正文只纵向增长，不把窗口横向撑开。
+                AutoSize = true,
+                MaximumSize = new Size(bodyWidth, 0),
+                Font = _bodyFont,
                 ForeColor = Color.FromArgb(60, 60, 60),
                 TextAlign = ContentAlignment.TopLeft
             };
             Controls.Add(lblBody);
 
+            // 按钮宽度按最宽文案定；主按钮文案在倒计时期间只会变短，不会变长，
+            // 因此按最宽的那一条定宽即可，整个倒计时过程都不会被截断。
+            int primaryWidth = MeasureButtonWidth(WidestPrimaryButtonText, Font);
+            int secondaryWidth = MeasureButtonWidth(_state.SecondaryButtonText, Font);
+
+            // 先加次按钮、后加主按钮：主按钮是默认焦点与主操作，应在两者重叠时压在最上层。
             _secondaryButton = new Button
             {
                 Name = "btnRiskBack",
                 AccessibleName = "返回检查",
                 Text = _state.SecondaryButtonText,
-                Size = new Size(120, 34),
-                Location = new Point(ClientSize.Width - 300, ClientSize.Height - 60),
+                Size = new Size(secondaryWidth, ButtonHeight),
                 Enabled = _state.SecondaryButtonEnabled,
                 DialogResult = DialogResult.Cancel
             };
@@ -105,18 +167,26 @@ namespace WordTools.Forms
                 AccessibleName = _state.PrimaryButtonText,
                 AccessibleDescription = "风险确认主按钮",
                 Text = _state.PrimaryButtonText,
-                Size = new Size(160, 34),
-                Location = new Point(ClientSize.Width - 172, ClientSize.Height - 60),
+                Size = new Size(primaryWidth, ButtonHeight),
                 Enabled = _state.CanConfirm,
                 DialogResult = DialogResult.None
             };
             _primaryButton.Click += PrimaryButton_Click;
             Controls.Add(_primaryButton);
 
+            // 正文在 OnShown 里才定高，这里用 Anchor 把按钮钉在右下角，
+            // 正文变高时按钮自动随之下移，不需要再手工重排。
+            _primaryButton.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+            _secondaryButton.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+
+            LayoutRiskDialog(lblBody, lblTitle);
+
             AcceptButton = _primaryButton;
             CancelButton = _secondaryButton;
 
             _timer.Tick += Timer_Tick;
+            // 只在窗口真正被激活时起表、失焦即停表：这就是「累计前台时间」的实现，
+            // 失焦期间的时间天然不计入倒计时。
             Activated += (sender, args) => _timer.Start();
             Deactivate += (sender, args) => _timer.Stop();
             FormClosed += (sender, args) => _timer.Stop();
@@ -125,11 +195,88 @@ namespace WordTools.Forms
         }
 
         /// <summary>
-        /// 只有窗口处于激活状态时 Timer 才会运行，因此失焦时间天然不计入倒计时。
+        /// 按「标题实测高 + 正文实测高」结算窗体高度并把按钮摆到正文下方，
+        /// 去掉固定高度留下的空白，同时保证正文一行都不被裁掉。
+        /// </summary>
+        private void LayoutRiskDialog(Label body, Label title)
+        {
+            SuspendLayout();
+
+            int bodyTop = TitleTop + title.PreferredHeight + TitleBodyGap;
+            body.Location = new Point(HorizontalPadding, bodyTop);
+
+            int buttonsTop = bodyTop + body.Height + BodyButtonsGap;
+            int buttonsBottom = buttonsTop + ButtonHeight + ButtonsBottomMargin;
+
+            // 先定高度，让 Anchor 在尺寸变化时把按钮带到右下角，再按结算值精修位置。
+            ClientSize = new Size(ClientSize.Width, Math.Max(MinimumClientHeight, buttonsBottom));
+
+            int right = ClientSize.Width - HorizontalPadding;
+            _primaryButton.Location = new Point(right - _primaryButton.Width, ClientSize.Height - ButtonsBottomMargin - ButtonHeight);
+            _secondaryButton.Location = new Point(
+                _primaryButton.Left - ButtonGap - _secondaryButton.Width,
+                _primaryButton.Top);
+
+            ResumeLayout(true);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            LayoutRiskDialog((Label)Controls["lblRiskBody"], (Label)Controls["lblRiskTitle"]);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_titleFont != null)
+                {
+                    _titleFont.Dispose();
+                    _titleFont = null;
+                }
+
+                if (_bodyFont != null)
+                {
+                    _bodyFont.Dispose();
+                    _bodyFont = null;
+                }
+
+                if (_timer != null)
+                {
+                    _timer.Dispose();
+                }
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>
+        /// 按钮宽度 = 文案实测宽度 + 左右留白。主按钮文案在倒计时期间只会变短，
+        /// 因此按最宽的那一条定宽，整个倒计时过程都不会被按钮边界裁掉。
+        /// </summary>
+        private static int MeasureButtonWidth(string text, Font font)
+        {
+            int textWidth = TextRenderer.MeasureText(
+                text ?? string.Empty,
+                font,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding).Width;
+
+            return textWidth + ButtonTextPadding;
+        }
+
+        /// <summary>
+        /// 只有窗口仍持有焦点时 Timer 才会推进，因此失焦时间天然不计入倒计时。
+        ///
+        /// 判据必须是 <see cref="Control.ContainsFocus"/> 而不是 <see cref="Control.Focused"/>：
+        /// 对话框打开后焦点落在第一个可聚焦子控件（主按钮）上，窗体的 Focused 为 false
+        /// 而 ContainsFocus 为 true。用 Focused 会让定时器在第一次 Tick 就自我停表，
+        /// 主按钮永远停在「请阅读以上说明（3）」——正是用户看到的「卡在该界面」。
         /// </summary>
         private void Timer_Tick(object sender, EventArgs e)
         {
-            if (!Focused)
+            if (!ContainsFocus)
             {
                 _timer.Stop();
                 return;

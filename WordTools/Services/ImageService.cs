@@ -4,6 +4,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Word;
+// 显式消歧（与本仓库 BatchInsertRiskConfirmationDialog 里 System.Threading.Timer 的处理同理）：
+// 在有隐式 using 的宿主工程（如 WordTools.Tests）里，Range 会与 System.Range、
+// Application 会与 System.Windows.Forms.Application 撞名。
+using Application = Microsoft.Office.Interop.Word.Application;
+using Range = Microsoft.Office.Interop.Word.Range;
 
 namespace WordTools.Services
 {

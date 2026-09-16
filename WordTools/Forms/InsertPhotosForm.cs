@@ -60,7 +60,20 @@ namespace WordTools.Forms
         private ToolTip _toolTip;
         private int _removeNumberPrefixRowTop;
         private bool _removeNumberPrefixRowVisible = true;
-        private List<Control> _controlsBelowRemoveNumberPrefixRow;
+        private int _hintTop;
+        private int _hintExpandedZoneBottom;
+        private int _hintCollapsedGap;
+        private int _hintExpandedGap;
+        // 构造期各行是按「提示展开 + 序号行可见」排布的，因此初值必须是 true：
+        // 否则 ApplyRowLayout 会以为「已经是收起态」而跳过收放，留下一整块空白。
+        private bool _hintExpanded = true;
+        // 建立基准时提示标签的折行高度。窗口显示后 AutoSize 算出的才是真实值，
+        // 与构造期不一致时必须整体校正基准，否则提示占位与下面的行会差一个高度差。
+        private int _hintBaselineHeight;
+        private Dictionary<Control, int> _baseTops;
+        // 「去除文件名前序号」行**下方**的控件基准：只有它们随该行的隐藏/显示上下移动，
+        // 该行上方的行（最小高度、图片描述等）不受影响。
+        private Dictionary<Control, int> _removePrefixBaseTops;
 
         private int S(int value)
         {
@@ -164,15 +177,165 @@ namespace WordTools.Forms
             // 按钮在选项行之后才创建，因此这里再套用一次联动状态。
             UpdateContinueFromCursorState();
 
-            _controlsBelowRemoveNumberPrefixRow = Controls.Cast<Control>()
-                .Where(c => c != chkRemoveNumberPrefix && c.Location.Y > _removeNumberPrefixRowTop)
-                .ToList();
-
             AcceptButton = btnInsertFromFolder;
             CancelButton = btnCancel;
 
-            ClientSize = new Size(FORM_WIDTH, currentTop + MARGIN);
+            // 此时窗体仍按「提示展开 + 序号行可见」排布，正好作为所有行收放的共同基准。
+            CaptureContinueHintBaseline();
+
+            // 一次性结算：接续提示是否展开、序号行是否隐藏都从同一份基准重算。
+            ApplyRowLayout();
+
+            // 高度不在这里按 Visible 累加：子控件在窗口显示前一律报告 Visible=false，
+            // 那样会把窗体压成一条。窗体高度统一由 MeasureContentHeight 按控件坐标推出，
+            // 并在 OnLoad（窗口已显示、标签折行高度已确定）再校正一次。
             ResumeLayout(false);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+
+            // 窗口已可见，此时提示标签的 Height 才是当前 DPI / 字体下真实的折行高度。
+            // 与构造期基准不一致时先整体校正基准，再按当前状态重新结算一次。
+            int realHeight = lblContinueHint.Height;
+            if (_baseTops != null && realHeight != _hintBaselineHeight)
+            {
+                RebaselineContinueHint(realHeight - _hintBaselineHeight);
+            }
+
+            ApplyRowLayout();
+        }
+
+        /// <summary>
+        /// 行收放的统一结算：**所有**会随状态增减的行都从构造期基准重算位置。
+        ///
+        /// 基准 = 提示展开 + 「去除文件名前序号」行可见时的布局。两个收放状态各管一段：
+        /// 提示收起时其下方的行整体收回「提示高度 + 间距差」；序号行隐藏时只有**它下方**的行
+        /// 收回一整行（它上方的「最小高度」「图片描述」不动）。
+        ///
+        /// 不能用增量平移，也不能按控件当前的 Y 判断「谁在下面」：提示区收放已经先把行移动过，
+        /// 实时 Y 判断会漏掉序号行下面的所有行，那一行的占位就永远留在窗体上
+        /// （表现为「图片描述」与「自动编号」之间空出一整行）。
+        /// </summary>
+        private void ApplyRowLayout()
+        {
+            if (_baseTops == null)
+            {
+                return;
+            }
+
+            _hintExpanded = chkContinueFromCursor.Checked;
+
+            int hintShift = _hintExpanded
+                ? 0
+                : -(lblContinueHint.Height + _hintExpandedGap - _hintCollapsedGap);
+            int removePrefixShift = _removeNumberPrefixRowVisible ? 0 : -LINE_SPACING;
+
+            SuspendLayout();
+
+            // 提示是勾选框的附注，两个间距都要小（见 CreateLayoutOptionsRow）。
+            lblContinueHint.Visible = _hintExpanded;
+            lblContinueHint.Location = new DrawingPoint(
+                lblContinueHint.Left,
+                _hintTop + (_hintExpanded ? _hintExpandedGap : _hintCollapsedGap));
+
+            foreach (var entry in _baseTops)
+            {
+                int shift = hintShift;
+                if (_removePrefixBaseTops.ContainsKey(entry.Key))
+                {
+                    shift += removePrefixShift;
+                }
+
+                entry.Key.Top = entry.Value + shift;
+            }
+
+            int height = MeasureContentHeight();
+            if (ClientSize.Height != height)
+            {
+                ClientSize = new Size(ClientSize.Width, height);
+            }
+
+            ResumeLayout(true);
+        }
+
+        /// <summary>
+        /// 记录构造期（提示展开、「去除文件名前序号」行可见）的基准 Y 坐标。
+        /// 之后每次收放都从这些基准值重算，而不是在当前位置上做增减——
+        /// 增量平移只要有一处漏算就会累积漂移，最终表现为「收起后仍留一大块空白」。
+        /// </summary>
+        private void CaptureContinueHintBaseline()
+        {
+            _hintExpandedZoneBottom = _hintTop + _hintExpandedGap + lblContinueHint.Height;
+            _hintBaselineHeight = lblContinueHint.Height;
+            _baseTops = new Dictionary<Control, int>();
+            _removePrefixBaseTops = new Dictionary<Control, int>();
+            foreach (Control control in Controls)
+            {
+                if (ReferenceEquals(control, lblContinueHint))
+                {
+                    continue;
+                }
+
+                if (control.Top >= _hintExpandedZoneBottom)
+                {
+                    _baseTops[control] = control.Top;
+                }
+
+                // 严格在序号行下方：该行自身的勾选框留在原位（本来就不可见）。
+                if (control.Top > _removeNumberPrefixRowTop)
+                {
+                    _removePrefixBaseTops[control] = control.Top;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 显示后标签折行高度与构造期基准不符时，把基准整体平移同样的差值。
+        /// 基准里记录的控件都在「展开」态下，平移后重新收放即可保持一致。
+        /// </summary>
+        private void RebaselineContinueHint(int delta)
+        {
+            _hintExpandedZoneBottom += delta;
+            _hintBaselineHeight += delta;
+            _baseTops = ShiftBaselineTops(_baseTops, delta);
+            _removePrefixBaseTops = ShiftBaselineTops(_removePrefixBaseTops, delta);
+        }
+
+        private static Dictionary<Control, int> ShiftBaselineTops(Dictionary<Control, int> baseline, int delta)
+        {
+            var shifted = new Dictionary<Control, int>(baseline.Count);
+            foreach (var entry in baseline)
+            {
+                entry.Key.Top = entry.Value + delta;
+                shifted[entry.Key] = entry.Value + delta;
+            }
+
+            return shifted;
+        }
+
+        /// <summary>
+        /// 内容自适应高度：取最下面一行的行顶，留出行距与窗体边距。
+        ///
+        /// 不能按 Visible 累加求自然高度：窗口显示前子控件一律报告 Visible=false，会算成 0。
+        /// 而隐藏「去除文件名前序号」行时它下方的行已整体上移，取最大 Top 得到的就是
+        /// 当前真正的内容底边，与可见性无关。
+        /// </summary>
+        private int MeasureContentHeight()
+        {
+            int lowestRowTop = 0;
+            foreach (Control control in Controls)
+            {
+                if (ReferenceEquals(control, lblContinueHint))
+                {
+                    continue;
+                }
+
+                lowestRowTop = Math.Max(lowestRowTop, control.Top);
+            }
+
+            return lowestRowTop + LINE_SPACING + MARGIN;
         }
 
         #region Layout
@@ -264,6 +427,11 @@ namespace WordTools.Forms
         /// 每行图片数 + 接续插图的选项行。
         /// 接续勾选后必须禁用「插入文件夹」（分组标题行与「从当前行中间继续」结构冲突），
         /// 并常驻显示通俗提示；这里不做模态提示，避免打断批量操作。
+        ///
+        /// 行占位由提示文案的真实排版高度决定，不能用固定 LINE_SPACING 倍数：
+        /// 该文案在窗体宽度下要折成多行，占位不足会让下一个「最小高度」行与提示标签
+        /// 区域重叠——提示标签背景色不透明且后加入控件集合，会盖住那一行的文字
+        /// （实测只露出字符上半截，看起来像文字被截断）。
         /// </summary>
         private void CreateLayoutOptionsRow(ref int topPos)
         {
@@ -296,6 +464,11 @@ namespace WordTools.Forms
             numImagesPerRow.ValueChanged += ImagesPerRow_ValueChanged;
             Controls.Add(numImagesPerRow);
 
+            // UpDownBase 的高度由字体算出的 PreferredHeight 定死，不认上面写的高度，
+            // 于是它比同行的标签矮一截：标签按 CTRL_HEIGHT 居中、数字框却贴着行顶，
+            // 看起来数字比文字低半格。按行高把它居中，与其它行的文字对齐。
+            numImagesPerRow.Top = topPos + (CTRL_HEIGHT - numImagesPerRow.Height) / 2;
+
             var lblImagesPerRowUnit = new Label
             {
                 Text = "张（1–4）",
@@ -322,24 +495,45 @@ namespace WordTools.Forms
             chkContinueFromCursor.CheckedChanged += ContinueFromCursor_CheckedChanged;
             Controls.Add(chkContinueFromCursor);
 
+            // 提示区相对**接续勾选框底边**排版：收起时只需一个小间距，展开时再加上提示高度。
+            // 用勾选框的 topPos 当基准会把整块提示区上移一行，导致收起后仍留出一大段空白。
+            _hintTop = chkContinueFromCursor.Bottom;
+            // 提示是勾选框的附注，展开/收起两个间距都要小：这里用 LINE_SPACING 会在勾选框与
+            // 提示之间留出一整行空白（200% DPI 下约 84px），看起来像一块无主的空洞。
+            // 构造期必须先给出展开态间距，否则标签会按间距 0 摆放，
+            // 之后所有基于 _hintTop 的推算全部错位。
+            _hintExpandedGap = S(6);
+            _hintCollapsedGap = S(4);
+
+            // FORM_WIDTH / MARGIN 本身就是缩放后的像素值，这里不能再套 S()：
+            // 否则高 DPI 下标签最大宽度会接近两倍窗体宽，文字不折行、直接被右边框裁掉。
+            int hintLeft = S(28);
+            int hintWidth = FORM_WIDTH - MARGIN - hintLeft;
             lblContinueHint = new Label
             {
                 Name = "lblContinueHint",
                 AccessibleName = "接续插图说明",
                 Text = InsertPhotosLayoutUiState.ContinueHintText,
-                Location = new DrawingPoint(S(28), topPos + LINE_SPACING * 2),
-                Size = new Size(S(FORM_WIDTH - 45), LINE_SPACING * 3),
+                // 展开时的行间距在 ApplyRowLayout 里按状态重算，这里先给展开态的值。
+                Location = new DrawingPoint(hintLeft, _hintTop + _hintExpandedGap),
+                // AutoSize + 固定最大宽度：高度由 WinForms 按**当前 DPI 下真实折行**算出，
+                // 不再由本文件用固定像素猜。DPI 缩放、字体回退、字体替换下都不会截断。
+                AutoSize = true,
+                MaximumSize = new Size(hintWidth, 0),
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.TextLight,
                 BackColor = Theme.Colors.Background,
                 TextAlign = ContentAlignment.TopLeft,
-                Visible = false
+                Visible = true,
+                TabStop = false
             };
             Controls.Add(lblContinueHint);
+            // 提示必须压在后续控件之上：它是后加入控件集合的“插入段”，
+            // z 序一旦落后，展开时会被下面的分隔线/高度行覆盖。
+            lblContinueHint.BringToFront();
 
-            // 始终占位，避免勾选时整窗跳动；未勾选时只是隐藏文字。
-            topPos += LINE_SPACING * 3;
-            UpdateContinueFromCursorState();
+            // 构造期先按「展开」排布；构造器尾部会做基准快照并按实际勾选状态收放。
+            topPos = _hintTop + _hintExpandedGap + lblContinueHint.Height;
         }
 
         private void ImagesPerRow_ValueChanged(object sender, EventArgs e)
@@ -379,10 +573,7 @@ namespace WordTools.Forms
                 btnInsertFromFolder.Enabled = state.InsertFolderEnabled;
             }
 
-            if (lblContinueHint != null)
-            {
-                lblContinueHint.Visible = state.ContinueHintVisible;
-            }
+            ApplyRowLayout();
 
             if (_toolTip != null && btnInsertFromFolder != null)
             {
@@ -411,7 +602,10 @@ namespace WordTools.Forms
             txtImageHeight.Location = new DrawingPoint(S(75), topPos);
             txtImageHeight.Size = new Size(S(80), CTRL_HEIGHT);
             txtImageHeight.TextAlign = HorizontalAlignment.Center;
-            txtImageHeight.TabIndex = 4;
+            // Tab 序号按「视觉从上到下、同一行从左到右」整体连续编号（0..15）。
+            // 历史缺陷：这一行也曾写成 4，与「每行图片」数字框重复；重复的 TabIndex
+            // 会让实际顺序退化成按 z 序排列，Tab 会先跳到窗体底部再跳回来。
+            txtImageHeight.TabIndex = 6;
             Theme.CenterTextVertically(txtImageHeight);
             Controls.Add(txtImageHeight);
 
@@ -465,7 +659,10 @@ namespace WordTools.Forms
             {
                 Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(300), CTRL_HEIGHT),
-                BackColor = Theme.Colors.Background
+                BackColor = Theme.Colors.Background,
+                // 容器本身不接收焦点，但它在父容器里的 TabIndex 决定「里面的单选项
+                // 在整窗 Tab 顺序中的位置」，因此必须显式给出，不能留默认 0。
+                TabIndex = 7
             };
             Controls.Add(pnlDescription);
 
@@ -475,7 +672,7 @@ namespace WordTools.Forms
                 Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
                 Checked = true,
-                TabIndex = 5,
+                TabIndex = 0,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -488,7 +685,7 @@ namespace WordTools.Forms
                 Text = "无",
                 Location = new DrawingPoint(S(65), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(50), S(20)),
-                TabIndex = 6,
+                TabIndex = 1,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -501,7 +698,7 @@ namespace WordTools.Forms
                 Text = "文件名",
                 Location = new DrawingPoint(S(120), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(75), S(20)),
-                TabIndex = 7,
+                TabIndex = 2,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -514,7 +711,7 @@ namespace WordTools.Forms
                 Text = "文件夹名",
                 Location = new DrawingPoint(S(200), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(90), S(20)),
-                TabIndex = 8,
+                TabIndex = 3,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -533,7 +730,7 @@ namespace WordTools.Forms
                 Text = "去除文件名前序号",
                 Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(150), CTRL_HEIGHT),
-                TabIndex = 9,
+                TabIndex = 8,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -550,7 +747,7 @@ namespace WordTools.Forms
                 Text = "自动编号",
                 Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(90), CTRL_HEIGHT),
-                TabIndex = 10,
+                TabIndex = 9,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -562,7 +759,8 @@ namespace WordTools.Forms
             {
                 Location = new DrawingPoint(S(170), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
-                BackColor = Theme.Colors.Background
+                BackColor = Theme.Colors.Background,
+                TabIndex = 10
             };
             Controls.Add(pnlNumberPos);
 
@@ -572,7 +770,7 @@ namespace WordTools.Forms
                 Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(85), S(20)),
                 Checked = true,
-                TabIndex = 11,
+                TabIndex = 0,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -584,7 +782,7 @@ namespace WordTools.Forms
                 Text = "编号在后",
                 Location = new DrawingPoint(S(90), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(85), S(20)),
-                TabIndex = 12,
+                TabIndex = 1,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -598,7 +796,7 @@ namespace WordTools.Forms
                 Text = "Word 原生编号（实验性）",
                 Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
-                TabIndex = 13,
+                TabIndex = 11,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -627,7 +825,8 @@ namespace WordTools.Forms
             {
                 Location = new DrawingPoint(S(75), topPos),
                 Size = new Size(S(200), CTRL_HEIGHT),
-                BackColor = Theme.Colors.Background
+                BackColor = Theme.Colors.Background,
+                TabIndex = 12
             };
             Controls.Add(pnlAlignment);
 
@@ -636,7 +835,7 @@ namespace WordTools.Forms
                 Text = "靠左",
                 Location = new DrawingPoint(S(0), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
-                TabIndex = 14,
+                TabIndex = 0,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -649,7 +848,7 @@ namespace WordTools.Forms
                 Location = new DrawingPoint(S(65), (CTRL_HEIGHT - S(20)) / 2),
                 Size = new Size(S(60), S(20)),
                 Checked = true,
-                TabIndex = 15,
+                TabIndex = 1,
                 Font = Theme.Fonts.Default,
                 ForeColor = Theme.Colors.Text,
                 BackColor = Theme.Colors.Background
@@ -666,7 +865,7 @@ namespace WordTools.Forms
             btnInsertFromFolder.AccessibleName = "btnInsertFromFolder";
             btnInsertFromFolder.Location = new DrawingPoint(S(15), topPos);
             btnInsertFromFolder.Size = new Size(S(100), CTRL_HEIGHT);
-            btnInsertFromFolder.TabIndex = 16;
+            btnInsertFromFolder.TabIndex = 13;
             btnInsertFromFolder.Click += BtnInsertFromFolder_Click;
             Controls.Add(btnInsertFromFolder);
 
@@ -675,14 +874,14 @@ namespace WordTools.Forms
             btnSelectFiles.AccessibleName = "btnSelectFiles";
             btnSelectFiles.Location = new DrawingPoint(S(125), topPos);
             btnSelectFiles.Size = new Size(S(100), CTRL_HEIGHT);
-            btnSelectFiles.TabIndex = 17;
+            btnSelectFiles.TabIndex = 14;
             btnSelectFiles.Click += BtnSelectFiles_Click;
             Controls.Add(btnSelectFiles);
 
             btnCancel = UiToolkit.CreateButton("取消(&C)", UiToolkit.ButtonStyle.Default);
             btnCancel.Location = new DrawingPoint(S(235), topPos);
             btnCancel.Size = new Size(S(80), CTRL_HEIGHT);
-            btnCancel.TabIndex = 18;
+            btnCancel.TabIndex = 15;
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
 
@@ -800,31 +999,19 @@ namespace WordTools.Forms
         {
             // 仅在“文件名”描述模式下可见；隐藏时清除勾选，避免隐藏状态被持久化或参与插图
             bool visible = optUseFilename.Checked;
-            if (visible != _removeNumberPrefixRowVisible)
-            {
-                ShiftControlsBelowRemoveNumberPrefixRow(visible);
-                _removeNumberPrefixRowVisible = visible;
-            }
             chkRemoveNumberPrefix.Visible = visible;
             if (!visible)
             {
                 chkRemoveNumberPrefix.Checked = false;
             }
-        }
 
-        // 隐藏/显示“去除文件名前序号”行时，同步收放该行占位空间，避免留下空行。
-        // 平移对象用构造期快照的固定列表：若按实时 Y 坐标筛选，塌陷后编号行恰好落在
-        // 行顶阈值上，展开时会被漏判，导致控件错位重叠。
-        private void ShiftControlsBelowRemoveNumberPrefixRow(bool expand)
-        {
-            int delta = expand ? LINE_SPACING : -LINE_SPACING;
-            SuspendLayout();
-            foreach (Control control in _controlsBelowRemoveNumberPrefixRow)
+            if (visible != _removeNumberPrefixRowVisible)
             {
-                control.Location = new DrawingPoint(control.Location.X, control.Location.Y + delta);
+                _removeNumberPrefixRowVisible = visible;
+                // 该行占位由 ApplyRowLayout 统一结算：这里不能做增量平移，
+                // 提示区收放已经把下面的行整体上移过，按实时 Y 判断会漏掉整行。
+                ApplyRowLayout();
             }
-            ClientSize = new Size(ClientSize.Width, ClientSize.Height + delta);
-            ResumeLayout(true);
         }
 
         private void AutoNumbering_CheckedChanged(object sender, EventArgs e)

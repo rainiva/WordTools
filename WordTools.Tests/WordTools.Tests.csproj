@@ -10,6 +10,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
     <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" />
+    <!-- Word 互操作程序集依赖 office.dll；NuGet 包不带它，必须从 GAC 显式引用并复制到输出，
+         否则构造真实窗体时会 FileNotFoundException（office 15.0.0.0）。 -->
+    <Reference Include="office">
+      <HintPath>$(WINDIR)\assembly\GAC_MSIL\office\15.0.0.0__71e9bce111e9429c\OFFICE.DLL</HintPath>
+      <Private>true</Private>
+    </Reference>
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -98,5 +104,14 @@
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationRequestBuilder.cs" Link="Services\InsertPhotosAutomationRequestBuilder.cs" />
     <Compile Include="..\WordTools\Services\NumberingAutomationGate.cs" Link="Services\NumberingAutomationGate.cs" />
     <Compile Include="..\WordTools\Forms\InsertPhotosRequest.cs" Link="Forms\InsertPhotosRequest.cs" />
+    <!-- 主窗体的版式回归门禁直接构造真实窗体；Theme/UiToolkit 是它的编译依赖。 -->
+    <Compile Include="..\WordTools\Forms\InsertPhotosForm.cs" Link="Forms\InsertPhotosForm.cs" />
+    <Compile Include="..\WordTools\Theme.cs" Link="Theme.cs" />
+    <Compile Include="..\WordTools\UiToolkit.cs" Link="UiToolkit.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\MessageBoxNotificationService.cs" Link="Services\Adapters\MessageBoxNotificationService.cs" />
+    <Compile Include="..\WordTools\Services\ImageService.cs" Link="Services\ImageService.cs" />
+    <!-- ImageService 在 ImplicitUsings 下会与 System.Range / WinForms.Application 撞名；
+         显式别名等价于 WordTools.csproj（无 ImplicitUsings）下的解析结果。
+         GlobalUsings.cs 由 SDK 默认包含，无需再列。 -->
   </ItemGroup>
 </Project>
