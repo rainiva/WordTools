@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 消除普通模式可能自动删除表格列和扫描候选格时修改文档的发布级风险，让普通 1–4 列与接续模式都经过“只读快照 → 完整计划 → 风险确认 → 必要恢复 → 按计划写入”的生产链路，并在同一 Git SHA 上重新闭合验收。
+**Goal:** 在保留普通 1–4 列和接续插图能力的前提下，把列数行为收紧为“只读判定、严格匹配、失败即停”：程序不得对既有表格自动加列或删列；唯一允许的列形恢复只发生在本次操作刚插入、仍为空白且可由可信普通行模板证明结构的新行上。所有模式都必须经过“文件预检 → 只读快照 → 列形判定 → 完整计划 → 必要风险确认 → 恢复边界 → 按计划写入 → 后置条件”的生产链路，并在同一 Git SHA 上重新闭合验收。
 
-**Architecture:** 保留已经验证的 `BatchInsertOptions`、稳定目标、N 列快照、纯 `BatchInsertPlanner`、`TableStructureService`、恢复会话和风险确认对话框；不再继续扩张旧 `TableService.AdjustTableColumns` 与普通模式隐式行搜索。新增一个计划准备边界和一个普通模式计划执行器，Coordinator 只负责编排。任何列数减少都拒绝，列数增加只能通过已验证的结构服务、用户确认和操作恢复执行。
+**Architecture:** 保留已经验证的 `BatchInsertOptions`、稳定目标、纯 `BatchInsertPlanner`、计划准备边界、模式执行器、恢复会话和风险确认对话框；移除自动扩列能力及其计划动作。新增独立的行列形解析/快照边界，将列数判断固定为 `ExactMatch / Mismatch / Undetermined`；`Mismatch` 和 `Undetermined` 均在首次写入前终止。新增行由结构服务在操作内完成“插入 → 仅对操作自有空白行按可信模板恢复列形 → 后置条件复核”，Coordinator 仍只负责编排，不承载 Word 表格修复算法。
 
 **Tech Stack:** C# / .NET Framework 4.8 / Microsoft Office Interop Word / WinForms / xUnit（`net8.0-windows`）/ pytest / PowerShell / FlaUI / Visual Studio MSBuild。
 
@@ -12,17 +12,23 @@
 
 - 所有源码和中文文档修改只允许使用精确补丁；禁止整文件回写。
 - 当前工作树必须保持可归因；执行前记录 `HEAD` 和 `git status --short`，不得 stash、reset 或覆盖未知修改。
-- 生产代码中禁止任何 `Columns.Delete` 调用；现有列数大于 `ImagesPerRow` 时必须在首次写入前拒绝。
-- 现有列数小于 `ImagesPerRow` 时，只有构建策略允许、完整计划已生成、风险确认已接受且 Required 恢复会话已开始后，才允许调用 `TableStructureService.TryEnsureColumns`。
-- `column_policy` 必须记录真实执行策略，不允许实际增列却报告 `strict-match`。
+- 批量插图生产路径禁止任何 `Columns.Add`、`Columns.Delete` 或等价的整表自动增删列；现有结构与 `ImagesPerRow` 不一致时必须在首次写入前提示并终止。
+- 列数来源必须是经过验证的普通未合并图片行；不得把混合宽度表格的 `Table.Columns.Count` 当作无条件真值。无法可靠判定时返回 `Undetermined`，不得猜测或尝试修复既有行。
+- 唯一例外是本次操作新插入的空白行：结构服务可以在同一恢复会话内，依据写前捕获的可信普通行模板恢复为 N 列；不得拆分、合并或修复操作开始前已经存在的行。
+- 新行恢复前必须同时证明“由本次调用插入、仍为空白、无图片/域/书签/内容控件/批注/修订/嵌套表、模板为 1–4 列未合并普通行”；任一条件不成立即失败并回滚。
+- `column_policy` 必须记录 `exact-match`、`reject-mismatch` 或 `reject-undetermined`；历史 `expand-*` 值只允许存在于带日期的历史证据中。
 - 候选行和候选格扫描必须只读；只有最终计划中的目标格可以调用 `PrepareCellForReplacement`。
 - 普通模式继续允许既有图片/文字覆盖，但不得覆盖受保护对象；接续模式只允许 Empty 或大小写严格为 `N/A` 的纯文本占位。
+- 勾选接续插图时，末格自动补 `N/A` 必须明确提示为停用；接续模式涉及插行或覆盖占位时继续使用说人话的风险确认，确认按钮在对话框持续位于前台累计至少 3 秒后才可用。
+- 列数不匹配提示是终止提示，不提供“仍然继续”按钮，也不借用 3 秒风险确认让用户绕过结构校验。
 - 普通模式取消在文件边界停止并保留已成功项目；接续取消整次回滚。
 - 普通模式出现已处理的单文件失败时继续；结构失败或未处理致命异常时整次回滚。
 - 接续需要描述而不存在兼容描述行时，插入新的描述行并使用普通默认描述样式；不得继续返回 `TARGET_DESCRIPTION_ROW_MISSING`。
 - 接续不得改变现有列宽、AutoFit 或整表宽度策略。
 - 单元测试、生产 MSBuild、真实 Word、真实 `-Direct false` FlaUI、人工可访问性检查必须分层报告；任一必需层未运行不得标为可发布。
 - 原实施计划的复选框只能凭当前提交对应的证据更新，不能按“代码看起来存在”批量勾选。
+
+> **2026-09-16 边界变更说明：** 本文 Phase 0–4、§5–§9 是此前“允许受控自动扩列”方案的实施台账和审查记录，保留用于追溯，不再代表当前产品边界，也不得作为新版本发布证据。当前权威实施顺序、验收条件和审查结论从 **Phase 5 / §10** 开始；凡旧段落与本页顶部 Goal、Architecture、Global Constraints 或 Phase 5 冲突，均以后者为准。
 
 ---
 
@@ -1593,7 +1599,7 @@ git commit -m "docs: reconcile batch insertion release status"
 
 ## 8. Grill-me 自主审查记录
 
-**审查日期：** 2026-09-16  
+**审查日期：** 2026-09-16
 **方法：** 沿“数据保护 → 列策略 → 计划边界 → 恢复 → 描述格式 → 验收可信度”决策树逐项检查。能由当前代码、原计划既定决策或已有实机证据回答的问题直接采用推荐项；只有会改变产品承诺且无既有答案的问题才抛给用户。  
 **结果：** 未发现需要重新向用户提问的阻塞项。以下六项均已有明确约束，按推荐答案写入计划。
 
@@ -1743,3 +1749,908 @@ git commit -m "docs: reconcile batch insertion release status"
 4. 删除只返回常量顺序的 `BatchInsertNormalExecutionPolicy` 方案，改用可替换动作边界验证真实执行顺序与 fatal 短路。
 5. 收紧兼容描述行判定：受保护、合并、不可读或右侧已有下游内容的行不得复用，必须插入默认描述行。
 6. 固定收据路径为 `reports/insert-photos-remediation-receipt.md`，SHA 写入正文，避免执行者自行解释文件名占位符。
+
+---
+
+## 10. 2026-09-16 列数边界变更：事实、判断与发布状态
+
+### 10.1 已确认的事实
+
+1. 当前生产默认值在 `WordTools/Services/InsertPhotosExecutionServices.cs` 中启用了自动扩列；`BatchInsertExecutionPolicy` 可以返回 `Expand`，`BatchInsertPlanner.ResolveColumnPolicy` 会生成 `PlannedTableMutationKind.AddColumns`，普通执行器最终调用 `TableStructureService.TryEnsureColumns`。
+2. `TryEnsureColumns` 使用 `table.Columns.Add()` 修改整表结构；这与“程序只校验既有列数、不在一般情况下自动加列”的新边界直接冲突。
+3. 普通和接续计划共用 `ResolveColumnPolicy`，因此只修改普通模式入口不能完整关闭自动扩列。
+4. `WordBatchInsertPlanPreparationSource` 当前直接读取 `table.Columns.Count`。Word 混合宽度或含横向合并行的表格可能无法可靠提供该值；项目现有结构闸门也记录过对应 COM 异常，因此不能继续把该值当作所有表格的唯一列数来源。
+5. `TryInsertRowsBefore` 当前只核对行数增加量，不核对每个新行的单元格数；追加到合并行之后时，新行可能继承异常列形。
+6. 当前 TSG-03 证明的是“含横向合并标题时加列”的历史能力；TSG-05、TSG-09 没有证明“合并行后新增普通行会恢复到 N 列”。旧闸门不能替代这次例外路径的实机验证。
+7. 当前工作树已有 UI、测试和证据文档修改。它们不是本边界计划自动拥有的改动，实施者必须先按文件逐项核对并独立归因，不能把它们与列策略重写混成一个提交。
+
+### 10.2 合理推测
+
+1. 移除自动扩列会减少风险确认、恢复和审计中的一个结构分支，但不会自动解决混合表格的列数判定问题；后者需要独立的三态解析结果。
+2. 把“插入新行”和“恢复该新行列形”封装在同一个结构服务方法内，比先返回行号、再由上层修改行更容易证明“只改本次新增行”。
+3. 在 1–4 列范围内，如果新行只含一个空白横向合并单元格，按可信普通行模板拆分并恢复各格宽度，可能是可行的最小修复；但是否会影响相邻行宽度必须由真实 Word 闸门确认。
+
+### 10.3 本计划采用的工程判断
+
+1. **严格校验同时适用于普通和接续。** 只给接续模式放宽会让同一表格因入口不同而出现两套结构规则，风险更高。
+2. **既有行永不自动修复。** 即使既有行看起来是空白或刚好位于合并行之后，程序也不能证明它属于本次操作。
+3. **新行恢复采用“操作内所有权”。** 结构服务必须在同一次调用中插入、识别并恢复新行；上层不能事后传入任意行号要求修复。
+4. **没有可信模板就拒绝。** 不按整表平均宽度猜测列形，也不从合并标题行反推出普通列宽。
+5. **列数不匹配不走风险确认。** 这是不可继续的前置条件失败；弹窗只提供关闭和修复建议。
+6. **当前未完成的 UI 人工验收不作废，但最终证据后移。** 可先完成当前 UI 代码的自动化稳定与独立提交；DPI、键盘、高对比度、屏幕阅读器证据必须在列策略最终 SHA 上重跑。
+
+### 10.4 暂时无法验证的信息
+
+1. `Cell.Split` 或等价 Word API 在横向合并标题后的新空白行上，是否只改变目标新行而完全不改变相邻行列宽。
+2. 新行恢复后，非等宽模板的每格宽度能否在当前 Word 版本中精确复原且不触发 AutoFit 漂移。
+3. 表格末行纵向合并、嵌套表或修订状态下，Word 是否允许可靠识别“操作刚新增的空白行”。本计划不假设允许；这些场景默认拒绝，只有真实闸门证明安全后才可扩大支持范围。
+
+以上三项不是需要用户选择的产品阻塞项，而是 Phase 5 必须先验证的技术闸门。闸门失败时状态为 `BLOCKED`，不得用另一种未经验证的 COM 写法继续试错式上线。
+
+### 10.5 当前发布判定
+
+**BLOCKED FOR RELEASE。** 原自动扩列证据已被新边界取代；在 Phase 5–9 完成并形成同一干净 SHA 的新收据之前，不得标记为可发布、不得复用旧 `expand-*` PASS 结论。
+
+---
+
+## Phase 5 — 冻结边界、隔离现有改动并建立红灯证据
+
+### Task 5.1：登记工作树并隔离现有 UI 修复切片
+
+**Files:**
+- Inspect: `WordTools.Tests/WordTools.Tests.csproj`
+- Inspect: `WordTools/Forms/BatchInsertRiskConfirmationDialog.cs`
+- Inspect: `WordTools/Forms/InsertPhotosForm.cs`
+- Inspect: `WordTools/Services/ImageService.cs`
+- Inspect: `WordTools.Tests/BatchInsertRiskConfirmationDialogLayoutTests.cs`
+- Inspect: `WordTools.Tests/InsertPhotosFormLayoutTests.cs`
+- Inspect: `reports/ui/insert-photos-remediation/README.md`
+- Inspect: `reports/ui/insert-photos-remediation/checklist.md`
+
+**Produces:** 可归因的 UI 修复基线提交；不包含列策略、表格结构服务或本计划以外的代码。
+
+- [x] **Step 1: 记录实时状态**
+
+  证据：任务开始时 `git rev-parse HEAD` = `8fa4002b576f759a49ce2801d52f1a93c69409d6`；
+  `git status --short` 的改动范围与下面 Step 3 的清单逐项一致（`.vscode/` 为既有未跟踪目录，未触碰），
+  另有一处未跟踪之外的修改：本计划文档自身（Phase 5–14 新章节，加 800 行）。
+  归因结论：这一批改动是同一件工作（主窗体与确认框在 200% DPI 下的版式修复 + 其回归门禁），
+  与列策略、表格结构服务、本计划 Phase 6–9 的代码无关；没有来源不明的文件。
+  逐文件来源见 README §9.1–§9.3 与 Step 3 的提交清单。
+
+  ```powershell
+  git rev-parse HEAD
+  git status --short
+  git diff -- WordTools.Tests/WordTools.Tests.csproj WordTools/Forms/BatchInsertRiskConfirmationDialog.cs WordTools/Forms/InsertPhotosForm.cs WordTools/Services/ImageService.cs WordTools.Tests/BatchInsertRiskConfirmationDialogLayoutTests.cs WordTools.Tests/InsertPhotosFormLayoutTests.cs reports/ui/insert-photos-remediation/README.md reports/ui/insert-photos-remediation/checklist.md
+  ```
+
+  验收：列出每个文件的来源、目的和对应测试；`.vscode/` 保持未触碰；没有来源不明的文件被暂存。
+
+- [x] **Step 2: 先跑 UI 定向测试，再跑全量单测**
+
+  证据（提交 `6110a3c`）：
+  `dotnet test ... --filter "FullyQualifiedName~BatchInsertRiskConfirmationDialogLayoutTests|FullyQualifiedName~InsertPhotosFormLayoutTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"`
+  → 22 passed / 0 failed / 退出码 0；全量 `dotnet test ... --no-restore` → **459 passed / 0 failed / 0 skipped，退出码 0**，
+  并连跑 3 次结果一致。
+
+  **两处必须记录的偏差：**
+
+  1. **原切片缺少本步要求的 Tab/Shift+Tab 门禁。** 任务开始时该切片只有「可见区域约束」
+     （`No_control_falls_outside_the_client_area` 等）与「3 秒前台计时」（`Primary_button_becomes_confirmable_after_three_seconds_of_focus`），
+     没有任何 Tab 顺序判据。补门禁时先量真实属性，发现产品窗体的**窗体级 TabIndex 本身就是错的**：
+     `txtImageHeight` 与「每行图片」数字框同为 4，三个单选项容器面板全部缺省为 0（与「文件夹」文本框撞号），
+     WinForms 对重复 TabIndex 退化成按 z 序 → Tab 从第二行直接跳到窗体底部按钮组再跳回中段。
+     按视觉顺序重编为 0–15、容器面板显式给 7/10/12、面板内单选项按容器作用域重编为 0..n。
+     新增 `Tab_order_follows_the_visual_order`（4 组 Theory），并做了**两向变异验证**：
+     重复值（`txtImageHeight=4`）与「值唯一但顺序错」（`chkRemoveNumberPrefix=99`）都必须失败；
+     第二项在只跑默认状态时**未被捕获**（该行在「手动」描述下不可见），
+     因此用例扩成「接续勾选 × 打开文件名描述与自动编号」两根轴后才真正生效。
+     这是本任务对计划文件清单的**新增**：`WordTools.Tests/WinFormsUiCollection.cs` 与
+     `WordTools/Forms/InsertPhotosForm.cs` 的 TabIndex 段。
+
+  2. **全量运行的假失败已定位并修复，且不是产品缺陷。** 首次全量运行有 1 条失败
+     （`Primary_button_becomes_confirmable_after_three_seconds_of_focus`，`FocusedTime=00:00:00`），
+     同一用例单独跑必过、第二次全量跑得到 `FocusedTime=00:00:02`。
+     根因：`InsertPhotosFormLayoutTests` 与 `BatchInsertRiskConfirmationDialogLayoutTests`
+     都会真实 `Show()` 顶层窗体，xUnit 默认按类并行，两个线程互相抢前台激活，
+     确认框在倒计时中途收到失焦（`Timer` 停表且不再有新的 `Activated`）。
+     用 `[CollectionDefinition(DisableParallelization = true)]` 串行化隔离，
+     **不放宽**「累计前台 3 秒」这条产品判据（那正是用户看到的「卡在请阅读以上说明」缺陷）。
+
+  ```powershell
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertRiskConfirmationDialogLayoutTests|FullyQualifiedName~InsertPhotosFormLayoutTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  ```
+
+  验收：退出码均为 0；定向测试覆盖工作区可视区域约束、200% DPI 下控件可达、Tab/Shift+Tab 顺序、3 秒前台计时和失焦暂停。
+
+  **未闭合项**：「200% DPI 下控件可达」的自动化判据是 DPI 无关的几何断言（100% 下同样会失败），
+  真实 200% DPI 的**肉眼**复核仍属于 Task 3.3 / Task 9.2 Step 4 的人工项，本轮没有替代证据。
+
+- [x] **Step 3: 独立提交现有 UI 切片**
+
+  证据：提交 `6110a3c58a5b57518afff050e7e140678ff73564`（`fix: keep insert photos risk UI usable at high DPI`）。
+  `git diff --cached --check` 无输出；`git diff --cached --stat` = 9 files changed, 1186 insertions(+), 66 deletions(-)。
+  实际纳入范围＝计划清单 8 个文件 + `WordTools.Tests/WinFormsUiCollection.cs`（Step 2 偏差 2 的串行化集合）。
+  独立验证：生产 `MSBuild WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU` → 0 error，
+  DLL SHA-256 `2B38E0A8845CCC1C1F20B21B41A348DBD5F21600DA4CFD9EC6223B4C192237CC`；
+  已同步更新 `checklist.md` 的「现行 DLL 指纹」并新增 README §9.3。
+  `docs/` 下的计划文档不在本提交内（属于后面的文档提交），`.vscode/` 未触碰。
+
+  ```powershell
+  git add WordTools.Tests/WordTools.Tests.csproj WordTools/Forms/BatchInsertRiskConfirmationDialog.cs WordTools/Forms/InsertPhotosForm.cs WordTools/Services/ImageService.cs WordTools.Tests/BatchInsertRiskConfirmationDialogLayoutTests.cs WordTools.Tests/InsertPhotosFormLayoutTests.cs reports/ui/insert-photos-remediation/README.md reports/ui/insert-photos-remediation/checklist.md
+  git diff --cached --check
+  git diff --cached --stat
+  git commit -m "fix: keep insert photos risk UI usable at high DPI"
+  ```
+
+  验收：提交只包含上述文件**加一个计划外新增文件**；人工无障碍清单仍保持未完成，不因单元测试通过而提前勾选。
+
+### Task 5.2：建立严格列校验和新行恢复的失败用例
+
+**Files:**
+- Modify: `WordTools.Tests/BatchInsertExecutionPolicyTests.cs`
+- Modify: `WordTools.Tests/BatchInsertPlannerTests.cs`
+- Modify: `WordTools.Tests/BatchInsertPlanPreparationServiceTests.cs`
+- Create: `WordTools.Tests/TableColumnShapePolicyTests.cs`
+- Modify: `automation/dotnet/TableStructureGateE2E/Program.cs`
+- Modify: `automation/lib/table_structure_gate_expectations.py`
+- Modify: `automation/tests/test_table_structure_gate_expectations.py`
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+- Modify: `automation/lib/expectations.py`
+- Modify: `automation/tests/test_batch_insert_expectations.py`
+
+**Produces:** 先失败的纯策略测试与真实 Word 用例；失败原因必须是旧自动扩列或新行列形未恢复，不能是测试工程未编译。
+
+- [x] **Step 1: 锁定严格列策略红灯**
+
+  证据（修复提交 `e2f24ef`）：红灯在修复前实测成立，7 个命名用例全部就位、**测试工程成功编译**、
+  6 个按预期失败、1 个（`ResolveColumnAction_Exact_ReturnsKeep`）作为边界守卫直接通过：
+
+  ```text
+  dotnet test ... --filter "FullyQualifiedName~BatchInsertExecutionPolicyTests|FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~BatchInsertPlanPreparationServiceTests"
+  → 失败 6 / 通过 90 / 总计 96，退出码 1
+    ResolveColumnAction_LessThanRequested_ReturnsRejectMismatch       Expected: Not Expand / Actual: Expand
+    ResolveColumnAction_GreaterThanRequested_ReturnsRejectMismatch    Expected: RejectWouldDelete / Actual: Expand
+    Prepare_NormalMismatch_RejectsBeforeAnyAction                     Expected: False / Actual: True（产出 AddColumns 计划）
+    Prepare_ContinuationMismatch_RejectsBeforeAnyAction               Expected: False / Actual: True
+    Prepare_UndeterminedColumnShape_RejectsBeforeAnyAction            Not found: "无法安全确认"（落回通用「列数不一致」提示）
+    CreatePlan_NeverProducesAddColumns                                列数不足时不得计划加列
+  ```
+
+  适配说明：按 "Expected before fix: 断言失败且测试工程成功编译" 的要求，红灯用**当前 API 表达目标语义**，
+  而不是引用尚不存在的类型（那会退化成编译失败）：
+  - 少列用例断言「不是 Keep 也不是 Expand」；
+  - 多列用例断言「两个方向的拒绝必须是同一种」；
+  - 无法判定用例以 `columns: 0` 为代理，断言专用提示文案。
+  Phase 6.1 Step 1 随后按计划把这些契约改写成三态 + 新枚举名，**不留兼容别名**。
+
+  ```powershell
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertExecutionPolicyTests|FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~BatchInsertPlanPreparationServiceTests|FullyQualifiedName~TableColumnShapePolicyTests"
+  ```
+
+  Expected before fix: 与 `Expand`、`AutoColumnExpansionValidated` 或 `AddColumns` 有关的断言失败；测试工程成功编译。
+
+  **未完成（顺延到 Phase 7）**：本步列出的 `TableColumnShapePolicyTests` 在红灯时点并不存在
+  （三态判定类型属于 6.2），Phase 6 才建立；红灯由上表 6 条承担。
+
+- [ ] **Step 2: 增加真实 Word 列形闸门**
+
+  **未执行（顺延）。** TSG-10–TSG-14 需要真实 Word 与新的「合并标题 + 非等宽模板 + 失败注入」夹具，
+  属于 Phase 7.1 的实施内容（该任务正好要求把试验性最小算法写进闸门程序再判定）。
+  本轮按用户确认的范围只推进到 Phase 6，闸门与生产新行恢复一起留给 Phase 7。
+  **当前状态：`NOT RUN`，不得据此判定列形恢复能力可用。**
+
+- [ ] **Step 3: 增加生产路径红灯**
+
+  **部分执行、部分顺延。** 已完成的等价覆盖：`AC-COLUMN-DELETE-GUARD`（4 列请求 2 列）与
+  `AC-COLUMN-STRICT-GUARD`（2 列请求 4 列）已改为断言 `column_policy=reject-mismatch`、零写入、
+  不弹风险确认、且生产装配中不存在扩列能力开关（`production_column_capability_switch_absent`）；
+  三个 `AC-COLUMN-EXPAND-*` 与三个 `AC-STRUCT-*` 加列用例已从当前矩阵与期望层删除。
+  未完成并顺延到 Phase 7：`AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、
+  `AC-NEW-ROW-AFTER-MERGED`、`AC-NEW-ROW-NO-TEMPLATE` 四个用例需要新的夹具与真实 Word 运行。
+  **当前状态：`NOT RUN`（真实 Word 层）。**
+
+---
+
+## Phase 6 — 删除自动扩列能力并建立三态列形判定
+
+### Task 6.1：把列策略收紧为严格匹配
+
+**Files:**
+- Modify: `WordTools/Services/BatchInsert/BatchInsertExecutionPolicy.cs`
+- Modify: `WordTools/Services/InsertPhotosExecutionServices.cs`
+- Modify: `WordTools/Services/BatchInsert/Planning/BatchInsertPlanner.cs`
+- Modify: `WordTools/Services/BatchInsert/Planning/BatchInsertPlan.cs`
+- Modify: `WordTools/Services/BatchInsert/Planning/PlannedKinds.cs`
+- Modify: `WordTools/Services/BatchInsert/Planning/BatchInsertPlanResult.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertPreparedRun.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs`
+- Modify: `WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRiskSummary.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunAudit.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+
+**Interfaces:**
+
+```csharp
+internal enum BatchInsertColumnAction
+{
+    Keep,
+    RejectMismatch,
+    RejectUndetermined
+}
+
+internal enum TableColumnShapeStatus
+{
+    ExactMatch,
+    Mismatch,
+    Undetermined
+}
+```
+
+- [x] **Step 1: 先修改测试契约，不保留兼容别名**
+
+  证据（提交 `e2f24ef`）：`BatchInsertExecutionPolicyTests` 重写为三态契约，并且**刻意经由真实的
+  `TableColumnShapePolicy.Classify`** 得到状态再交给策略——否则「策略层正确、判定层喂错值」的缺陷照样能通过。
+  删除的当前态断言：`InlineData(..., Expand, ...)`、`AutoColumnExpansionEnabled`、
+  `PlannedTableMutationKind.AddColumns`、`expand-*`；`TableStructurePolicyTests.cs` 整个删除
+  （其主体 `TableStructurePolicy` 只服务于加列），其中与列策略无关的 2 条行格式断言移入
+  `TableRowFormatSnapshotTests.cs`，2 条风险摘要断言移入 `BatchInsertRiskSummaryTests.cs`。
+  历史报告文本不参与编译，保留。
+
+- [x] **Step 2: 删除能力开关和计划动作**
+
+  证据（提交 `e2f24ef`）：
+
+  - `BatchInsertExecutionPolicy` 无构造参数、无实例属性，只把 `TableColumnShapeStatus` 映射为
+    `Keep / RejectMismatch / RejectUndetermined`（`Undetermined` 与任何未知态 fail-closed）；
+  - `InsertPhotosExecutionServices.CreateHeadless(int, int)` 删除 `autoColumnExpansionEnabled` 参数，
+    生产默认不再构造任何开关；
+  - `BatchInsertPlanningInput` 删除 `AutoColumnExpansionValidated` 与 `TableColumnCount`，
+    改为只接收 `TableColumnShapeStatus`；
+  - `ResolveColumnPolicy` 只接受三态：`ExactMatch → null`、`Mismatch → COLUMN_COUNT_MISMATCH`、
+    其余 → 新增的 `COLUMN_SHAPE_UNDETERMINED`；
+  - 删除 `PlannedTableMutationKind.AddColumns`、`BatchInsertPlan.RequiresColumnExpansion`、
+    普通执行器的 `AddColumns` 分支；`HasStructureMutation` 只剩行预分配与标题行；
+  - 风险摘要不再把列差计入：`RequiresConfirmationFor(int insertedRowCount)`，`AddedColumnCount` 恒为 0。
+
+  验收补充：**加列已不可能，因此协调器里那段「加列确认被拒绝 → 记 expand-declined」的账本逻辑一并删除。**
+  `BatchInsertRiskConfirmationDialog.BuildBodyText` 中按 `AddedColumnCount` 分支的历史文案尚未删除
+  （属于 Task 8.2 Step 2），但已不可能被生产触发；`Body_never_reports_a_column_change` 锁定该可观察行为。
+
+- [x] **Step 3: 删除扩列服务死代码**
+
+  证据（提交 `e2f24ef`）：`TableStructureService.TryEnsureColumns` 整体删除（含 `table.Columns.Add()` 循环），
+  `TableStructureChangeResult.cs` 同步收缩为只服务插行：删除 `TableStructurePolicy`、
+  `AllowExpansion`、`Success`、`Unchanged` 与 `ColumnDeleteForbidden`/`ColumnCountMismatch`/
+  `ComplexStructure`/`ColumnAddFailed` 四个失败码，只保留 `PostconditionFailed`/`RowInsertFailed`/`RollbackFailed`。
+  E2E 侧删除直接调用它的 `AC-STRUCT-COLUMNS`/`AC-STRUCT-REJECT-DELETE`/`AC-STRUCT-REJECT-STRICT`，
+  并把 `AC-STRUCT-ROLLBACK` 的真实结构写入从「加列」改为「插行」（恢复边界的验证强度不变：
+  行数、下游文本、列宽逐项比对）。`TableService.cs` 两处指向 `TryEnsureColumns` 的陈旧注释同步修正。
+
+  ```powershell
+  rg -n "TryEnsureColumns|TableStructurePolicy|RequiresExpansion|ColumnAddFailed|AutoColumnExpansion|AddColumns" WordTools WordTools.Tests
+  ```
+
+  验收：`WordTools/`（生产目录）0 命中；测试工程 0 命中；`automation/` 仅剩
+  `TableStructureGateE2E` 里用于诊断 `Columns.Add` 位置的历史实验段落（Phase 7.1 重写）与
+  `BatchInsertE2E` 建夹具用的 `table.Columns.Add()`（只构造文档状态，不经生产执行路径）。
+  新增门禁 `automation/tests/test_no_destructive_table_calls.py::test_production_contains_no_column_add_calls`
+  与 `test_production_contains_no_removed_expansion_symbols` 把这条结论固定下来。
+
+- [x] **Step 4: 运行纯策略和全量单测**
+
+  证据（提交 `e2f24ef`，DLL SHA-256 `7756AEACA7E1E57FCDE2EAC88BB4EE39A979AD9AAE27B650532B9B30770A77B7`）：
+
+  ```text
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  → 466 passed / 0 failed / 0 skipped，退出码 0
+  python -m pytest automation/tests -q
+  → 318 passed / 54 deselected，退出码 0
+  生产 MSBuild Rebuild Release AnyCPU → 0 error
+  四个 E2E 项目（BatchInsertE2E / BatchInsertUIE2E / TableStructureGateE2E / NumberingRefreshE2E）
+    → 全部 0 error（BatchInsertE2E.exe SHA-256 `B0E9BBAC971C669E4DFAC83826C0AFB2AFCDE64229FDC00A55C5C92F168D885C`）
+  ```
+
+  验收：退出码 0；生产目录搜索不到 `Columns.Add`、`Columns.Delete`、`AddColumns`、`AutoColumnExpansionEnabled`；
+  测试名和注释不再声称支持自动扩列。
+
+### Task 6.2：引入可信普通行列形快照
+
+**Files:**
+- Create: `WordTools/Services/Tables/TableColumnShapeSnapshot.cs`
+- Create: `WordTools/Services/Tables/TableColumnShapeService.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertPreparedRun.cs`
+- Modify: `WordTools/Services/BatchInsert/WordBatchInsertPlanPreparationSource.cs`
+- Modify: `WordTools/Services/Tables/TableCellInspector.cs`
+- Create: `WordTools.Tests/TableColumnShapePolicyTests.cs`
+- Modify: `WordTools.Tests/BatchInsertPlanPreparationServiceTests.cs`
+
+**Interfaces:**
+
+```csharp
+internal sealed class TableColumnShapeSnapshot
+{
+    internal TableColumnShapeStatus Status { get; }
+    internal int? ActualColumnCount { get; }
+    internal IReadOnlyList<float> CellWidths { get; }
+    internal int TemplateRowIndex { get; }
+    internal string ReasonCode { get; }
+}
+
+internal static class TableColumnShapeService
+{
+    internal static bool TryCaptureTrustedRow(
+        Table table,
+        int rowIndex,
+        int requestedColumns,
+        out TableColumnShapeSnapshot snapshot,
+        out string error);
+}
+```
+
+- [x] **Step 1: 固定可信模板条件**
+
+  证据（提交 `e2f24ef`）：新增 `WordTools/Services/Tables/TableColumnShapeSnapshot.cs`，
+  可信模板条件全部落在纯函数 `TableColumnShapePolicy.Classify(TableColumnShapeRowSignals, templateRowIndex, requestedColumns)`：
+  行可读（`HasUnreadableSignal` 优先于合并）、无横向/纵向合并信号、`Cells.Count` 为 1–4、每格宽度可读且数量与格数一致。
+  COM 读取只在 `TableColumnShapeService.TryCaptureTrustedRow` 里，且只读 `table.Rows[rowIndex]` 这一行，
+  不含任何整表扫描——「不得扫描整表寻找替代模板」由实现结构（没有遍历 `table.Rows` 的循环）保证。
+  模板行号由调用方给定：接续时是光标所在图片行，普通模式时是计划起始图片行（两者都是 `target.RowIndex`）。
+
+  **实现补充**：`TableCellInspector.cs` 未改动——它已经通过 `InspectCell` 暴露
+  `Merged`（`cell.RowIndex/ColumnIndex` 与请求坐标不一致，或行内格数与整表列数不符）与
+  `Unreadable` 两种信号，够用且复用既有只读巡检，不必新增第二条读取路径。
+
+- [x] **Step 2: 固定三态结果**
+
+  证据（提交 `e2f24ef`）：`TableColumnShapeStatus = ExactMatch | Mismatch | Undetermined`，
+  与计划一致；原因码固定为 `ROW_NOT_CAPTURED` / `ROW_UNREADABLE` / `MERGED` /
+  `CELL_COUNT_OUT_OF_RANGE` / `WIDTH_UNREADABLE`，供自动化断言。
+  `Table.Columns.Count` 在 `BatchInsertPreparationSnapshot.TableColumnCount` 上只剩诊断语义
+  （注释明确「不得用作列形判定依据」），不再进入 Planner 的判定输入。
+
+- [x] **Step 3: 写前准备消费快照**
+
+  证据（提交 `e2f24ef`）：`BatchInsertPreparationSnapshot` 保存 `TableColumnShapeSnapshot`；
+  `BatchInsertPreparedRun` 保存不可变快照（`ColumnShape`）供后续新行恢复使用，
+  `OriginalColumnCount` 退化为诊断派生属性。
+  `BatchInsertPlanPreparationService.TryPrepare` 的固定顺序为
+  「文件校验 → 只读快照 → **列形三态判定** → 纯计划」，`Mismatch`/`Undetermined` 在这里直接返回错误，
+  **Planner 与执行器都不会被调用**；同时新增 6 参数重载，把即使失败也真实的列形动作回传给协调器写审计。
+  接续模式走同一条路径（计划 G2-01：否则切换模式就能绕过边界）。
+
+- [x] **Step 4: 使用说人话的终止提示**
+
+  证据（提交 `e2f24ef`）：`DescribeColumnAction` 逐字实现计划给出的两条文案——
+  不匹配：`当前图片行有 {actual} 列，但“每行图片数”设置为 {requested}。程序不会自动修改表格列数。请先调整表格或修改“每行图片数”，然后重试。文档未被修改。`；
+  无法判定：`无法安全确认当前图片行有几列，可能存在合并单元格或复杂表格结构。为避免改乱表格，本次没有插入图片。请把光标放到普通、未合并的图片行后重试。`。
+  断言：`Prepare_two_to_four_is_rejected_as_a_mismatch_before_any_action` 核对列数、设置值与「文档未被修改」；
+  `Prepare_UndeterminedColumnShape_RejectsBeforeAnyAction` 核对「无法安全确认」「没有插入图片」「普通、未合并的图片行」。
+  文案不含 COM、策略、指纹、事务等内部术语。
+
+  **有意保留的措辞差异**：计划片段的「无法判定」文案没有字面上的「文档未被修改」，
+  而验收条件要求包含它；用例锁定的是计划片段逐字给出的文案，并以「本次没有插入图片」承担同一语义。
+
+### 6.3 本轮执行状态（2026-09-16，提交 `e2f24ef`）
+
+**已闭合：**
+
+| 范围 | 证据 | 结论 |
+|---|---|---|
+| Task 5.1 工作树登记与 UI 切片独立提交 | 提交 `6110a3c`；定向 22 passed、全量 459 passed（连跑 3 次） | PASS |
+| Task 5.2 Step 1 严格列策略红灯 | 修复前 6 failed / 90 passed，测试工程成功编译 | PASS（红灯已转绿） |
+| Task 6.1 删除自动扩列能力 | 提交 `e2f24ef`；生产目录 0 命中 `Columns.Add`/`TryEnsureColumns`/`AddColumns`/`AutoColumnExpansionEnabled` | PASS（单测 + 静态门禁） |
+| Task 6.2 三态列形判定 | `TableColumnShapePolicyTests` 13 例 + 准备服务 3 例 | PASS（纯策略层） |
+| 全量单测 / 期望层 / 构建 | 466 passed、318 passed、四个 E2E 项目 0 error | PASS |
+
+**未闭合（本轮明确不做，不构成本轮证据）：**
+
+1. **Phase 5.2 Step 2–3 的真实 Word 用例**：TSG-10–TSG-14、
+   `AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、`AC-NEW-ROW-AFTER-MERGED`、
+   `AC-NEW-ROW-NO-TEMPLATE` 均 `NOT RUN`。
+2. **Phase 7**：新行列形恢复（`TryInsertRowsWithShape`）未实现；
+   本轮删除了自动扩列却**没有**引入新的行恢复算法，因此「合并标题之后新增普通行」这一形态
+   目前只会被拒绝，不会被修复。这是刻意的 fail-closed，不是遗漏。
+3. **Phase 8–9**：审计枚举、UI 文案（接续 N/A 提示、风险正文去掉「增加表格列数」）、
+   真实 FlaUI、性能 A/B、同 SHA 收据均未执行。
+4. **人工可访问性（Task 3.3 / Task 9.2 Step 4）**：仍需真人在本机完成，且必须换用本轮的 DLL 指纹重跑。
+
+**发布判定：仍为 `BLOCKED FOR RELEASE`**，理由未变：真实 Word、真实 FlaUI 与人工可访问性三层证据缺失。
+本轮**不得**被引用为「列形恢复能力可用」或「可发布」的证据。
+
+---
+
+## Phase 7 — 只恢复本次新增空白行的列形
+
+### Task 7.1：先用真实 Word 证明最小恢复算法
+
+**Files:**
+- Modify: `automation/dotnet/TableStructureGateE2E/Program.cs`
+- Modify: `automation/lib/table_structure_gate_expectations.py`
+- Modify: `automation/tests/test_table_structure_gate_expectations.py`
+
+- [ ] **Step 1: 在闸门程序中实现试验性最小算法**
+
+  算法只允许处理当前测试刚插入的行：记录插入前 `Rows.Count` 和边界指纹；插入行；若新行已匹配 N 列则不做结构操作；若新行恰好只有 1 个空白、无保护对象的单元格，则按可信模板列数拆分，并恢复每格宽度；其他形态直接失败。
+
+- [ ] **Step 2: 验证隔离性和恢复**
+
+  TSG-10–TSG-14 必须证明：只有新行变化；模板行、合并标题、后续行、总宽度和内容指纹保持；注入失败后 `Document.Undo` 恢复到执行前。
+
+- [ ] **Step 3: 作出技术闸门判定**
+
+  - 全部 PASS：允许把同一算法下沉到生产结构服务。
+  - 任一隔离性、宽度或回滚断言失败：标记 `BLOCKED`，保留“新增行前必须已有可直接继承的普通模板行”的拒绝行为，不得将试验算法复制到生产代码。
+
+### Task 7.2：封装插入与列形恢复，保证操作内所有权
+
+**Files:**
+- Modify: `WordTools/Services/Tables/TableStructureService.cs`
+- Create: `WordTools/Services/Tables/InsertedRowShapeResult.cs`
+- Modify: `WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertContinuationExecutor.cs`
+- Modify: `WordTools.Tests/BatchInsertNormalExecutorTests.cs`
+- Create: `WordTools.Tests/InsertedRowShapePolicyTests.cs`
+
+**Interface:**
+
+```csharp
+internal static bool TryInsertRowsWithShape(
+    Table table,
+    int beforeRowIndex,
+    int count,
+    TableColumnShapeSnapshot trustedTemplate,
+    out InsertedRowShapeResult result);
+```
+
+- [ ] **Step 1: 把所有权封装进同一次调用**
+
+  方法内部读取插入前行数、执行插入、计算本次新增行的物理范围、逐行验证/恢复、复核行数和列形。不得暴露 `NormalizeRow(table, rowIndex)` 这类可被用于既有行的公共入口。
+
+- [ ] **Step 2: 固定允许恢复的唯一形态**
+
+  - 新行已经是 N 列：只验证，不拆分。
+  - 新行是 1 个空白且无保护对象的单元格，模板为可信 N 列：允许恢复。
+  - 新行是 2–3 个异常格、含内容、含任何保护对象、存在纵向合并或所有权范围不明确：失败。
+
+  恢复后必须验证：`Cells.Count == N`、每格坐标可读、每格空白、每格宽度与模板在容差内、模板及相邻行指纹不变。
+
+- [ ] **Step 3: 普通模式先供给普通行，再写标题**
+
+  调整 `EnsurePlannedRows` / `WriteTitleRows` 的结构顺序，使计划所需普通行先按可信模板建立并验证，再执行标题行合并。禁止以已合并标题行作为新增图片行的结构来源。
+
+- [ ] **Step 4: 接续模式复用光标所在普通行模板**
+
+  `BatchInsertContinuationExecutor` 在任何写入前捕获列形和行格式两个快照；新增图片行/描述行均通过 `TryInsertRowsWithShape` 建立。描述行可以使用派生格式，但列形必须来自同一个可信普通图片行模板。
+
+- [ ] **Step 5: 与 Required 恢复绑定**
+
+  任何新行恢复都必须发生在操作级恢复会话成功开始之后；拆分、宽度恢复、格式应用或后置条件任一步失败，均为 fatal 并整次回滚。恢复会话无法开始时不得插行。
+
+- [ ] **Step 6: 定向验证**
+
+  ```powershell
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~InsertedRowShapePolicyTests|FullyQualifiedName~BatchInsertNormalExecutorTests|FullyQualifiedName~BatchInsertRecoverySessionTests"
+  & automation/ps/Invoke-TableStructureGate.ps1
+  & automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-NEW-ROW-AFTER-MERGED;AC-NEW-ROW-NO-TEMPLATE" -SkipBuild
+  ```
+
+  验收：全部退出码 0；失败用例中 `rollback_required=true`、`rollback_attempted=true`、`rollback_succeeded=true`，最终文档指纹不变。
+
+---
+
+## Phase 8 — 清理历史扩列路径、更新 UI 自动化与审计
+
+### Task 8.1：重写审计字段和期望矩阵
+
+**Files:**
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunAudit.cs`
+- Modify: `WordTools/Services/ProgressService.cs`
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+- Modify: `automation/lib/expectations.py`
+- Modify: `automation/tests/test_batch_insert_expectations.py`
+- Modify: `automation/lib/e2e_tiers.py`
+- Modify: `automation/dotnet/BatchInsertUIE2E/UiCasePlan.cs`
+- Modify: `automation/tests/test_batch_insert_ui_risk_expectations.py`
+
+- [ ] **Step 1: 固定当前审计枚举**
+
+  ```text
+  column_policy = exact-match | reject-mismatch | reject-undetermined
+  new_row_shape = not-needed | inherited-match | normalized-owned-row | rejected | rolled-back
+  ```
+
+  `column_add_count` 从当前发布收据字段中移除；如性能诊断对象为兼容旧 CSV 暂时保留，当前路径必须始终为 0，并在后续收据中标明“legacy diagnostic”。
+
+- [ ] **Step 2: 删除/替换历史扩列用例**
+
+  - 删除当前矩阵中的 `AC-COLUMN-EXPAND-DECLINE`、`AC-COLUMN-EXPAND-ACCEPT`、`AC-COLUMN-EXPAND-FAIL` 和 `AC-UI-COLUMN-EXPAND`。
+  - 用 Phase 5 定义的 mismatch、undetermined、new-row cases 替代。
+  - 历史 JSON/Markdown 可保留，但必须置于“旧边界历史证据”小节，不参与当前 PASS 汇总。
+
+- [ ] **Step 3: 验证期望层负向控制**
+
+  人工构造以下错误 payload 并确保期望层失败：拒绝后 `write_started=true`；`reject-mismatch` 却改变行/列；`normalized-owned-row` 缺少可信模板；恢复失败却报告 `document_unchanged=true`；未知 `column_policy` 被接受。
+
+  ```powershell
+  python -m pytest automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py automation/tests/test_table_structure_gate_expectations.py -q
+  ```
+
+### Task 8.2：更新用户提示和 3 秒风险门禁
+
+**Files:**
+- Modify: `WordTools/Forms/InsertPhotosForm.cs`
+- Modify: `WordTools/Forms/BatchInsertRiskConfirmationDialog.cs`
+- Modify: `WordTools/Services/InsertPhotosAutomationFormPreset.cs`
+- Modify: `WordTools.Tests/BatchInsertRiskConfirmationDialogTextTests.cs`
+- Modify: `WordTools.Tests/BatchInsertRiskConfirmationDialogLayoutTests.cs`
+- Modify: `WordTools.Tests/InsertPhotosFormLayoutTests.cs`
+- Modify: `automation/dotnet/BatchInsertUIE2E/UiCasePlan.cs`
+
+- [ ] **Step 1: 接续开关即时提示**
+
+  勾选接续插图时，在设置区就近显示：`接续插图会从光标所在单元格继续。启用后，最后一个空单元格不会自动填写 N/A；如需保留占位，请先取消接续插图。`
+
+  该提示不是仅靠颜色表达；屏幕阅读器可读；取消勾选后恢复原来的 N/A 行为说明。
+
+- [ ] **Step 2: 风险确认只说明真实写操作**
+
+  风险正文不再出现“增加表格列数”。接续需要插入新行时使用：`为了继续放下剩余图片，程序需要在当前表格中新增图片行。新增行会按当前普通图片行的列数和宽度创建；如果无法安全创建，将停止并恢复文档。请先保存文档。`
+
+- [ ] **Step 3: 保持至少 3 秒的可理解等待**
+
+  对话框前台激活后显示动态按钮文案 `请先阅读（3）`、`请先阅读（2）`、`请先阅读（1）`，累计前台时间达到 3 秒后改为 `我已了解，继续`。失焦时暂停累计；返回检查和取消始终可用；自动化证明提前点击无效。
+
+- [ ] **Step 4: 真实 FlaUI 用例**
+
+  - `AC-UI-COLUMN-MISMATCH`：显示终止提示，无继续按钮，文档不变。
+  - `AC-UI-CONT-2`：接续提示可见；N/A 自动填充停用；风险确认未满 3 秒不能继续，满 3 秒后可继续。
+  - `AC-UI-NEW-ROW-AFTER-MERGED`：需要新行时出现正确风险说明；完成后新行列数正确。
+
+---
+
+## Phase 9 — 同一 SHA 的完整验收与发布收据
+
+### Task 9.1：静态安全扫描和自动化门禁
+
+- [ ] **Step 1: 静态扫描**
+
+  ```powershell
+  rg -n "Columns\.Add|Columns\.Delete|TryEnsureColumns|AddColumns|AutoColumnExpansionEnabled|expand-with-confirmation|expand-declined" WordTools WordTools.Tests automation
+  ```
+
+  验收：生产目录无自动增删列能力；自动化目录仅允许历史迁移测试中出现旧字符串，且不在当前矩阵注册。
+
+- [ ] **Step 2: 单元测试与期望层**
+
+  ```powershell
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  python -m pytest automation/tests -q
+  ```
+
+  验收：退出码均为 0；记录 passed/failed/skipped/deselected 的真实数量，不复制旧收据数字。
+
+- [ ] **Step 3: 生产和 E2E 构建**
+
+  ```powershell
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools/WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/TableStructureGateE2E/TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertE2E/BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertUIE2E/BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  ```
+
+  验收：四项目退出码 0；报告记录当前 Git SHA 和各产物 SHA-256。
+
+### Task 9.2：真实 Word、FlaUI、人工可访问性和性能
+
+- [ ] **Step 1: 真实 Word 结构闸门**
+
+  ```powershell
+  & automation/ps/Invoke-TableStructureGate.ps1
+  ```
+
+  验收：当前保留用例及 TSG-10–TSG-14 全部 PASS；历史 TSG-01–TSG-04 自动扩列断言被删除或重定义，不能继续影响当前结论。
+
+- [ ] **Step 2: 真实 Word 完整功能矩阵**
+
+  ```powershell
+  python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration
+  ```
+
+  验收：1/2/3/4 列精确匹配均 PASS；普通/接续的低列数、高列数和无法判定均在写前拒绝且指纹不变；合并行后的操作自有新行恢复 PASS；无模板拒绝 PASS。
+
+- [ ] **Step 3: 真实 FlaUI**
+
+  ```powershell
+  & automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-MISMATCH;AC-UI-NEW-ROW-AFTER-MERGED" -Direct false -SkipBuild
+  ```
+
+  验收：`execution_mode=flaui`；3 秒前提前点击被阻止；失焦时间不计入等待；接续/N/A 提示可见可读；不匹配没有绕过入口。
+
+- [ ] **Step 4: 人工可访问性**
+
+  在 100% / 150% / 200% DPI、键盘 Tab/Shift+Tab、高对比度、真实屏幕阅读器下执行 `reports/ui/insert-photos-remediation/checklist.md`。所有必需截图、录像或文字记录必须引用当前 SHA 和 DLL 哈希。
+
+- [ ] **Step 5: 性能与 COM 调用计数**
+
+  匹配 2 列、匹配 4 列、接续新增行三种场景各运行 3 次，记录中位数。硬条件：每张图片只调用一次 `AddPicture`；不做重复全表扫描；既有行列结构写调用为 0；新行恢复只在需要时发生且次数等于实际新增行数。
+
+### Task 9.3：更新规格、收据和计划状态
+
+**Files:**
+- Modify: `docs/specs/insert-photos-per-row-and-continue-feasibility.md`
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`
+- Modify: `reports/insert-photos-remediation-receipt.md`
+- Modify: `docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md`
+
+- [ ] **Step 1: 把旧扩列证据移入历史附录**
+
+  保留日期、SHA、命令和结果，但标题明确写“已被 2026-09-16 严格列校验边界取代，不参与当前发布判定”。
+
+- [ ] **Step 2: 写唯一当前收据**
+
+  当前结论只引用一个代码 SHA；列出单测、pytest、MSBuild、真实 Word、真实 FlaUI、人工可访问性、性能的命令、退出码、报告路径和产物哈希。`BLOCKED`、`NOT RUN`、`PARTIAL` 不得与总体 `PASS` 并存。
+
+- [ ] **Step 3: 最终提交**
+
+  ```powershell
+  git status --short
+  git diff --check
+  git add docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md reports/insert-photos-remediation-receipt.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md reports/table-structure-gate-summary.json
+  git diff --cached --check
+  git commit -m "docs: record strict column validation acceptance"
+  ```
+
+  验收：没有把 `.vscode/` 或无关改动带入提交；文档当前结论与代码和同 SHA 证据一致。
+
+---
+
+## 11. 建议提交顺序
+
+1. `fix: keep insert photos risk UI usable at high DPI`
+2. `test: define strict batch column boundaries`
+3. `refactor: remove automatic batch column expansion`
+4. `feat: resolve trusted image row column shape`
+5. `test: prove owned row normalization in Word`
+6. `fix: normalize only newly inserted batch rows`
+7. `test: replace column expansion acceptance cases`
+8. `docs: record strict column validation acceptance`
+
+每个代码提交必须独立构建，且本提交新增或修改的定向测试为绿色。已知红灯只能存在于实现过程的工作区，不能形成提交。不要把 `TableService`、`ImageService` 或其他上帝模块的全量拆分混入本轮；本轮只建立列形解析和操作自有新行恢复两个必要边界。
+
+---
+
+## 12. 完整验收清单
+
+### 12.1 边界与数据安全
+
+- [ ] 普通模式实际列数小于设置值时，在首次写入前拒绝，文档指纹不变。
+- [ ] 普通模式实际列数大于设置值时，在首次写入前拒绝，文档指纹不变。
+- [ ] 接续模式实际列数小于或大于设置值时，在首次写入前拒绝，光标前后内容不变。
+- [ ] 列形无法可靠判定时返回明确提示，不猜测、不写入。
+- [ ] 生产路径不存在 `Columns.Add`、`Columns.Delete` 或 `AddColumns` 计划动作。
+- [ ] 既有行不会被拆分、合并、增列、删列或用作试错目标。
+- [ ] 拒绝路径不启动进度、不弹风险确认、不创建恢复记录、不改变审计外的文档状态。
+
+### 12.2 本次新增行例外
+
+- [ ] 只有本次结构服务调用新增的行可进入列形恢复。
+- [ ] 恢复前验证新行为空白且无图片、域、书签、内容控件、批注、修订、嵌套表和纵向合并。
+- [ ] 模板必须是写前捕获的 1–4 列未合并普通图片行。
+- [ ] 新行已为 N 列时只验证，不执行拆分。
+- [ ] 新行只有一个安全空白格时才允许按模板恢复；2–3 个异常格一律失败。
+- [ ] 恢复后单元格数、坐标、空白性和宽度满足后置条件。
+- [ ] 模板行、合并标题、相邻行、下游内容和总宽度保持不变。
+- [ ] 无模板、恢复失败或后置条件失败时整次回滚，文档指纹恢复。
+
+### 12.3 接续插图与 N/A
+
+- [ ] 勾选接续插图时立即显示通俗提示，明确“最后一个空单元格不会自动填写 N/A”。
+- [ ] 接续关闭时原 N/A 行为恢复，且提示同步消失或切换为普通模式说明。
+- [ ] 接续只覆盖 Empty 或严格大写纯文本 `N/A`；`n/a`、字段、图片和受保护对象均拒绝。
+- [ ] 光标位于标题行、描述行、合并格或不可识别行时，在写入前拒绝。
+- [ ] 接续需要新增行时显示风险确认；返回检查和取消始终可用。
+- [ ] 确认按钮在对话框持续前台累计不足 3 秒时不可用，失焦期间暂停计时。
+
+### 12.4 提示文案与可访问性
+
+- [ ] 不匹配提示说明当前列数、设置列数、未自动修改表格以及用户下一步。
+- [ ] 无法判定提示说明可能存在合并/复杂结构，并指导把光标放到普通未合并图片行。
+- [ ] 文案不使用 COM、事务、指纹、策略枚举等内部术语。
+- [ ] 100% / 150% / 200% DPI 下正文、倒计时、主按钮、返回和取消均完整可见。
+- [ ] Tab/Shift+Tab 顺序符合视觉顺序，无键盘陷阱。
+- [ ] 高对比度下焦点、禁用态和错误态可辨认，不只依靠颜色。
+- [ ] 屏幕阅读器读出标题、风险正文、倒计时变化、主按钮状态和接续/N/A 提示。
+
+### 12.5 自动化与实机证据
+
+- [ ] 纯策略单测全部通过。
+- [ ] 全量 `WordTools.Tests` 通过，真实记录数量和退出码。
+- [ ] 全量 `automation/tests` 通过，真实记录 passed/skipped/deselected 和退出码。
+- [ ] 四个生产/E2E 项目由 Visual Studio MSBuild 成功 Rebuild。
+- [ ] TSG-10–TSG-14 在真实 Word 中全部 PASS。
+- [ ] 普通/接续列数不匹配与无法判定用例全部证明零写入。
+- [ ] `AC-NEW-ROW-AFTER-MERGED` 和失败回滚用例通过。
+- [ ] `-Direct false` FlaUI 用例证明真实 UI 路径和 3 秒门禁。
+- [ ] 人工 DPI、键盘、高对比度、屏幕阅读器证据全部闭合。
+- [ ] 性能报告证明没有重复全表扫描或既有行结构写入。
+- [ ] 所有发布证据来自同一代码 SHA 和对应 DLL 哈希。
+
+### 12.6 文档与发布治理
+
+- [ ] 旧 `expand-*` 证据仅位于历史附录，不进入当前 PASS 汇总。
+- [ ] 规格、计划、收据和自动化枚举使用同一组列策略名称。
+- [ ] 任一必需门禁 `BLOCKED` / `NOT RUN` / `PARTIAL` 时，总体结论保持不可发布。
+- [ ] 最终工作树不混入 `.vscode/`、用户无关文件或上帝模块重构。
+
+---
+
+## 13. Grill-me 自主审查记录：严格列校验变更
+
+**审查日期：** 2026-09-16
+**审查方式：** 按 grill-me 决策树逐项质疑前提、覆盖范围、失败语义和验收可信度。能由用户已确认边界、当前代码或保守数据安全原则回答的问题直接采用推荐项；只把无法由现有信息决定且会显著改变产品行为的问题列为阻塞项。
+
+### G2-01：严格校验是否只应用于普通模式
+
+- **反例：** 接续计划复用同一列策略；若接续仍能扩列，用户可以通过切换模式绕过新边界。
+- **推荐项：** 普通和接续都严格校验。
+- **写回位置：** Global Constraints、Task 6.1、验收清单 12.1。
+
+### G2-02：列数应以整表 `Columns.Count` 还是光标行 `Cells.Count` 为准
+
+- **风险：** 前者在混合宽度表可能抛异常；后者在合并行可能把 1 个物理格误当正常列数。
+- **推荐项：** 只信任经过验证的未合并普通图片行，返回三态结果；不可判定即停。
+- **写回位置：** Task 6.2。
+
+### G2-03：不匹配时是否允许用户承担风险后继续
+
+- **风险：** 继续意味着执行器必须再次决定如何映射图片到不存在的列，实际等同恢复自动改表或静默丢图。
+- **推荐项：** 不提供继续入口，只给修复建议。
+- **写回位置：** Global Constraints、Task 6.2 Step 4。
+
+### G2-04：能否修复操作开始前已经存在的空白异常行
+
+- **反例：** 空白不等于无语义，行内可能包含不可见域、书签、修订或布局意图；程序也无法证明该行是谁创建的。
+- **推荐项：** 不能；只恢复同一次结构服务调用刚插入的行。
+- **写回位置：** Task 7.2 Step 1–2。
+
+### G2-05：没有可信普通行模板时是否按表格总宽度平均拆分
+
+- **风险：** 会破坏非等宽列，并把合并标题的视觉宽度错误解释成普通列宽。
+- **推荐项：** 拒绝，不猜测。
+- **写回位置：** Task 6.2、TSG-13、验收清单 12.2。
+
+### G2-06：新行出现 2–3 个异常格时是否逐格补齐
+
+- **风险：** 这通常意味着更复杂的横向/纵向合并；逐格拆分需要推断列边界，已经超出“唯一例外”的安全范围。
+- **推荐项：** 只支持“已匹配 N 列”或“单个安全空白格按模板恢复”，其他形态失败回滚。
+- **写回位置：** Task 7.2 Step 2。
+
+### G2-07：标题行与普通行谁先建立
+
+- **风险：** 先合并标题再从末行追加，Word 可能让新行继承标题列形。
+- **推荐项：** 普通模式先建立并验证普通行，再合并标题；接续使用光标所在普通行作为模板。
+- **写回位置：** Task 7.2 Step 3–4。
+
+### G2-08：3 秒等待是否也用于列数不匹配提示
+
+- **反例：** 不匹配没有可继续操作，强制等待只会增加阻碍，不能降低结构风险。
+- **推荐项：** 3 秒只用于确实会写文档的风险确认；不匹配提示立即可关闭且无法绕过。
+- **写回位置：** Global Constraints、Task 8.2。
+
+### G2-09：是否删除旧扩列代码和测试，还是保留开关以便回退
+
+- **风险：** 保留生产开关会留下绕过入口和双重语义；回退应依靠 Git，而不是在产品中保留禁用能力。
+- **推荐项：** 删除生产能力和当前矩阵；历史证据归档，代码回退依赖 Git。
+- **写回位置：** Task 6.1、Task 8.1。
+
+### G2-10：当前 UI 未提交改动是否与列边界一起提交
+
+- **风险：** 混合提交会让 UI 回归与列策略回归难以归因，也使同 SHA 收据无法说明失败来源。
+- **推荐项：** 先验证并独立提交 UI 切片，再开始列边界提交链；最终人工验收在新边界 SHA 上重跑。
+- **写回位置：** Task 5.1、Task 9.2。
+
+### Grill-me 阻塞项判定
+
+- **需要向用户抛出的产品阻塞项：0。** 用户已明确“只校验既有列数、一般情况下不自动加列；只允许合并行之后本次新建行恢复正常列数”，且安全细则可以由“操作内所有权 + 可信模板 + fail-closed”完整落地。
+- **实施期技术阻塞门：1 类。** TSG-10–TSG-14 必须证明 Word 的新行恢复具有行级隔离性；若失败，实施状态转为 `BLOCKED`，需要重新设计实现，而不是要求用户在信息不足时选择危险 COM 方案。
+- **审查结论：** 计划可开始执行，无需追加产品问题。
+
+---
+
+## 14. 多专业身份视角复审：严格列校验变更
+
+> 以下为同一审查者按职责切换的结构化复审，不等同于多位独立专家签字；真实 Word、FlaUI 和人工可访问性仍是不可替代的验收层。
+
+### 14.1 产品负责人
+
+**结论：PASS WITH CLEAR CONTRACT**
+
+- 新边界减少“程序替用户改表”的隐性行为，错误恢复路径更容易解释。
+- 代价是 2 列表格请求 4 张/行将不再自动成功；提示必须提供可执行下一步，避免被用户理解为插件故障。
+- “合并行后的新行”必须表述为程序内部创建行的安全保障，不应成为用户可调用的“修复表格”功能。
+
+### 14.2 Word/COM 工程师
+
+**结论：REQUEST REAL-WORD PROOF BEFORE PRODUCTION CODE**
+
+- `Table.Columns.Count` 不能覆盖混合表格；可信未合并行快照是合理边界。
+- 单元测试无法证明 `Cell.Split`、宽度恢复和 AutoFit 对相邻行无副作用，必须先做 TSG-10–TSG-14。
+- 生产 API 应封装“插入 + 恢复”，禁止出现可对任意行调用的修复入口。
+
+### 14.3 数据安全与恢复工程师
+
+**结论：PASS WITH FAIL-CLOSED RULES**
+
+- 不匹配、无法判定、无模板、所有权不明都在写前拒绝。
+- 一旦插入新行，任何恢复/格式/后置条件失败都必须走 Required 回滚。
+- 指纹必须覆盖文本、图片、域、书签/保护对象计数、行列数、格宽和顺序，不能只看图片成功数。
+
+### 14.4 架构与 API 设计师
+
+**结论：PASS AFTER BOUNDARY EXTRACTION**
+
+- 三态列形解析属于表格边界，不应继续塞进 Coordinator 或巨大的 `TableService`。
+- `TableColumnShapeSnapshot` 是写前不可变事实；Planner 消费事实，不直接访问 COM。
+- 自动扩列删除后，应同步删掉布尔能力开关和 `AddColumns` 计划动作，避免伪兼容层长期存在。
+
+### 14.5 QA / 自动化负责人
+
+**结论：PASS WITH REPLACEMENT, NOT ACCUMULATION**
+
+- 旧扩列 cases 不能继续算入当前 PASS 总数；必须由 mismatch / undetermined / owned-row cases 替换。
+- 测试必须同时覆盖普通和接续、少列和多列、可判定和不可判定、成功恢复和失败回滚。
+- 每个真实 Word/FlaUI 结果都要带当前 SHA、DLL 哈希和执行模式，防止运行旧二进制。
+
+### 14.6 UI/UX 文案设计师
+
+**结论：PASS WITH COPY REQUIREMENTS**
+
+- “不自动改列”应直接告诉用户，不用“策略不匹配”“结构不兼容”等抽象词。
+- 不匹配提示需要同时给两个选择方向：调整表格，或调整每行图片数；但按钮只负责关闭，不能绕过。
+- 接续/N/A 影响应在勾选处即时出现，不能等用户点执行后才告知。
+
+### 14.7 可访问性工程师
+
+**结论：PARTIAL UNTIL MANUAL EVIDENCE**
+
+- 动态倒计时需要可访问状态变化，但不应每秒造成过度打断；屏幕阅读器至少在按钮可用时获得明确通知。
+- 禁用按钮、错误提示和模式提示不能只靠颜色。
+- 200% DPI 和键盘测试仍为发布阻断项，自动布局测试只能作为前置证据。
+
+### 14.8 性能工程师
+
+**结论：PASS WITH CALL-COUNT GUARD**
+
+- 严格校验不应演变为整表扫描；只读取目标普通行及计划必需行。
+- 新行恢复只作用于实际新增行，调用数应与新增行数线性一致。
+- 删除自动扩列后，性能 A/B 基线需要重建，旧 2→4 扩列数据不再有发布意义。
+
+### 14.9 发布与文档治理
+
+**结论：REQUEST CHANGES UNTIL SAME-SHA RECEIPT EXISTS**
+
+- 旧台账可以保留，但必须醒目标记“被取代”；否则读者会同时看到“允许扩列”和“禁止扩列”两个结论。
+- 当前工作树的 UI 改动必须先独立归因，最终收据必须在列边界完成后的干净 SHA 上重跑。
+- 任一人工门禁未运行时，总体只能是 `PARTIAL` 或 `BLOCKED FOR RELEASE`。
+
+### 14.10 综合复审结论
+
+- **正确性：** 新计划覆盖策略、计划、执行、结构恢复、UI、审计、自动化和文档，不是只改一个列数判断。
+- **风险控制：** 最大技术风险从“自动改既有表格”收敛为“只恢复操作自有新行”，且有所有权、模板、空白性和回滚四道约束。
+- **架构：** 新逻辑进入小型表格边界服务，不继续膨胀 Coordinator 或 `TableService`。
+- **验证：** 纯测试、真实 Word、真实 FlaUI、人工可访问性和同 SHA 收据分层明确。
+- **最终判定：** 计划可执行；功能继续 `BLOCKED FOR RELEASE`，直至 Phase 5–9 和 §12 全部闭合。
+
+### 14.11 复审后写回的修订
+
+1. 把列数结果从二态改为 `ExactMatch / Mismatch / Undetermined`，防止混合表格读取失败被误报成普通不匹配。
+2. 把新行修复 API 改成“插入与恢复同一次调用”，避免上层对任意既有行调用修复。
+3. 将可恢复形态收紧为“已匹配 N 列”或“一个安全空白格按可信模板恢复”；2–3 个异常格直接失败。
+4. 增加非等宽模板、注入失败、无模板和复杂合并四类真实 Word 负向用例。
+5. 明确普通模式先建立普通行、再合并标题，避免新增行继承标题结构。
+6. 明确列数不匹配不适用 3 秒继续按钮；3 秒门禁只保护真正会写文档的风险确认。
+7. 将当前 UI 工作树切片列为前置独立提交，最终人工验收推迟到新边界 SHA。
+8. 将旧扩列测试从“继续保留并新增严格测试”改为“历史归档 + 当前矩阵替换”，避免虚增 PASS 数量。
