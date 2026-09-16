@@ -49,7 +49,7 @@ namespace TableStructureGateE2E
         // "strict column validation" (the reject paths) and "owned row normalization" (the single
         // structural exception that remains).
         private static readonly string[] StrictColumnCases = { "TSG-13", "TSG-14" };
-        private static readonly string[] OwnedRowCases = { "TSG-10", "TSG-11", "TSG-12" };
+        private static readonly string[] OwnedRowCases = { "TSG-10", "TSG-11", "TSG-12", "TSG-17" };
         private static readonly string[] ContinuationCases = { "TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09" };
         private static readonly string[] SingleCellTopologyCases = { "TSG-15", "TSG-16" };
 
@@ -275,11 +275,13 @@ namespace TableStructureGateE2E
                     return CaseTsg15(ctx);
                 case "TSG-16":
                     return CaseTsg16(ctx);
+                case "TSG-17":
+                    return CaseTsg17(ctx);
                 default:
                     return CaseOutcome.Failure(
                         null,
                         null,
-                        "unknown case_id '" + caseId + "'; expected one of TSG-05..TSG-16");
+                        "unknown case_id '" + caseId + "'; expected one of TSG-05..TSG-17");
             }
         }
 
@@ -821,6 +823,115 @@ namespace TableStructureGateE2E
         }
 
         /// <summary>
+        /// Three rows inserted at one position in the middle of the table: the row count must grow
+        /// by exactly 3, the ownership range must be three unique, strictly increasing, contiguous
+        /// indices derived from the pre-insert row count (never the transient Index read inside the
+        /// insert loop), every owned row must be re-checked cell by cell, and every pre-existing row
+        /// must shift down by exactly 3 with its text and cell count unchanged.
+        /// </summary>
+        private static CaseOutcome CaseTsg17(GateContext ctx)
+        {
+            const int expectedColumns = 4;
+            const int templateRowIndex = 1;
+            const int insertBeforeRow = 3;
+            const int insertCount = 3;
+
+            var table = BuildUniformTable(ctx, 5, expectedColumns, "M");
+
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var beforeCellCounts = CaptureRowCellCounts(table);
+            var templateWidths = ReadRowCellWidthValues(table, templateRowIndex);
+
+            var owned = InsertOwnedRowsWithShape(
+                ctx, table, insertBeforeRow, insertCount, expectedColumns, templateRowIndex, templateWidths);
+            if (!owned.Success)
+            {
+                return CaseOutcome.Failure(before, null, "TSG-17: " + owned.Error);
+            }
+
+            var after = TableFingerprint.Capture(table, ctx.Document);
+
+            if (after.RowCount != before.RowCount + insertCount)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-17: expected exactly {0} new rows, rows went {1} -> {2}",
+                    insertCount, before.RowCount, after.RowCount));
+            }
+
+            // Ownership: exactly three unique, strictly increasing, contiguous indices starting at
+            // the insertion point. Equality with the expected sequence proves all three properties
+            // at once; anything else means a pre-existing row could be reached by the recovery.
+            if (owned.RowIndices.Count != insertCount)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-17: the ownership range holds {0} indices instead of {1}",
+                    owned.RowIndices.Count, insertCount));
+            }
+
+            for (var index = 0; index < insertCount; index++)
+            {
+                var expected = insertBeforeRow + index;
+                if (owned.RowIndices[index] != expected)
+                {
+                    return CaseOutcome.Failure(before, after, string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TSG-17: owned index #{0} is {1} instead of {2}; the range must be unique, "
+                        + "strictly increasing and contiguous",
+                        index + 1, owned.RowIndices[index], expected));
+                }
+            }
+
+            // Every owned row was re-checked: it must span N columns and be blank.
+            foreach (var rowIndex in owned.RowIndices)
+            {
+                if (CountCellsInRow(table, rowIndex) != expectedColumns)
+                {
+                    return CaseOutcome.Failure(before, after, string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TSG-17: owned row {0} holds {1} cells instead of {2}",
+                        rowIndex, CountCellsInRow(table, rowIndex), expectedColumns));
+                }
+
+                if (!RowHasNoVisibleText(after, rowIndex))
+                {
+                    return CaseOutcome.Failure(before, after,
+                        "TSG-17: owned row " + rowIndex + " is not blank: [" + RowText(after, rowIndex) + "]");
+                }
+            }
+
+            // Rows above the insertion point keep their position and content.
+            for (var row = 1; row < insertBeforeRow; row++)
+            {
+                if (!string.Equals(RowText(before, row), RowText(after, row), StringComparison.Ordinal))
+                {
+                    return CaseOutcome.Failure(before, after, string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TSG-17: row {0} above the insertion point changed: [{1}] -> [{2}]",
+                        row, RowText(before, row), RowText(after, row)));
+                }
+
+                if (beforeCellCounts[row - 1] != CountCellsInRow(table, row))
+                {
+                    return CaseOutcome.Failure(before, after, string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TSG-17: row {0} above the insertion point changed cell count: {1} -> {2}",
+                        row, beforeCellCounts[row - 1], CountCellsInRow(table, row)));
+                }
+            }
+
+            // Every pre-existing row at or below the insertion point shifts down by exactly 3.
+            var preserved = VerifyRowsShiftedDown(table, before, after, beforeCellCounts, insertBeforeRow, insertCount);
+            if (preserved != null)
+            {
+                return CaseOutcome.Failure(before, after, "TSG-17: " + preserved);
+            }
+
+            return CaseOutcome.Success(before, after, false);
+        }
+
+        /// <summary>
         /// Only merged rows and no trusted template: the guard must reject before any write and the
         /// document fingerprint must be untouched.
         /// </summary>
@@ -1346,8 +1457,10 @@ namespace TableStructureGateE2E
 
         /// <summary>
         /// Inserts <paramref name="count"/> rows and verifies or restores ONLY the rows this call
-        /// created. The physical range is derived from the row count read before the insert, so a row
-        /// that existed before the call can never be reached by the recovery.
+        /// created. The ownership range is derived from the pre-insert row count and is only
+        /// produced AFTER the post-insert row count proves the delta; the transient Index read
+        /// inside the insert loop is never the ownership source, and nothing is written into a new
+        /// row before it has proven itself blank and unprotected.
         /// </summary>
         private static OwnedRowShapeOutcome InsertOwnedRowsWithShape(
             GateContext ctx,
@@ -1378,28 +1491,19 @@ namespace TableStructureGateE2E
             // [rowsBefore + 1, rowsBefore + count]. Anything outside that range existed before this
             // call and is therefore never a legal recovery target.
             var firstOwnedRow = appendAtEnd ? rowsBefore + 1 : beforeRowIndex;
-            var lastOwnedRow = firstOwnedRow + count - 1;
 
             try
             {
                 for (var i = 0; i < count; i++)
                 {
-                    Row newRow;
                     if (appendAtEnd)
                     {
-                        newRow = table.Rows.Add();
+                        table.Rows.Add();
                     }
                     else
                     {
-                        newRow = table.Rows.Add(table.Rows[beforeRowIndex]);
+                        table.Rows.Add(table.Rows[beforeRowIndex]);
                     }
-
-                    foreach (var item in newRow.Cells)
-                    {
-                        ((Cell)item).Range.Text = string.Empty;
-                    }
-
-                    outcome.RowIndices.Add(newRow.Index);
                 }
             }
             catch (Exception ex)
@@ -1408,16 +1512,21 @@ namespace TableStructureGateE2E
                 return outcome;
             }
 
-            foreach (var rowIndex in outcome.RowIndices)
+            // The row-count delta is the only proof of what the insert did; the ownership range is
+            // derived from the pre-insert row count only after this check passes.
+            var rowsAfter = table.Rows.Count;
+            if (rowsAfter != rowsBefore + count)
             {
-                if (rowIndex < firstOwnedRow || rowIndex > lastOwnedRow)
-                {
-                    outcome.Error = string.Format(
-                        CultureInfo.InvariantCulture,
-                        "ownership violated: row {0} is outside the range this call created ([{1}..{2}])",
-                        rowIndex, firstOwnedRow, lastOwnedRow);
-                    return outcome;
-                }
+                outcome.Error = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "the insert added {0} rows instead of {1} ({2} -> {3}); no ownership range can be derived",
+                    rowsAfter - rowsBefore, count, rowsBefore, rowsAfter);
+                return outcome;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                outcome.RowIndices.Add(firstOwnedRow + i);
             }
 
             try
@@ -1426,6 +1535,17 @@ namespace TableStructureGateE2E
                 foreach (var rowIndex in outcome.RowIndices)
                 {
                     var cellCount = CountCellsInRow(table, rowIndex);
+
+                    // Every owned row is re-checked cell by cell BEFORE any write: a row that is
+                    // not provably blank and unprotected is rejected, never "cleaned up".
+                    if (!IsOwnedRowBlankAndUnprotected(table, rowIndex, out var reason))
+                    {
+                        outcome.Error = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "row {0} is not provably blank and unprotected: {1}", rowIndex, reason);
+                        return outcome;
+                    }
+
                     if (cellCount == expectedColumns)
                     {
                         continue;
@@ -1437,14 +1557,6 @@ namespace TableStructureGateE2E
                             CultureInfo.InvariantCulture,
                             "row {0} holds {1} cells; only \"already N columns\" or \"one safe blank cell\" may be recovered",
                             rowIndex, cellCount);
-                        return outcome;
-                    }
-
-                    if (!IsOwnedRowBlankAndUnprotected(table, rowIndex, out var reason))
-                    {
-                        outcome.Error = string.Format(
-                            CultureInfo.InvariantCulture,
-                            "row {0} cannot be normalized: {1}", rowIndex, reason);
                         return outcome;
                     }
 

@@ -72,43 +72,27 @@ namespace WordTools.Services.Tables
 
             var appendAtEnd = beforeRowIndex > rowsBefore;
             var firstOwnedRow = appendAtEnd ? rowsBefore + 1 : beforeRowIndex;
-            var lastOwnedRow = firstOwnedRow + count - 1;
 
-            var ownedRowIndices = new System.Collections.Generic.List<int>(count);
             try
             {
                 for (var i = 0; i < count; i++)
                 {
-                    Row newRow = appendAtEnd
-                        ? table.Rows.Add()
-                        : table.Rows.Add(table.Rows[beforeRowIndex]);
-
-                    ClearRowText(newRow);
-                    ownedRowIndices.Add(newRow.Index);
+                    if (appendAtEnd)
+                    {
+                        table.Rows.Add();
+                    }
+                    else
+                    {
+                        table.Rows.Add(table.Rows[beforeRowIndex]);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 result = InsertedRowShapeResult.Reject(
                     TableStructureFailureCode.RowInsertFailed.ToCode(),
-                    "插入行失败：" + ex.Message,
-                    ownedRowIndices);
+                    "插入行失败：" + ex.Message);
                 return false;
-            }
-
-            // 所有权核对：任何落在这个范围之外的行都说明推导错了，此时绝不允许继续恢复。
-            for (var index = 0; index < ownedRowIndices.Count; index++)
-            {
-                if (ownedRowIndices[index] < firstOwnedRow || ownedRowIndices[index] > lastOwnedRow)
-                {
-                    result = InsertedRowShapeResult.Reject(
-                        InsertedRowShapePolicy.ReasonOwnershipViolated,
-                        string.Format(
-                            "第 {0} 行不在本次调用创建的范围内（[{1}..{2}]），已停止以避免修改既有行。",
-                            ownedRowIndices[index], firstOwnedRow, lastOwnedRow),
-                        ownedRowIndices);
-                    return false;
-                }
             }
 
             int rowsAfter;
@@ -120,8 +104,7 @@ namespace WordTools.Services.Tables
             {
                 result = InsertedRowShapeResult.Reject(
                     TableStructureFailureCode.PostconditionFailed.ToCode(),
-                    "插行后无法读取行数：" + ex.Message,
-                    ownedRowIndices);
+                    "插行后无法读取行数：" + ex.Message);
                 return false;
             }
 
@@ -131,10 +114,14 @@ namespace WordTools.Services.Tables
                     TableStructureFailureCode.PostconditionFailed.ToCode(),
                     string.Format(
                         "插行后置条件不满足：期望增加 {0} 行，实际增加 {1} 行。",
-                        count, rowsAfter - rowsBefore),
-                    ownedRowIndices);
+                        count, rowsAfter - rowsBefore));
                 return false;
             }
+
+            // 所有权范围只在行数增量确认之后，由起点 + 数量推导；插入循环里读到的新行
+            // Index 是 transient 值，绝不作为最终所有权来源。推导结果按构造不重复、
+            // 严格递增且连续（见 InsertedRowOwnershipPolicy）。
+            var ownedRowIndices = InsertedRowOwnershipPolicy.CreateOwnedRange(firstOwnedRow, count);
 
             var normalized = false;
             foreach (var rowIndex in ownedRowIndices)
@@ -243,14 +230,6 @@ namespace WordTools.Services.Tables
                     : InsertedRowShapeDisposition.InheritedMatch,
                 ownedRowIndices);
             return true;
-        }
-
-        private static void ClearRowText(Row row)
-        {
-            foreach (var item in row.Cells)
-            {
-                ((Cell)item).Range.Text = string.Empty;
-            }
         }
 
         private static int CountPhysicalCells(Table table, int rowIndex)

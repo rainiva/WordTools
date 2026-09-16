@@ -195,6 +195,7 @@
     <Compile Include="Services\Tables\TableColumnShapeStatus.cs" />
     <Compile Include="Services\Tables\TableColumnShapeSnapshot.cs" />
     <Compile Include="Services\Tables\TableColumnShapeService.cs" />
+    <Compile Include="Services\Tables\InsertedRowOwnershipPolicy.cs" />
     <Compile Include="Services\Tables\InsertedRowShapePolicy.cs" />
     <Compile Include="Services\Tables\InsertedRowShapeResult.cs" />
     <Compile Include="Services\Tables\TableRowFormatSnapshot.cs" />

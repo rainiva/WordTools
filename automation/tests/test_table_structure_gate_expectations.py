@@ -316,3 +316,39 @@ def test_tsg16_genuine_single_column_table_requesting_one_column_is_accepted():
     assert report["pass"] is True
     assert report["column_shape_status"] == "ExactMatch"
     assert report["document_unchanged"] is True
+
+
+# ---- TSG-17: multi-row insertion ownership + no pre-check writes ----
+#
+# TSG-17 inserts 3 rows at one position in real Word and asserts the +3 row-count delta, three
+# unique strictly-increasing contiguous OwnedRowIndices derived from the pre-insert row count,
+# a per-row re-check of every owned row, and every pre-existing row shifted down by 3 with an
+# unchanged fingerprint. The static contract below only guards the production source against
+# regressions (pre-check writes / wrong check order); it can never replace the real-Word case.
+
+TABLE_STRUCTURE_SERVICE = (
+    REPO_ROOT / "WordTools" / "Services" / "Tables" / "TableStructureService.cs"
+)
+
+
+def test_tsg17_multi_row_insert_report_proves_the_owned_range():
+    report = load_case_report("TSG-17")
+
+    assert report["case_id"] == "TSG-17"
+    assert report["status"] == "PASS"
+    assert report["error"] is None
+    assert report["after"]["row_count"] == report["before"]["row_count"] + 3
+
+
+def test_production_insert_never_writes_before_the_blank_recheck():
+    source = TABLE_STRUCTURE_SERVICE.read_text(encoding="utf-8")
+
+    # The pre-check write is gone for good: the insert loop must not clear the new row's text
+    # before the row has proven itself blank and unprotected.
+    assert "ClearRowText" not in source
+
+    # The blank/unprotected re-check must run before any cell split. The first occurrence of the
+    # call site sits in TryInsertRowsWithShape, ahead of every cell.Split in the file.
+    blank_recheck = source.index("IsRowBlankAndUnprotected(")
+    first_split = source.index("cell.Split")
+    assert blank_recheck < first_split
