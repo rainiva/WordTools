@@ -25,6 +25,7 @@ namespace WordTools.Services
         private readonly InsertionResultPresenter _resultPresenter;
         private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
         private readonly BatchInsertExecutionPolicy _executionPolicy;
+        private readonly IBatchInsertAuditSink _auditSink;
         private int _refreshInterval = 10;
         private int _memoryCleanInterval = 50;
         private int _saveInterval = 200;
@@ -37,12 +38,14 @@ namespace WordTools.Services
             IFailureDetailsPresenter failureDetailsPresenter,
             INotificationService notificationService,
             IBatchInsertRiskConfirmationService riskConfirmationService = null,
-            BatchInsertExecutionPolicy executionPolicy = null)
+            BatchInsertExecutionPolicy executionPolicy = null,
+            IBatchInsertAuditSink auditSink = null)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _notificationService = notificationService;
             _riskConfirmationService = riskConfirmationService;
+            _auditSink = auditSink;
             // 缺省即最保守策略：不允许扩列、任何列数减少一律拒绝。
             _executionPolicy = executionPolicy ?? new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
             _escapeMonitor = new EscapeKeyMonitor(appContext);
@@ -103,6 +106,8 @@ namespace WordTools.Services
             BatchInsertRecoverySession recoverySession = null;
             var numberingResult = new NumberingOperationResult();
             BatchInsertContext executionContext = null;
+            // 审计状态由真实执行过程写入，收尾统一汇总成 BatchInsertRunAudit（Task 3.1）。
+            var audit = new RunAuditState();
 
             try
             {
@@ -120,6 +125,7 @@ namespace WordTools.Services
 
                 tbl = target.Table;
                 startRow = target.RowIndex;
+                audit.ColumnsBefore = ReadColumnCount(tbl);
                 if (totalFiles == 0)
                 {
                     _notificationService?.ShowWarning("未找到任何图片文件！", "提示");
@@ -152,7 +158,7 @@ namespace WordTools.Services
                 {
                     // 接续模式与普通模式是两条独立策略：接续只按纯计划器的坐标写入，
                     // 不搜索「下一个可覆盖行」，不写新的 N/A，取消或异常整次回滚。
-                    RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError);
+                    RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError, audit);
                     return;
                 }
 
@@ -163,6 +169,22 @@ namespace WordTools.Services
                 var columnAction = _executionPolicy.ResolveColumnAction(
                     tbl.Columns.Count,
                     options.ImagesPerRow);
+
+                switch (columnAction)
+                {
+                    case BatchInsertColumnAction.RejectWouldDelete:
+                        audit.ColumnPolicy = BatchInsertColumnPolicy.RejectNoDelete;
+                        break;
+                    case BatchInsertColumnAction.RejectStrictMismatch:
+                        audit.ColumnPolicy = BatchInsertColumnPolicy.RejectStrictMismatch;
+                        break;
+                    case BatchInsertColumnAction.Expand:
+                        audit.ColumnPolicy = BatchInsertColumnPolicy.ExpandWithConfirmation;
+                        break;
+                    default:
+                        audit.ColumnPolicy = BatchInsertColumnPolicy.ExactMatch;
+                        break;
+                }
 
                 if (columnAction == BatchInsertColumnAction.RejectWouldDelete)
                 {
@@ -219,15 +241,25 @@ namespace WordTools.Services
                     currentColumnCount: preparedRun.OriginalColumnCount);
                 if (riskSummary.RequiresConfirmation)
                 {
+                    audit.RiskConfirmationRequired = true;
                     var confirmation = _riskConfirmationService;
                     if (confirmation == null || !confirmation.Confirm(riskSummary))
                     {
+                        audit.RiskConfirmationAccepted = false;
+                        // 需要扩列但被拒绝：策略结论不能记成「确认后扩列」。
+                        if (audit.ColumnPolicy == BatchInsertColumnPolicy.ExpandWithConfirmation)
+                        {
+                            audit.ColumnPolicy = BatchInsertColumnPolicy.ExpandDeclined;
+                        }
+
                         benchmarkStatus = "Rejected";
                         benchmarkError = "未确认表格结构变更";
                         _notificationService?.ShowWarning(
                             "未确认表格结构变更，已停止且未做任何修改。", "提示");
                         return;
                     }
+
+                    audit.RiskConfirmationAccepted = true;
                 }
 
                 // 避免嵌套 UndoRecord（Task 1.3 Step 4）：
@@ -235,6 +267,7 @@ namespace WordTools.Services
                 // 结构、图片、描述与编号，这条路径不再创建编号撤销会话。
                 var needsOperationRecovery = plan.HasStructureMutation
                     || plan.MaxTargetRow > tbl.Rows.Count;
+                audit.RollbackRequired = needsOperationRecovery;
                 if (needsOperationRecovery)
                 {
                     recoverySession = new BatchInsertRecoverySession(
@@ -333,6 +366,8 @@ namespace WordTools.Services
                 // 计划必然包含至少一张图片写入，因此在执行前把恢复会话标记为「已写入」，
                 // 这样失败时才能整次 Undo（未标记时 TryRollback 只会结束记录）。
                 recoverySession?.RecordWrite();
+                // 从这里开始进入写入阶段：审计字段据此区分「拒绝」与「已尝试写入」。
+                audit.WriteStarted = true;
 
                 bool normalSucceeded;
                 string normalFatalError;
@@ -369,6 +404,8 @@ namespace WordTools.Services
                         failed: fatalFailure,
                         out recoveryEndError))
                     {
+                        audit.RollbackAttempted = recoverySession.RollbackAttempted;
+                        audit.RollbackSucceeded = recoverySession.RollbackSucceeded;
                         benchmarkStatus = "RollbackFailed";
                         benchmarkError = recoveryEndError;
                         _progressReporter?.ShowCompletion(
@@ -378,6 +415,11 @@ namespace WordTools.Services
                             "本次操作未能恢复到执行前状态，请手工检查文档：\n" + recoveryEndError, "错误");
                         return;
                     }
+
+                    audit.RollbackAttempted = recoverySession.RollbackAttempted;
+                    audit.RollbackSucceeded = recoverySession.RollbackAttempted
+                        ? (bool?)recoverySession.RollbackSucceeded
+                        : null;
                 }
 
                 if (fatalFailure)
@@ -487,6 +529,16 @@ namespace WordTools.Services
                 // 兜底：任何未结束的恢复记录都在此收口，避免把 Word 的 UndoRecord 留在打开状态。
                 recoverySession?.Dispose();
 
+                if (recoverySession != null && !audit.RollbackAttempted)
+                {
+                    audit.RollbackAttempted = recoverySession.RollbackAttempted;
+                    audit.RollbackSucceeded = recoverySession.RollbackAttempted
+                        ? (bool?)recoverySession.RollbackSucceeded
+                        : null;
+                }
+
+                RecordRunAudit(audit, tbl);
+
                 if (_escapeMonitor.IsCancelled)
                 {
                     benchmarkStatus = "Cancelled";
@@ -588,10 +640,15 @@ namespace WordTools.Services
             Stopwatch sw,
             string sourcePath,
             ref string benchmarkStatus,
-            ref string benchmarkError)
+            ref string benchmarkError,
+            RunAuditState audit)
         {
             var options = request.Options;
             var batchContext = new ImageInsertionBatchContext(new InsertionPerformanceDiagnostics());
+
+            // 接续模式从不调整列数：列策略恒为「列数匹配」，审计字段据此与普通模式区分。
+            audit.ColumnPolicy = BatchInsertColumnPolicy.ExactMatch;
+            audit.ColumnsBefore = ReadColumnCount(table);
 
             // 1)-3) 文件校验 → 只读快照 → 纯计划，统一走准备服务（Task 1.1）：
             // 准备阶段没有任何写方法可用，因此「计划之前不改文档」由类型保证。
@@ -614,17 +671,22 @@ namespace WordTools.Services
                 plan, targetRow, targetColumn, isContinuation: true, currentColumnCount: table.Columns.Count);
             if (riskSummary.RequiresConfirmation)
             {
+                audit.RiskConfirmationRequired = true;
                 var confirmation = _riskConfirmationService;
                 if (confirmation == null || !confirmation.Confirm(riskSummary))
                 {
+                    audit.RiskConfirmationAccepted = false;
                     benchmarkStatus = "Rejected";
                     _notificationService?.ShowWarning(
                         "未确认表格结构变更，已停止且未做任何修改。", "提示");
                     return;
                 }
+
+                audit.RiskConfirmationAccepted = true;
             }
 
             // 5) 恢复会话：接续模式始终要求整次可恢复。
+            audit.RollbackRequired = true;
             var recoverySession = new BatchInsertRecoverySession(
                 new WordOperationRecoveryContext(_appContext.Application),
                 BatchInsertRecoveryMode.Required);
@@ -688,6 +750,7 @@ namespace WordTools.Services
             try
             {
                 recoverySession.RecordWrite();
+                audit.WriteStarted = true;
                 succeeded = executor.Execute(executionContext, plan, out executionError);
             }
             catch (Exception ex)
@@ -700,6 +763,8 @@ namespace WordTools.Services
             string completionError;
             if (!recoverySession.TryComplete(cancelled, failed: !succeeded, out completionError))
             {
+                audit.RollbackAttempted = recoverySession.RollbackAttempted;
+                audit.RollbackSucceeded = recoverySession.RollbackSucceeded;
                 benchmarkStatus = "RollbackFailed";
                 benchmarkError = completionError;
                 _progressReporter?.ShowCompletion(0, 0, sw.Elapsed.TotalSeconds);
@@ -708,6 +773,10 @@ namespace WordTools.Services
                 return;
             }
 
+            audit.RollbackAttempted = recoverySession.RollbackAttempted;
+            audit.RollbackSucceeded = recoverySession.RollbackAttempted
+                ? (bool?)recoverySession.RollbackSucceeded
+                : null;
             recoverySession.Dispose();
 
             if (!succeeded)
@@ -771,6 +840,70 @@ namespace WordTools.Services
         private static void SafeIgnore(Exception ex, string context)
         {
             Debug.WriteLine($"{context}: {ex.Message}");
+        }
+
+        /// <summary>
+        /// 单次运行的审计状态累加器。字段由真实执行路径写入，
+        /// 收尾时统一换算成 <see cref="BatchInsertRunAudit"/>。
+        /// </summary>
+        private sealed class RunAuditState
+        {
+            internal string ColumnPolicy = BatchInsertColumnPolicy.ExactMatch;
+            internal int ColumnsBefore;
+            internal bool RiskConfirmationRequired;
+            internal bool? RiskConfirmationAccepted;
+            internal bool RollbackRequired;
+            internal bool RollbackAttempted;
+            internal bool? RollbackSucceeded;
+            internal bool WriteStarted;
+        }
+
+        private static int ReadColumnCount(Table table)
+        {
+            if (table == null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                return table.Columns.Count;
+            }
+            catch (Exception ex)
+            {
+                SafeIgnore(ex, "读取表格列数失败");
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// 汇总审计结论。允许 sink 为空（生产默认不需要），也允许表格已不可用
+        /// （此时列数回落到审计状态里的已知值，结构变化按 false 处理）。
+        /// </summary>
+        private void RecordRunAudit(RunAuditState audit, Table table)
+        {
+            if (_auditSink == null || audit == null)
+            {
+                return;
+            }
+
+            var columnsAfter = ReadColumnCount(table);
+            if (columnsAfter <= 0)
+            {
+                columnsAfter = audit.ColumnsBefore;
+            }
+
+            _auditSink.Record(new BatchInsertRunAudit(
+                audit.ColumnPolicy,
+                audit.ColumnsBefore,
+                columnsAfter,
+                columnsAfter != audit.ColumnsBefore,
+                audit.RiskConfirmationRequired,
+                audit.RiskConfirmationAccepted,
+                audit.RollbackRequired,
+                audit.RollbackAttempted,
+                audit.RollbackSucceeded,
+                audit.WriteStarted));
         }
     }
 }

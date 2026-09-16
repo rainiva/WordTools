@@ -92,6 +92,8 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-COLUMN-DELETE-GUARD",
         "AC-COLUMN-STRICT-GUARD",
         "AC-COLUMN-EXPAND-DECLINE",
+        "AC-COLUMN-EXPAND-ACCEPT",
+        "AC-COLUMN-EXPAND-FAIL",
         "AC-SCAN-READONLY",
         "AC-TARGET-DRIFT",
     }

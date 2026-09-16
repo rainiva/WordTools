@@ -265,6 +265,74 @@ namespace WordTools.Tests
             Assert.Equal(BatchInsertCancellationPolicy.RollbackEntireOperation, session.CancellationPolicy);
         }
 
+        // ------------------------------------------------------------ Task 3.1：回滚审计字段
+
+        [Fact]
+        public void Commit_path_reports_no_rollback_attempt()
+        {
+            var fake = new FakeRecoveryContext();
+            var session = new BatchInsertRecoverySession(
+                fake, BatchInsertRecoveryMode.Required, BatchInsertCancellationPolicy.PreserveCompleted);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+            Assert.True(session.TryComplete(cancelled: false, failed: false, out _));
+
+            Assert.False(session.RollbackAttempted);
+            Assert.False(session.RollbackSucceeded);
+        }
+
+        [Fact]
+        public void Rollback_path_reports_attempt_and_success()
+        {
+            var fake = new FakeRecoveryContext();
+            var session = new BatchInsertRecoverySession(fake, BatchInsertRecoveryMode.Required);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+            Assert.True(session.TryComplete(cancelled: true, failed: false, out _));
+
+            Assert.True(session.RollbackAttempted);
+            Assert.True(session.RollbackSucceeded);
+        }
+
+        [Fact]
+        public void Failed_rollback_reports_attempt_without_success()
+        {
+            var fake = new FakeRecoveryContext { RollbackSucceeds = false };
+            var session = new BatchInsertRecoverySession(fake, BatchInsertRecoveryMode.Required);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+
+            string error;
+            Assert.False(session.TryComplete(cancelled: false, failed: true, out error));
+            Assert.True(session.RollbackAttempted);
+            Assert.False(session.RollbackSucceeded);
+        }
+
+        [Fact]
+        public void Column_policy_values_are_fixed_strings()
+        {
+            Assert.Equal("exact-match", BatchInsertColumnPolicy.ExactMatch);
+            Assert.Equal("expand-with-confirmation", BatchInsertColumnPolicy.ExpandWithConfirmation);
+            Assert.Equal("expand-declined", BatchInsertColumnPolicy.ExpandDeclined);
+            Assert.Equal("reject-no-delete", BatchInsertColumnPolicy.RejectNoDelete);
+            Assert.Equal("reject-strict-mismatch", BatchInsertColumnPolicy.RejectStrictMismatch);
+        }
+
+        [Fact]
+        public void Capturing_audit_sink_keeps_the_last_run()
+        {
+            var sink = new CapturingBatchInsertAuditSink();
+            var audit = new BatchInsertRunAudit(
+                BatchInsertColumnPolicy.ExactMatch, 2, 2, false, false, null, false, false, null, true);
+
+            sink.Record(audit);
+
+            Assert.Same(audit, sink.Last);
+            Assert.Equal(1, sink.RecordCount);
+            Assert.Equal(BatchInsertColumnPolicy.ExactMatch, sink.Last.ColumnPolicy);
+            Assert.Null(sink.Last.RiskConfirmationAccepted);
+        }
+
         // ------------------------------------------------------------ Task 1.3 Step 2：故障分类
 
         [Fact]

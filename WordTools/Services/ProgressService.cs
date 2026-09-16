@@ -23,7 +23,8 @@ namespace WordTools.Services
                 failureDetailsPresenter,
                 notificationService,
                 riskConfirmationService,
-                executionPolicy: null)
+                executionPolicy: null,
+                auditSink: null)
         {
         }
 
@@ -38,6 +39,28 @@ namespace WordTools.Services
             INotificationService notificationService,
             IBatchInsertRiskConfirmationService riskConfirmationService,
             BatchInsertExecutionPolicy executionPolicy)
+            : this(
+                appContext,
+                progressReporter,
+                failureDetailsPresenter,
+                notificationService,
+                riskConfirmationService,
+                executionPolicy,
+                auditSink: null)
+        {
+        }
+
+        /// <summary>
+        /// 带审计汇构造：headless 自动化借此读取生产自报的列策略与回滚结论（Task 3.1）。
+        /// </summary>
+        internal ProgressService(
+            IWordApplicationContext appContext,
+            IProgressReporter progressReporter,
+            IFailureDetailsPresenter failureDetailsPresenter,
+            INotificationService notificationService,
+            IBatchInsertRiskConfirmationService riskConfirmationService,
+            BatchInsertExecutionPolicy executionPolicy,
+            IBatchInsertAuditSink auditSink)
         {
             _coordinator = new BatchInsertRunCoordinator(
                 appContext,
@@ -45,7 +68,8 @@ namespace WordTools.Services
                 failureDetailsPresenter,
                 notificationService,
                 riskConfirmationService,
-                executionPolicy);
+                executionPolicy,
+                auditSink);
         }
 
         /// <summary>

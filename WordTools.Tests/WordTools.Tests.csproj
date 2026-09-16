@@ -72,6 +72,7 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertOptions.cs" Link="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertExecutionPolicy.cs" Link="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertFailureKind.cs" Link="Services\BatchInsert\BatchInsertFailureKind.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunAudit.cs" Link="Services\BatchInsert\BatchInsertRunAudit.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreparedRun.cs" Link="Services\BatchInsert\BatchInsertPreparedRun.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPlanPreparationService.cs" Link="Services\BatchInsert\BatchInsertPlanPreparationService.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\IBatchInsertNormalPlanActions.cs" Link="Services\BatchInsert\IBatchInsertNormalPlanActions.cs" />

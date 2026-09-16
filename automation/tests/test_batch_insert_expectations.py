@@ -1,7 +1,9 @@
 import pytest
 
 from lib.expectations import (
+    COLUMN_POLICY_VALUES,
     REQUIRED_BATCH_RESULT_AUDIT_FIELDS,
+    assert_column_audit_is_consistent,
     evaluate_batch_insert_case,
     missing_audit_fields,
 )
@@ -32,6 +34,13 @@ def test_audit_field_list_covers_ncol_and_continuation_contract():
         "column_policy",
         "execution_mode",
         "risk_confirmation_required",
+        # Task 3.1 的审计字段。
+        "structure_changed",
+        "risk_confirmation_accepted",
+        "rollback_required",
+        "rollback_attempted",
+        "rollback_succeeded",
+        "write_started",
     ):
         assert field in REQUIRED_BATCH_RESULT_AUDIT_FIELDS
 
@@ -309,6 +318,9 @@ def _column_guard_payload(case_id, **overrides):
         "risk_confirmation_required": is_expand_decline,
         "risk_confirmation_asked": is_expand_decline,
         "risk_confirmation_accepted": False,
+        "rollback_required": False,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
         "production_expansion_default": is_expand_decline,
         "expansion_wiring_matches_production": is_expand_decline,
         "guard_warning_seen": is_delete,
@@ -339,6 +351,208 @@ def _scan_readonly_payload(**overrides):
 def test_scan_readonly_case_passes():
     result = evaluate_batch_insert_case("AC-SCAN-READONLY", _scan_readonly_payload())
     assert result["pass"] is True, result
+
+
+# --- 发布阻断修复计划 Task 3.1：审计字段自洽性 ---
+
+
+def test_column_policy_enum_is_fixed():
+    assert COLUMN_POLICY_VALUES == {
+        "exact-match",
+        "expand-with-confirmation",
+        "expand-declined",
+        "reject-no-delete",
+        "reject-strict-mismatch",
+    }
+
+
+def _audit_payload(**overrides):
+    payload = {
+        "column_policy": "expand-with-confirmation",
+        "structure_changed": True,
+        "risk_confirmation_required": True,
+        "risk_confirmation_accepted": True,
+        "rollback_required": True,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+        "write_started": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_expand_with_confirmation_audit_is_consistent():
+    assert_column_audit_is_consistent(_audit_payload())
+
+
+def test_exact_match_audit_is_consistent():
+    assert_column_audit_is_consistent(
+        _audit_payload(
+            column_policy="exact-match",
+            structure_changed=False,
+            risk_confirmation_required=False,
+            risk_confirmation_accepted=None,
+            rollback_required=False,
+        )
+    )
+
+
+def test_successful_rollback_audit_is_consistent():
+    assert_column_audit_is_consistent(
+        _audit_payload(structure_changed=False, rollback_attempted=True, rollback_succeeded=True)
+    )
+
+
+@pytest.mark.parametrize(
+    ("overrides"),
+    [
+        # 未知策略：不允许由用例名或自由文本冒充。
+        {"column_policy": "whatever"},
+        # 声称扩列但从未确认。
+        {"risk_confirmation_required": False},
+        {"risk_confirmation_accepted": False},
+        # 声称扩列却不处于恢复边界内。
+        {"rollback_required": False},
+        # 拒绝路径却改了结构或已经写入。
+        {"column_policy": "reject-no-delete", "structure_changed": True, "write_started": False},
+        {"column_policy": "reject-no-delete", "structure_changed": False, "write_started": True},
+        # 拒绝路径却触发回滚。
+        {"column_policy": "reject-strict-mismatch", "structure_changed": False, "write_started": False, "rollback_attempted": True},
+        # 回滚结论自相矛盾。
+        {"rollback_attempted": True, "rollback_succeeded": False},
+        {"rollback_attempted": True, "rollback_required": False},
+        {"rollback_attempted": False, "rollback_succeeded": True},
+        # 确认拒绝却改了结构。
+        {
+            "column_policy": "expand-declined",
+            "risk_confirmation_required": True,
+            "risk_confirmation_accepted": False,
+            "structure_changed": True,
+        },
+    ],
+)
+def test_column_audit_negative_controls(overrides):
+    with pytest.raises(AssertionError):
+        assert_column_audit_is_consistent(_audit_payload(**overrides))
+
+
+def test_expansion_accept_case_passes():
+    payload = {
+        "pass": True,
+        "expansion_ok": True,
+        "column_policy": "expand-with-confirmation",
+        "columns_before": 2,
+        "columns_after": 4,
+        "risk_confirmation_required": True,
+        "risk_confirmation_accepted": True,
+        "risk_confirmation_asked": True,
+        "rollback_required": True,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+        "structure_changed": True,
+        "expansion_shapes": 4,
+    }
+    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-ACCEPT", payload)
+    assert result["pass"] is True, result
+
+
+def test_expansion_fail_case_passes():
+    payload = {
+        "pass": True,
+        "expansion_ok": True,
+        "column_policy": "expand-with-confirmation",
+        "columns_before": 2,
+        "columns_after": 2,
+        "risk_confirmation_required": True,
+        "risk_confirmation_accepted": True,
+        "risk_confirmation_asked": True,
+        "rollback_required": True,
+        "rollback_attempted": True,
+        "rollback_succeeded": True,
+        "structure_changed": False,
+        "expansion_shapes": 0,
+        "expansion_document_unchanged": True,
+    }
+    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-FAIL", payload)
+    assert result["pass"] is True, result
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        # 列数没有真的变化。
+        ("columns_after", 2),
+        ("columns_before", 4),
+        # 确认链路没有被走通。
+        ("risk_confirmation_asked", False),
+        ("risk_confirmation_accepted", False),
+        # 没有处于恢复边界内。
+        ("rollback_required", False),
+        # 结构变化被伪造。
+        ("structure_changed", False),
+        ("expansion_shapes", 3),
+        # 宿主自身判定必须为真。
+        ("expansion_ok", False),
+    ],
+)
+def test_expansion_accept_negative_controls(field, value):
+    payload = {
+        "pass": True,
+        "expansion_ok": True,
+        "column_policy": "expand-with-confirmation",
+        "columns_before": 2,
+        "columns_after": 4,
+        "risk_confirmation_required": True,
+        "risk_confirmation_accepted": True,
+        "risk_confirmation_asked": True,
+        "rollback_required": True,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+        "structure_changed": True,
+        "expansion_shapes": 4,
+        field: value,
+    }
+    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-ACCEPT", payload)
+    assert result["pass"] is False, result
+    assert result["details"], result
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        # 没有真的回滚。
+        ("rollback_attempted", False),
+        ("rollback_succeeded", False),
+        # 回滚后文档或结构没有恢复。
+        ("columns_after", 4),
+        ("structure_changed", True),
+        ("expansion_document_unchanged", False),
+        ("expansion_shapes", 4),
+        # 宿主自身判定必须为真。
+        ("expansion_ok", False),
+    ],
+)
+def test_expansion_fail_negative_controls(field, value):
+    payload = {
+        "pass": True,
+        "expansion_ok": True,
+        "column_policy": "expand-with-confirmation",
+        "columns_before": 2,
+        "columns_after": 2,
+        "risk_confirmation_required": True,
+        "risk_confirmation_accepted": True,
+        "risk_confirmation_asked": True,
+        "rollback_required": True,
+        "rollback_attempted": True,
+        "rollback_succeeded": True,
+        "structure_changed": False,
+        "expansion_shapes": 0,
+        "expansion_document_unchanged": True,
+        field: value,
+    }
+    result = evaluate_batch_insert_case("AC-COLUMN-EXPAND-FAIL", payload)
+    assert result["pass"] is False, result
+    assert result["details"], result
 
 
 @pytest.mark.parametrize(

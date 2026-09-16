@@ -101,7 +101,8 @@ namespace WordTools.Services
                 services.FailureDetailsPresenter,
                 services.NotificationService,
                 services.RiskConfirmationService,
-                services.ExecutionPolicy);
+                services.ExecutionPolicy,
+                services.AuditSink);
 
             progressService.Run(BuildBatchInsertRequest(request));
         }

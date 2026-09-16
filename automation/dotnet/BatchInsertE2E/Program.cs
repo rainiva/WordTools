@@ -91,6 +91,13 @@ namespace BatchInsertE2E
 
                         PrepareSelection(doc, caseId);
 
+                        // Task 3.1 失败注入：加列会先执行，随后目标格的受保护对象让执行 fatal，
+                        // 从而验证「已经扩列也能整次回滚」。
+                        if (string.Equals(caseId, "AC-COLUMN-EXPAND-FAIL", StringComparison.OrdinalIgnoreCase))
+                        {
+                            SeedProtectedTargetCell(doc);
+                        }
+
                         _caseInitialNaCount = CountNaCells(doc);
                         _caseInitialRowCount = doc.Tables.Count > 0 ? doc.Tables[1].Rows.Count : 0;
 
@@ -117,6 +124,11 @@ namespace BatchInsertE2E
                             // 扩列确认拒绝（Task 1.3 Step 5）：注入「拒绝」结果，
                             // 断言确认确实发生过、被拒绝后列数与完整指纹不变。
                             AttachRiskConfirmationStub(wordToolsAssembly, services, accept: false);
+                        }
+                        else if (IsColumnExpansionCase(caseId))
+                        {
+                            // 扩列成功 / 扩列后失败回滚（Task 3.1）：注入「接受」结果。
+                            AttachRiskConfirmationStub(wordToolsAssembly, services, accept: true);
                         }
                         if (string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase))
                         {
@@ -152,6 +164,11 @@ namespace BatchInsertE2E
                             // 候选扫描只读（Task 2.1 Step 1）：直接调用生产只读判定，
                             // 证明未被选中的编号候选格在扫描前后完全一致。
                             RunScanReadOnlyCase(wordToolsAssembly, doc, payload);
+                        }
+                        else if (IsColumnExpansionCase(caseId))
+                        {
+                            // Task 3.1：确认后扩列成功，以及扩列后注入结构失败并整次回滚。
+                            RunColumnExpansionCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
                         }
                         else
                         {
@@ -197,19 +214,25 @@ namespace BatchInsertE2E
                         {
                             ApplyTargetDriftAssertions(payload);
                         }
-                        if (IsColumnGuardCase(caseId))
-                        {
-                            ApplyColumnGuardAssertions(payload);
-                        }
                         if (IsScanReadOnlyCase(caseId))
                         {
                             ApplyScanReadOnlyAssertions(payload);
                         }
-
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
                         ApplyStructureAssertions(payload, caseId);
                         ApplyNumberingAssertions(payload, caseId);
-                        FillAuditFields(payload, doc, caseId);
+                        FillAuditFields(payload, doc, caseId, services);
+
+                        // 列策略断言必须在审计之后：它们直接核对生产自报的
+                        // column_policy / structure_changed / rollback_* （Task 3.1）。
+                        if (IsColumnGuardCase(caseId))
+                        {
+                            ApplyColumnGuardAssertions(payload);
+                        }
+                        if (IsColumnExpansionCase(caseId))
+                        {
+                            ApplyColumnExpansionAssertions(payload);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -652,7 +675,9 @@ namespace BatchInsertE2E
         /// </summary>
         private static bool IsExpansionCapabilityCase(string caseId)
         {
-            return string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-EXPAND-ACCEPT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-EXPAND-FAIL", StringComparison.OrdinalIgnoreCase);
         }
 
         private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot)
@@ -680,7 +705,9 @@ namespace BatchInsertE2E
                 case "AC-COLUMN-DELETE-GUARD":
                 case "AC-COLUMN-STRICT-GUARD":
                 case "AC-COLUMN-EXPAND-DECLINE":
-                    // 发布阻断复现（Task 0.1）与扩列确认拒绝（Task 1.3 Step 5）：
+                case "AC-COLUMN-EXPAND-ACCEPT":
+                case "AC-COLUMN-EXPAND-FAIL":
+                    // 发布阻断复现（Task 0.1）与扩列矩阵（Task 1.3 / 3.1）：
                     // 普通模式，参数最简，只关心列策略、确认链路与是否写入。
                     ConfigureSelectedRequest(request, requestType, selectedMode, assetsRoot, caseId);
                     break;
@@ -860,8 +887,10 @@ namespace BatchInsertE2E
 
                 case "AC-COLUMN-STRICT-GUARD":
                 case "AC-COLUMN-EXPAND-DECLINE":
+                case "AC-COLUMN-EXPAND-ACCEPT":
+                case "AC-COLUMN-EXPAND-FAIL":
                     // 2 列表 + 每行 4 张：能力关闭时写前拒绝；能力开启时必须先弹出扩列确认，
-                    // 用户拒绝后同样零修改。
+                    // 用户拒绝后零修改，接受后扩列（失败注入时整次回滚）。
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
                     Set("UseFileNameAsDescription", false);
@@ -1191,6 +1220,8 @@ namespace BatchInsertE2E
                 servicesType.GetProperty("RiskConfirmationService")?.GetValue(services, null),
                 // 执行能力策略是内部类型，这里按最保守策略（null → 不允许扩列）传入。
                 null,
+                // 审计汇必须传生产的那个实例，漂移用例的审计字段才与其它用例同源。
+                servicesType.GetProperty("AuditSink")?.GetValue(services, null),
             });
 
             var run = progressServiceType.GetMethod(
@@ -2567,6 +2598,178 @@ namespace BatchInsertE2E
                     StringComparison.Ordinal);
         }
 
+        // ---------------------------------------------------------------- Task 3.1
+        // 扩列矩阵：确认后扩列成功，以及扩列后注入结构失败并整次回滚。
+
+        private static bool IsColumnExpansionCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-COLUMN-EXPAND-ACCEPT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-EXPAND-FAIL", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 失败注入夹具：在计划目标格里放一个书签。
+        /// 加列动作会先执行，随后目标格准备阶段必须因受保护对象 fatal 并触发整次回滚，
+        /// 因此该用例证明「扩列 + 回滚」而不是「扩列前就拒绝」。
+        /// </summary>
+        private static void SeedProtectedTargetCell(Document doc)
+        {
+            var table = doc.Tables[1];
+            try
+            {
+                // Word 书签名只允许字母/数字/下划线，且不能包含单元格结束标记。
+                var range = table.Cell(1, 1).Range;
+                range.SetRange(range.Start, range.End - 1);
+                range.Bookmarks.Add("blockerMark");
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("无法写入书签夹具：" + ex.Message);
+            }
+        }
+
+        private static void RunColumnExpansionCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            var table = doc.Tables[1];
+            table.Cell(1, 1).Range.Select();
+            var columnsBefore = table.Columns.Count;
+            var beforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+
+            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+
+            table = doc.Tables[1];
+            var afterSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var notificationService = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            var warnings = GetNotificationMessages(notificationService, "Warnings");
+            var errors = GetNotificationMessages(notificationService, "Errors");
+
+            payload["columns_before"] = columnsBefore;
+            payload["columns_after"] = table.Columns.Count;
+            payload["expansion_shapes"] = doc.InlineShapes.Count;
+            payload["expansion_document_unchanged"] = string.Equals(
+                DocumentAnalyzer.ComputeSha256(beforeSnapshot),
+                DocumentAnalyzer.ComputeSha256(afterSnapshot),
+                StringComparison.Ordinal);
+            payload["expansion_warnings"] = warnings;
+            payload["expansion_errors"] = errors;
+            payload["expansion_risk_asked"] = RiskConfirmationWasAsked();
+            payload["expansion_risk_accepted"] = RiskConfirmationWasAccepted();
+        }
+
+        private static void ApplyColumnExpansionAssertions(Dictionary<string, object> payload)
+        {
+            var caseId = Convert.ToString(payload["case_id"]);
+            var isFail = string.Equals(caseId, "AC-COLUMN-EXPAND-FAIL", StringComparison.OrdinalIgnoreCase);
+            var columnsBefore = ReadInt(payload, "columns_before");
+            var columnsAfter = ReadInt(payload, "columns_after");
+            var shapes = ReadInt(payload, "expansion_shapes");
+            var successCount = ReadInt(payload, "success_count");
+            var asked = GetBoolProperty(payload, "expansion_risk_asked");
+            var accepted = GetBoolProperty(payload, "expansion_risk_accepted");
+            var rollbackRequired = GetBoolProperty(payload, "rollback_required");
+            var rollbackAttempted = GetBoolProperty(payload, "rollback_attempted");
+            var rollbackSucceeded = GetBoolProperty(payload, "rollback_succeeded");
+            var structureChanged = GetBoolProperty(payload, "structure_changed");
+            var policy = Convert.ToString(payload.TryGetValue("column_policy", out var p) ? p : null);
+
+            var policyOk = string.Equals(policy, "expand-with-confirmation", StringComparison.Ordinal);
+            var ok = columnsBefore == 2
+                && asked
+                && accepted
+                && rollbackRequired
+                && policyOk;
+
+            if (isFail)
+            {
+                // 扩列已经发生又被整次回滚：最终列数回到 2、零图片、确实回滚过且成功。
+                ok = ok
+                    && columnsAfter == 2
+                    && shapes == 0
+                    && successCount == 0
+                    && !structureChanged
+                    && rollbackAttempted
+                    && rollbackSucceeded
+                    && GetBoolProperty(payload, "expansion_document_unchanged")
+                    && HasNotificationContaining(payload, "expansion_errors", "恢复到执行前");
+            }
+            else
+            {
+                // 确认后扩列完成：列数 2→4、4 张图片全部成功、没有回滚。
+                ok = ok
+                    && columnsAfter == 4
+                    && shapes == 4
+                    && successCount == 4
+                    && structureChanged
+                    && !rollbackAttempted
+                    && payload.TryGetValue("rollback_succeeded", out var rs)
+                    && rs == null;
+            }
+
+            payload["expansion_expected_columns_after"] = isFail ? 2 : 4;
+            payload["expansion_ok"] = ok;
+            if (!ok)
+            {
+                payload["error"] = string.Format(
+                    "column expansion assertion failed for {0}: policy={1} columns={2}->{3} shapes={4} success={5} asked={6} accepted={7} rollbackRequired={8} rollbackAttempted={9} rollbackSucceeded={10} structureChanged={11}",
+                    caseId,
+                    policy,
+                    columnsBefore,
+                    columnsAfter,
+                    shapes,
+                    successCount,
+                    asked,
+                    accepted,
+                    rollbackRequired,
+                    rollbackAttempted,
+                    rollbackSucceeded,
+                    structureChanged);
+                payload["pass"] = false;
+            }
+        }
+
+        private static bool HasNotificationContaining(
+            Dictionary<string, object> payload, string key, string fragment)
+        {
+            if (!payload.TryGetValue(key, out var value))
+            {
+                return false;
+            }
+
+            var messages = value as string[] ?? Array.Empty<string>();
+            foreach (var message in messages)
+            {
+                if (message != null && message.IndexOf(fragment, StringComparison.Ordinal) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 读取生产自报的审计结论（Task 3.1）。字段全部由真实执行产生，
+        /// 自动化不得按用例名推断列策略或回滚结论。
+        /// </summary>
+        private static object ReadRunAudit(object services)
+        {
+            var sink = services?.GetType().GetProperty("AuditSink")?.GetValue(services, null);
+            return sink?.GetType().GetProperty("Last")?.GetValue(sink, null);
+        }
+
+        private static object ReadAuditValue(object audit, string propertyName)
+        {
+            return audit?.GetType().GetProperty(propertyName)?.GetValue(audit, null);
+        }
+
         private static bool IsColumnGuardCase(string caseId)
         {
             return string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase)
@@ -3114,14 +3317,43 @@ namespace BatchInsertE2E
         /// 可审计的执行字段（Task 3.2 Step 1）。这些字段让收据不必依赖叙述，
         /// 也能区分「严格列匹配降级」与「自动加列已启用」。
         /// </summary>
-        private static void FillAuditFields(Dictionary<string, object> payload, Document doc, string caseId)
+        private static void FillAuditFields(
+            Dictionary<string, object> payload, Document doc, string caseId, object services)
         {
             payload["execution_mode"] = "headless";
 
-            // 用例已记录真实列策略时不得被默认值覆盖（发布阻断复现用例会写入 reject-*）。
-            if (!payload.ContainsKey("column_policy"))
+            // 生产自报的审计结论优先（Task 3.1）：列策略、结构变化与回滚结论都来自真实执行，
+            // 不再由用例契约或用例名推断。
+            var audit = ReadRunAudit(services);
+            if (audit != null)
             {
-                payload["column_policy"] = "strict-match";
+                payload["column_policy"] = ReadAuditValue(audit, "ColumnPolicy");
+                payload["structure_changed"] = ReadAuditValue(audit, "StructureChanged");
+                payload["risk_confirmation_required"] = ReadAuditValue(audit, "RiskConfirmationRequired");
+                payload["risk_confirmation_accepted"] = ReadAuditValue(audit, "RiskConfirmationAccepted");
+                payload["rollback_required"] = ReadAuditValue(audit, "RollbackRequired");
+                payload["rollback_attempted"] = ReadAuditValue(audit, "RollbackAttempted");
+                payload["rollback_succeeded"] = ReadAuditValue(audit, "RollbackSucceeded");
+                payload["audit_columns_before"] = ReadAuditValue(audit, "ColumnsBefore");
+                payload["audit_columns_after"] = ReadAuditValue(audit, "ColumnsAfter");
+                payload["audit_write_started"] = ReadAuditValue(audit, "WriteStarted");
+                payload["audit_source"] = "production";
+
+                // 拒绝/确认拒绝路径由用例自己给出可观察的 write_started；其余用例用生产自报值。
+                if (!payload.ContainsKey("write_started"))
+                {
+                    payload["write_started"] = ReadAuditValue(audit, "WriteStarted");
+                }
+            }
+            else
+            {
+                payload["audit_source"] = "missing";
+            }
+
+            // 用例已记录真实列策略时不得被默认值覆盖（仅在缺少生产审计时兜底）。
+            if (!payload.ContainsKey("column_policy") || payload["column_policy"] == null)
+            {
+                payload["column_policy"] = "exact-match";
             }
 
             var isContinuation = IsContinuationCase(caseId);
@@ -3159,13 +3391,15 @@ namespace BatchInsertE2E
             payload["table_row_count_final"] = rowCount;
             payload["inserted_row_count"] = Math.Max(0, rowCount - _caseInitialRowCount);
 
-            if (isContinuation)
+            if (isContinuation && payload["audit_source"] as string != "production")
             {
+                // 兜底：没有生产审计时，用断言层观察到的事实推导回滚结论。
                 payload["rollback_attempted"] = GetBoolProperty(payload, "cont_cancelled");
                 payload["rollback_succeeded"] = GetBoolProperty(payload, "cont_rollback_verified");
             }
 
-            payload["risk_confirmation_required"] = RiskConfirmationWasAsked();
+            // asked 是「替身确实被询问过」的测试侧观察，与生产自报的 accepted 交叉核对。
+            payload["risk_confirmation_asked"] = RiskConfirmationWasAsked();
         }
 
         private static bool GetBoolProperty(Dictionary<string, object> payload, string key)

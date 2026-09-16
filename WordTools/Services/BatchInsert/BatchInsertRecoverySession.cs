@@ -78,6 +78,12 @@ namespace WordTools.Services
         /// <summary>是否已经提交或回滚过。Dispose 不会重复结束记录。</summary>
         internal bool IsFinished => _finished;
 
+        /// <summary>是否真的执行过整次回滚（Undo）。审计字段使用，提交路径恒为 false。</summary>
+        internal bool RollbackAttempted { get; private set; }
+
+        /// <summary>整次回滚是否成功。</summary>
+        internal bool RollbackSucceeded { get; private set; }
+
         internal string LastError { get; private set; }
 
         internal bool TryBegin(out string error)
@@ -199,8 +205,13 @@ namespace WordTools.Services
 
             if (_context.TryRollback(out error))
             {
+                RollbackAttempted = true;
+                RollbackSucceeded = true;
                 return true;
             }
+
+            RollbackAttempted = true;
+            RollbackSucceeded = false;
 
             // 回滚失败是发布阻断级错误，必须带上固定错误码供上层识别。
             error = "ROLLBACK_FAILED: " + error;

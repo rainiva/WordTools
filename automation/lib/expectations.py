@@ -49,6 +49,62 @@ CONTINUATION_INSERTS_ROWS = frozenset(
     {"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC", "AC-CONT-NUM", "AC-CONT-DESC-DEFAULT", "AC-CONT-DESC-DEFAULT-ROLLBACK"}
 )
 
+# Task 3.1 Step 1：由生产自报的列策略字段的完整取值集合。
+COLUMN_POLICY_VALUES = frozenset(
+    {
+        "exact-match",
+        "expand-with-confirmation",
+        "expand-declined",
+        "reject-no-delete",
+        "reject-strict-mismatch",
+    }
+)
+
+# Task 3.1 Step 2：列策略与回滚结论必须自洽。
+def assert_column_audit_is_consistent(result: dict[str, Any]) -> None:
+    """核对生产自报的列策略、结构变化与回滚结论是否自洽。
+
+    与「用例名推断策略」相反：这里只检查同一份运行结果内部的矛盾，
+    任何伪造的 column_policy 或缺失的回滚字段都会让调用方失败。
+    """
+    policy = result.get("column_policy")
+    assert policy in COLUMN_POLICY_VALUES, f"unknown column_policy: {policy!r}"
+
+    if policy == "exact-match":
+        assert result.get("structure_changed") is False, "exact-match 不得改变表格结构"
+        assert result.get("rollback_required") is not True, "exact-match 不应要求操作级回滚"
+        assert result.get("risk_confirmation_accepted") in (None, False, True)
+    elif policy == "expand-with-confirmation":
+        assert result.get("risk_confirmation_required") is True, "扩列必须要求确认"
+        assert result.get("risk_confirmation_accepted") is True, "扩列必须被接受"
+        assert result.get("rollback_required") is True, "扩列必须处于操作级恢复边界内"
+    elif policy == "expand-declined":
+        assert result.get("risk_confirmation_required") is True, "拒绝扩列前必须询问过"
+        assert result.get("risk_confirmation_accepted") is False, "拒绝扩列不得记为已接受"
+        assert result.get("structure_changed") is False, "拒绝扩列后结构不得改变"
+        assert result.get("rollback_attempted") is False, "拒绝扩列不得触发回滚"
+    else:
+        # reject-*
+        assert result.get("structure_changed") is False, "拒绝路径不得改变结构"
+        assert result.get("write_started") is False, "拒绝路径不得开始写入"
+        assert result.get("rollback_attempted") is False, "拒绝路径不得触发回滚"
+
+    if result.get("rollback_attempted") is True:
+        assert result.get("rollback_required") is True, "执行过回滚就必须有恢复边界"
+        assert result.get("rollback_succeeded") is True, "执行过回滚就必须成功"
+    else:
+        assert result.get("rollback_succeeded") in (None, False), "未回滚不得声称回滚成功"
+
+
+def _audit_is_consistent(result: dict[str, Any], base: dict[str, Any]) -> bool:
+    """把自洽性断言转换成布尔结果，并保留具体原因。"""
+    try:
+        assert_column_audit_is_consistent(result)
+        return True
+    except AssertionError as error:
+        base["details"].append("column audit is inconsistent: " + str(error))
+        return False
+
 # Task 3.2 Step 1 要求的可审计字段：每份 headless 结果都必须携带。
 # 这些字段让收据能区分「严格列匹配降级」与「自动加列已启用」，并核对 N/A 插入/替换语义。
 REQUIRED_BATCH_RESULT_AUDIT_FIELDS = (
@@ -63,6 +119,13 @@ REQUIRED_BATCH_RESULT_AUDIT_FIELDS = (
     "column_policy",
     "execution_mode",
     "risk_confirmation_required",
+    # Task 3.1：列策略、结构变化与回滚结论必须由生产自报，且每份结果都要携带。
+    "structure_changed",
+    "risk_confirmation_accepted",
+    "rollback_required",
+    "rollback_attempted",
+    "rollback_succeeded",
+    "write_started",
 )
 
 
@@ -287,6 +350,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             )
         if case_id == "AC-COLUMN-DELETE-GUARD":
             guard_ok = guard_ok and result.get("guard_warning_seen") is True
+        guard_ok = guard_ok and _audit_is_consistent(result, base)
         base["pass"] = guard_ok
         if not guard_ok:
             base["details"].append(
@@ -324,6 +388,55 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     result.get("scan_document_unchanged"),
                     result.get("scan_numbered_cell_state"),
                     result.get("scan_negative_control_write_ok")))
+        return base
+
+    if case_id in {"AC-COLUMN-EXPAND-ACCEPT", "AC-COLUMN-EXPAND-FAIL"}:
+        # Task 3.1：确认后扩列完成，以及扩列后注入结构失败并整次回滚。
+        # 字段全部来自生产自报的 BatchInsertRunAudit，期望层只做自洽性核对。
+        is_fail = case_id == "AC-COLUMN-EXPAND-FAIL"
+        expected_columns = 2 if is_fail else 4
+        expansion_ok = (
+            result.get("expansion_ok") is True
+            and result.get("column_policy") == "expand-with-confirmation"
+            and result.get("columns_before") == 2
+            and result.get("columns_after") == expected_columns
+            and result.get("risk_confirmation_required") is True
+            and result.get("risk_confirmation_accepted") is True
+            and result.get("risk_confirmation_asked") is True
+            and result.get("rollback_required") is True
+        )
+        if is_fail:
+            expansion_ok = (
+                expansion_ok
+                and result.get("rollback_attempted") is True
+                and result.get("rollback_succeeded") is True
+                and result.get("structure_changed") is False
+                and result.get("expansion_document_unchanged") is True
+                and int(result.get("expansion_shapes", -1)) == 0
+            )
+        else:
+            expansion_ok = (
+                expansion_ok
+                and result.get("rollback_attempted") is False
+                and result.get("structure_changed") is True
+                and int(result.get("expansion_shapes", -1)) == 4
+            )
+        expansion_ok = expansion_ok and _audit_is_consistent(result, base)
+        base["pass"] = expansion_ok
+        if not expansion_ok:
+            base["details"].append(
+                "expected column expansion audit for {0}: policy={1} columns={2}->{3} asked={4} accepted={5} "
+                "required={6} attempted={7} succeeded={8} structureChanged={9}".format(
+                    case_id,
+                    result.get("column_policy"),
+                    result.get("columns_before"),
+                    result.get("columns_after"),
+                    result.get("risk_confirmation_asked"),
+                    result.get("risk_confirmation_accepted"),
+                    result.get("rollback_required"),
+                    result.get("rollback_attempted"),
+                    result.get("rollback_succeeded"),
+                    result.get("structure_changed")))
         return base
 
     if case_id.startswith("AC-NUM-"):

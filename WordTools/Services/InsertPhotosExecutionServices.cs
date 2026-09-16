@@ -30,6 +30,13 @@ namespace WordTools.Services
         internal BatchInsertExecutionPolicy ExecutionPolicy { get; set; } =
             new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: true);
 
+        /// <summary>
+        /// 审计汇（Task 3.1）：生产运行会把真实列策略、结构变化与回滚结论写入这里。
+        /// 生产默认不消费它；headless / FlaUI 自动化注入捕获实现后读取生产自报结论，
+        /// 从而不再按用例名推断策略。
+        /// </summary>
+        public IBatchInsertAuditSink AuditSink { get; set; } = new CapturingBatchInsertAuditSink();
+
         public static InsertPhotosExecutionServices CreateHeadless(
             int totalFiles,
             int cancelAfterUpdateCount = 0,
