@@ -1135,11 +1135,13 @@ namespace BatchInsertUIE2E
                         && dialogText.IndexOf("操作已取消", StringComparison.Ordinal) >= 0);
                 payload["cancelled"] = hasCancelWarning || shapeCount < plan.ExpectedImageCount;
                 payload["success_count"] = shapeCount;
+                // 取消语义 = 「部分完成」：1 张以上、且少于计划的全部图片。
+                // 不再固定 1..3，因为批次长度按「进度窗口必须可见」来选（AC-UI-CANCEL = 24 张）。
                 payload["pass"] = (bool)payload["form_clicked"]
                     && (bool)payload["progress_seen"]
                     && (bool)payload["cancelled"]
                     && shapeCount >= 1
-                    && shapeCount <= 3;
+                    && shapeCount < plan.ExpectedImageCount;
                 return;
             }
 

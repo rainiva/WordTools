@@ -189,3 +189,35 @@ def test_evaluate_ac_ui_cancel_fails_when_not_cancelled():
         ),
     )
     assert result["pass"] is False
+
+
+def test_evaluate_ac_ui_cancel_accepts_a_partial_batch():
+    # 24 张的批次：取消后写入任意「部分完成」数量都算通过（不再固定 1..3）。
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-CANCEL",
+        _ui_payload(
+            inline_shape_count=9,
+            expected_image_count=24,
+            progress_seen=True,
+            cancelled=True,
+            success_count=9,
+            warnings=["操作已取消。已插入 9 张图片"],
+        ),
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_ui_cancel_fails_when_the_batch_completed():
+    # 声称取消、但成功数等于计划总数 ⇒ 实际跑完了，必须判失败。
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-CANCEL",
+        _ui_payload(
+            inline_shape_count=24,
+            expected_image_count=24,
+            progress_seen=True,
+            cancelled=True,
+            success_count=24,
+            warnings=["操作已取消。已插入 24 张图片"],
+        ),
+    )
+    assert result["pass"] is False

@@ -5,7 +5,7 @@ import pytest
 from lib.e2e_tiers import ui_case_tier_marks
 from lib.expectations import evaluate_batch_insert_ui_case
 from lib.powershell import invoke_matrix_script
-from lib.ui_image_fixtures import default_real_image_root, expected_ui_case_count
+from lib.ui_image_fixtures import count_all_images, default_real_image_root, expected_ui_case_count
 
 
 def _repo_root() -> Path:
@@ -24,8 +24,9 @@ def _real_image_root() -> Path:
 def test_batch_insert_ui_cancel_progress():
     root = _real_image_root()
     case_id = "AC-UI-CANCEL"
-    if expected_ui_case_count(case_id, root) < 4:
-        pytest.skip("need at least 4 real images for AC-UI-CANCEL")
+    required = expected_ui_case_count(case_id, root)
+    if count_all_images(root) < required:
+        pytest.skip(f"need at least {required} real images for {case_id}")
 
     repo_root = _repo_root()
     script_path = repo_root / "automation" / "ps" / "Matrix.BatchInsertUI.ps1"
@@ -47,6 +48,6 @@ def test_batch_insert_ui_cancel_progress():
         pytest.skip("WordTools add-in not registered for UI E2E")
 
     assert result["exit_code"] == 0, result
-    payload["expected_image_count"] = 4
+    payload["expected_image_count"] = required
     evaluation = evaluate_batch_insert_ui_case(case_id, payload)
     assert evaluation["pass"] is True, evaluation

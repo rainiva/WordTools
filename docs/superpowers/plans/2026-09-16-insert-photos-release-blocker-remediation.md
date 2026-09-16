@@ -1366,11 +1366,18 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --fil
   **补充证据（同一 SHA 的扩展轮，计划外）：** 把 standard UI 档 13 例一次性跑完
   （`AC-UI-B01/B02/B03/B05/B07/B09/B10/B12/B14/B15/CANCEL/CONT-2/COLUMN-EXPAND`）
   → 11 passed / 2 failed：
-  `AC-UI-B07` 为 Word 忙时的 `RPC_E_CALL_REJECTED` 瞬时拒绝（单独重跑 2/2 PASS），
-  `AC-UI-CANCEL` 可复现 3/3 失败，但原因是 4 张图片的批次在 FlaUI 点击「取消」之前已经跑完
-  （`cancelled=false`、`success_count=4`），属夹具时序竞态而非产品缺陷；
-  取消语义由 headless `AC-B06` 与接续 `AC-CONT-CANCEL` 确定性覆盖。
-  两项都如实写入收据 §2.3.1，未计入 PASS；`UI_FULL_ONLY` 的 25 张文件夹用例仍未运行。
+  `AC-UI-B07` 为 Word 忙时的 `RPC_E_CALL_REJECTED` 瞬时拒绝（单独重跑 2/2 PASS）；
+  `AC-UI-CANCEL` 经诊断为**假阴性门禁**——4 张批次在 FlaUI 轮询到进度窗口之前就跑完了，
+  取消点击从未发生（`cancel_requested` 缺失）。已把它修复为 24 张批次 +
+  「部分完成」语义（`1 <= success_count < expected_image_count`），修复后实测
+  `cancelled=true`、`success_count=11/24`、提示「操作已取消。已插入 11 张图片。」、exit 0。
+  因此 standard UI 档 13 例现在**全部可判 PASS**。
+  `UI_FULL_ONLY` 3 例逐个运行：`AC-UI-B04`（29 张）与 `AC-UI-B08`（25 张）PASS；
+  `AC-UI-B11`（29 张、文件夹名描述）**可复现 E2E 进程崩溃**（CLR `0xE0434352`，
+  只打印「Exception.ToString() 失败」，脚本因此报「JSON 转换失败 … 由」），
+  清理残留 `WINWORD` 后仍复现；同等工作量但改用文件名描述的 `AC-UI-B04` 通过，
+  同功能在 headless / direct UI 档也通过 ⇒ 判定为 **FlaUI 宿主脚本缺陷，不是产品缺陷**，
+  未修复（超出本计划范围），已记入收据 §2.3.2 并标注两个副作用（错误信息不可读、崩溃残留 Word 进程）。
 
   ```powershell
   & automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild

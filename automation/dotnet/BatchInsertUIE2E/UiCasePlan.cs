@@ -113,16 +113,30 @@ namespace BatchInsertUIE2E
                     return BuildSelected(caseId, new[] { images[0] }, 0, TimeSpan.FromMinutes(2), expectZeroImages: true);
 
                 case "AC-UI-CANCEL":
-                    if (images.Length < 4)
+
+                    // 取消用例必须让进度窗口「看得见、点得到」：4 张图片的批次在
+                    // FlaUI 轮询到窗口之前就已经跑完（实测 3/3 失败、cancel_requested 缺失）。
+                    // 因此改成 24 张的批次（表格 12 行 × 2 列），并允许任意「部分完成」结果。
+                    if (images.Length < 12)
+
                     {
-                        throw new InvalidOperationException("AC-UI-CANCEL requires at least 4 images.");
+
+                        throw new InvalidOperationException("AC-UI-CANCEL requires at least 12 images.");
+
                     }
 
+
+
                     return BuildSelected(
+
                         caseId,
-                        images.Take(4).ToArray(),
-                        4,
-                        TimeSpan.FromMinutes(4),
+
+                        images.Take(24).ToArray(),
+
+                        24,
+
+                        TimeSpan.FromMinutes(6),
+
                         clickProgressCancel: true);
 
                 case "AC-CFG-01":

@@ -84,7 +84,8 @@ def expected_ui_case_count(case_id: str, root: Path) -> int:
     if case_id in {"AC-UI-B01", "AC-UI-B02"}:
         return 0
     if case_id == "AC-UI-CANCEL":
-        return 4
+        # 取消用例需要足够长的批次，FlaUI 才能看到进度窗口并点到「取消」。
+        return 24
     if case_id == "AC-UI-CONT-2":
         # 接续用例：第 1 列预置 1 张，本次再插入 2 张。
         return 2
