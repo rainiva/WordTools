@@ -70,6 +70,25 @@ namespace BatchInsertE2E
                             _continuationPreExistingShapes = doc.InlineShapes.Count;
                         }
 
+                        // 列数匹配夹具：先建立目标列数（必要时补图片/描述），
+                        // 使普通模式用例验证「列数一致时执行」，而不是依赖隐式扩列或缩列。
+                        if (TryGetColumnFixture(caseId, out var fixtureColumns))
+                        {
+                            BuildColumnFixture(doc, fixtureColumns);
+                            if (string.Equals(caseId, "AC-NUM-NCOL-4", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(caseId, "AC-NUM-PARTIAL", StringComparison.OrdinalIgnoreCase))
+                            {
+                                WriteNumberingFixtureContent(doc, assetsRoot, fixtureColumns);
+                            }
+                            else if (string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase))
+                            {
+                                WriteFixtureImages(doc, assetsRoot, fixtureColumns);
+                            }
+
+                            // 其余用例（AC-NCOL-1/2/3/4 及 TAIL）只调整列数：图片仍由被测执行路径写入，
+                            // 否则会把「普通模式插图」用例变成「覆盖已有图片」用例。
+                        }
+
                         PrepareSelection(doc, caseId);
 
                         _caseInitialNaCount = CountNaCells(doc);
@@ -117,6 +136,11 @@ namespace BatchInsertE2E
                             // 再把全局 Selection 切到第二张表后请求执行。
                             RunTargetDriftCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
                         }
+                        else if (IsColumnGuardCase(caseId))
+                        {
+                            // 发布阻断复现（Task 0.1）：列数不一致时的写前拒绝与零修改。
+                            RunColumnGuardCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
+                        }
                         else
                         {
                             var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
@@ -160,6 +184,10 @@ namespace BatchInsertE2E
                         if (IsTargetDriftCase(caseId))
                         {
                             ApplyTargetDriftAssertions(payload);
+                        }
+                        if (IsColumnGuardCase(caseId))
+                        {
+                            ApplyColumnGuardAssertions(payload);
                         }
 
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
@@ -403,6 +431,82 @@ namespace BatchInsertE2E
             }
         }
 
+        /// <summary>
+        /// 夹具：把第 1 张表调整为指定列数。
+        ///
+        /// 仅用于构造文档状态，不经过生产执行路径，因此不受「生产禁止删列」约束；
+        /// 生产代码里仍然不允许出现任何列删除调用（由 Task 2.1 的扫描门禁保证）。
+        /// 列数匹配的夹具让用例验证「列数一致时正常执行」，而不是依赖隐式扩列/缩列。
+        /// </summary>
+        private static void BuildColumnFixture(Document doc, int columns)
+        {
+            var table = doc.Tables[1];
+            while (table.Columns.Count < columns)
+            {
+                table.Columns.Add();
+            }
+
+            while (table.Columns.Count > columns)
+            {
+                table.Columns[table.Columns.Count].Delete();
+            }
+        }
+
+        /// <summary>夹具：在第 1 行前 count 列各放一张图片（不写描述）。</summary>
+        private static void WriteFixtureImages(Document doc, string assetsRoot, int count)
+        {
+            var table = doc.Tables[1];
+            for (var index = 1; index <= count; index++)
+            {
+                var name = index.ToString("D2");
+                table.Cell(1, index).Range.InlineShapes.AddPicture(
+                    Path.Combine(assetsRoot, "images", "selected-4", name + ".jpg"));
+            }
+        }
+
+        /// <summary>夹具：第 1 行放图片，第 2 行写文件名描述（不含编号前缀，编号由用例自行写入）。</summary>
+        private static void WriteNumberingFixtureContent(Document doc, string assetsRoot, int count)
+        {
+            var table = doc.Tables[1];
+            for (var index = 1; index <= count; index++)
+            {
+                var name = index.ToString("D2");
+                table.Cell(1, index).Range.InlineShapes.AddPicture(
+                    Path.Combine(assetsRoot, "images", "selected-4", name + ".jpg"));
+                table.Cell(2, index).Range.Text = name;
+            }
+        }
+
+        /// <summary>需要先建立列数匹配夹具的用例，以及目标列数。</summary>
+        private static bool TryGetColumnFixture(string caseId, out int columns)
+        {
+            columns = 0;
+            switch ((caseId ?? string.Empty).ToUpperInvariant())
+            {
+                case "AC-NCOL-1":
+                    columns = 1;
+                    return true;
+                case "AC-NCOL-2":
+                    columns = 2;
+                    return true;
+                case "AC-NCOL-3":
+                case "AC-NCOL-3-TAIL":
+                    columns = 3;
+                    return true;
+                case "AC-NCOL-4":
+                case "AC-NCOL-4-TAIL":
+                case "AC-NUM-NCOL-4":
+                case "AC-NUM-PARTIAL":
+                    columns = 4;
+                    return true;
+                case "AC-COLUMN-DELETE-GUARD":
+                    columns = 4;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private static bool IsPreflightCase(string caseId)
         {
             return string.Equals(caseId, "AC-PREFLIGHT-EMPTY", StringComparison.OrdinalIgnoreCase)
@@ -472,7 +576,18 @@ namespace BatchInsertE2E
             var cancelAfter = caseId == "AC-B06"
                 ? 1
                 : (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
-            return createHeadless.Invoke(null, new object[] { 10, cancelAfter });
+            // 执行能力策略：只有显式列出的用例才开启自动扩列（Phase 0 全关，与生产默认一致）。
+            // AC-COLUMN-STRICT-GUARD 依赖「能力关闭」这一前提，因此在生产默认改为开启后
+            // 仍会显式关闭，长期作为 fail-closed 回归。
+            var autoColumnExpansionEnabled = IsExpansionCapabilityCase(caseId);
+
+            return createHeadless.Invoke(null, new object[] { 10, cancelAfter, autoColumnExpansionEnabled });
+        }
+
+        /// <summary>需要显式开启自动扩列能力的用例（Phase 0 为空集合：生产默认关闭）。</summary>
+        private static bool IsExpansionCapabilityCase(string caseId)
+        {
+            return false;
         }
 
         private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot)
@@ -495,6 +610,11 @@ namespace BatchInsertE2E
                     ConfigureFolderRequest(request, requestType, folderMode, assetsRoot, caseId);
                     break;
                 case "AC-B05":
+                    ConfigureSelectedRequest(request, requestType, selectedMode, assetsRoot, caseId);
+                    break;
+                case "AC-COLUMN-DELETE-GUARD":
+                case "AC-COLUMN-STRICT-GUARD":
+                    // 发布阻断复现（Task 0.1）：普通模式，参数最简，只关心列策略与是否写入。
                     ConfigureSelectedRequest(request, requestType, selectedMode, assetsRoot, caseId);
                     break;
                 default:
@@ -640,6 +760,32 @@ namespace BatchInsertE2E
                     Set("IncludeRootImages", true);
                     Set("IncludeSubFolderImages", true);
                     Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", false);
+                    break;
+
+                case "AC-COLUMN-DELETE-GUARD":
+                    // 4 列表 + 每行 2 张：今天生产会删掉第 3、4 列（数据丢失）。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", false);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("IncludeRootImages", true);
+                    Set("IncludeSubFolderImages", true);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", false);
+                    break;
+
+                case "AC-COLUMN-STRICT-GUARD":
+                    // 2 列表 + 每行 4 张：能力关闭时必须写前拒绝，而不是隐式加列。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", false);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("IncludeRootImages", true);
+                    Set("IncludeSubFolderImages", true);
+                    Set("ImagesPerRow", 4);
                     Set("ContinueFromCursor", false);
                     break;
 
@@ -906,6 +1052,8 @@ namespace BatchInsertE2E
                 servicesType.GetProperty("FailureDetailsPresenter")?.GetValue(services, null),
                 servicesType.GetProperty("NotificationService")?.GetValue(services, null),
                 servicesType.GetProperty("RiskConfirmationService")?.GetValue(services, null),
+                // 执行能力策略是内部类型，这里按最保守策略（null → 不允许扩列）传入。
+                null,
             });
 
             var run = progressServiceType.GetMethod(
@@ -1795,10 +1943,9 @@ namespace BatchInsertE2E
                 return;
             }
 
-            // 1) 生产链路生成 4 列图片 + 文件名描述表。
+            // 1) 夹具已按列数匹配建立 4 列图片 + 文件名描述表（见 TryGetColumnFixture 钩子）；
+            //    编号刷新用例只关心刷新行为，不再经过插件的隐式扩列路径。
             doc.Tables[1].Cell(1, 1).Range.Select();
-            var request = BuildRequest(wordToolsAssembly, "AC-NCOL-4", assetsRoot);
-            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
 
             var table = doc.Tables[1];
             payload["num_columns"] = table.Columns.Count;
@@ -2043,6 +2190,151 @@ namespace BatchInsertE2E
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 发布阻断复现用例（计划 Task 0.1）：普通模式请求的每行图片数与表格真实列数不一致时，
+        /// 生产路径必须在任何写入之前拒绝，并保持文档完整语义指纹不变。
+        /// </summary>
+        private static bool IsColumnGuardCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-STRICT-GUARD", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void RunColumnGuardCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            var isDeleteGuard = string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase);
+            var table = doc.Tables[1];
+
+            if (isDeleteGuard)
+            {
+                // 4→2：夹具已经建好一张真正的 4 列表（第 1 行 4 张图片），这里再补唯一标记，
+                // 这样任何列删除都会在语义指纹里暴露出来。
+                payload["guard_markers"] = WriteColumnGuardMarkers(table);
+            }
+
+            table.Cell(1, 1).Range.Select();
+            var beforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var columnsBefore = table.Columns.Count;
+            var shapesBefore = doc.InlineShapes.Count;
+            var progressReporter = services.GetType().GetProperty("ProgressReporter")?.GetValue(services, null);
+            var successBefore = GetIntProperty(progressReporter, "LastSuccessCount");
+
+            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+
+            table = doc.Tables[1];
+            var afterSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var columnsAfter = table.Columns.Count;
+            var shapesAfter = doc.InlineShapes.Count;
+            var successAfter = GetIntProperty(progressReporter, "LastSuccessCount");
+            var notificationService = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            var warnings = GetNotificationMessages(notificationService, "Warnings");
+
+            payload["column_policy"] = isDeleteGuard ? "reject-no-delete" : "reject-strict-mismatch";
+            payload["columns_before"] = columnsBefore;
+            payload["columns_after"] = columnsAfter;
+            payload["inline_shapes_before"] = shapesBefore;
+            payload["inline_shapes_after"] = shapesAfter;
+            payload["guard_success_count_before"] = successBefore;
+            payload["guard_success_count_after"] = successAfter;
+            payload["guard_warnings"] = warnings;
+            payload["document_unchanged"] = string.Equals(
+                DocumentAnalyzer.ComputeSha256(beforeSnapshot),
+                DocumentAnalyzer.ComputeSha256(afterSnapshot),
+                StringComparison.Ordinal);
+            // write_started 由可观察事实推导：零成功写入且图片总数未变，才算「从未开始写入」。
+            payload["write_started"] = !(successAfter == successBefore && shapesAfter == shapesBefore);
+            payload["risk_confirmation_required"] = false;
+            payload["risk_confirmation_asked"] = RiskConfirmationWasAsked();
+        }
+
+        /// <summary>在第 3、4 列写入唯一标记（含文本与图片计数），用于证明列内容未被删除。</summary>
+        private static string WriteColumnGuardMarkers(Table table)
+        {
+            var columns = table.Columns.Count;
+            if (columns < 4)
+            {
+                return "insufficient-columns:" + columns;
+            }
+
+            var markerRow = table.Rows.Count;
+            var parts = new List<string>();
+            for (var column = 3; column <= 4; column++)
+            {
+                var marker = "GUARD-C" + column;
+                try
+                {
+                    table.Cell(markerRow, column).Range.Text = marker;
+                    parts.Add(column + ":" + Normalize(table.Cell(markerRow, column).Range.Text));
+                }
+                catch (Exception ex)
+                {
+                    parts.Add(column + ":<error " + ex.Message + ">");
+                }
+            }
+
+            return string.Join("|", parts.ToArray());
+        }
+
+        private static void ApplyColumnGuardAssertions(Dictionary<string, object> payload)
+        {
+            var caseId = Convert.ToString(payload["case_id"]);
+            var isDeleteGuard = string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase);
+            var columnsBefore = ReadInt(payload, "columns_before");
+            var columnsAfter = ReadInt(payload, "columns_after");
+            var unchanged = GetBoolProperty(payload, "document_unchanged");
+            var writeStarted = GetBoolProperty(payload, "write_started");
+            var warnings = payload.TryGetValue("guard_warnings", out var warningValue)
+                ? warningValue as string[] ?? Array.Empty<string>()
+                : Array.Empty<string>();
+            var askedConfirmation = GetBoolProperty(payload, "risk_confirmation_asked");
+
+            var expectedColumns = isDeleteGuard ? 4 : 2;
+            var hasGuardWarning = false;
+            foreach (var warning in warnings)
+            {
+                if (warning != null && warning.IndexOf("不会自动删除表格列", StringComparison.Ordinal) >= 0)
+                {
+                    hasGuardWarning = true;
+                }
+            }
+
+            var ok = columnsBefore == expectedColumns
+                && columnsAfter == expectedColumns
+                && unchanged
+                && !writeStarted
+                && !askedConfirmation;
+            if (isDeleteGuard)
+            {
+                ok = ok && hasGuardWarning;
+            }
+
+            payload["guard_expected_columns"] = expectedColumns;
+            payload["guard_warning_seen"] = hasGuardWarning;
+            payload["guard_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "column guard assertion failed for {0}: columns={1}->{2} (expected {3}) unchanged={4} writeStarted={5} warningSeen={6} riskAsked={7}",
+                    caseId,
+                    columnsBefore,
+                    columnsAfter,
+                    expectedColumns,
+                    unchanged,
+                    writeStarted,
+                    hasGuardWarning,
+                    askedConfirmation);
+            }
         }
 
         private static void ApplyNumberingAssertions(Dictionary<string, object> payload, string caseId)
@@ -2427,8 +2719,11 @@ namespace BatchInsertE2E
         {
             payload["execution_mode"] = "headless";
 
-            // 产品路径尚未接线自动加列（Task 1.5 Step 7 未完成），因此列策略恒为严格匹配。
-            payload["column_policy"] = "strict-match";
+            // 用例已记录真实列策略时不得被默认值覆盖（发布阻断复现用例会写入 reject-*）。
+            if (!payload.ContainsKey("column_policy"))
+            {
+                payload["column_policy"] = "strict-match";
+            }
 
             var isContinuation = IsContinuationCase(caseId);
             payload["continue_from_cursor"] = isContinuation;

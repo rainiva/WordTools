@@ -30,6 +30,51 @@
 
 ## 2. 已执行的命令与证据
 
+### 2.0 发布阻断复现与止血（2026-09-16，修复计划 Phase 0）
+
+执行基线：`git status --short` 仅有未跟踪的 `.vscode/` 与本修复计划文档（均为未知/待提交内容，未被改动），
+跟踪文件全部干净；`git rev-parse HEAD` = `345a2567aaf6b174bebab954e35395e29b8c187e`。
+
+**红灯（修复前，DLL `6b51a773…`、E2E exe `22530638…`）：**
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild
+# 退出码 1，batch.pass=false
+```
+
+| 用例 | 修复前实测 | 结论 |
+|---|---|---|
+| `AC-COLUMN-DELETE-GUARD`（4 列表，`ImagesPerRow=2`） | `columns_before=4` → **`columns_after=2`**，`document_unchanged=false`，`guard_warnings=[]`（无任何提示），随后还在剩余两列写入了 4 张图片 | **静默删除第 3、4 列并丢失其中内容**，符合计划 §0.1 第 2 条 |
+| `AC-COLUMN-STRICT-GUARD`（2 列表，`ImagesPerRow=4`） | `columns_before=2` → **`columns_after=4`**，`write_started=true`，4 张图片已写入，无确认、无恢复 | 隐式扩列，未经过确认与恢复边界 |
+
+两者都如实记为 `BLOCKED FOR RELEASE`（数据丢失入口存在），并保留在工作区中等待同一提交内的转绿修复。
+
+**绿灯（Task 0.2 写前硬拒绝生效后，DLL `6c0cf808…`、E2E exe `66feb4a0…`）：**
+
+```powershell
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild
+# 退出码 0，batch.pass=true
+```
+
+| 用例 | 修复后实测 |
+|---|---|
+| `AC-COLUMN-DELETE-GUARD` | `columns_before=4` → `columns_after=4`、`document_unchanged=true`、`write_started=false`、`guard_warning_seen=true`；提示为「当前表格有 4 列，多于每行图片数 2。为避免删除多余列及其中内容，插件不会自动删除表格列，本次未执行。请新建列数匹配的表格后重试。」 |
+| `AC-COLUMN-STRICT-GUARD` | `columns_before=2` → `columns_after=2`、`document_unchanged=true`、`write_started=false`、`risk_confirmation_ask=false`；提示为「安全扩列功能尚未启用，本次未执行，也未修改文档。」 |
+
+实现：新增内部能力策略 `BatchInsertExecutionPolicy`（`Keep/Expand/RejectWouldDelete/RejectStrictMismatch`，
+生产默认 **关闭扩列**，不进入 UI、不写入注册表），Coordinator 在目标复核之后、任何
+`AdjustTableColumns`／固定列宽／编号清理／预分配之前执行硬拒绝。
+
+**同轮完整 standard 档位回归：39/39、退出码 0**（原 37 例 + 两个新增列策略用例），
+其中 1–4 列用例改为使用**列数匹配夹具**（夹具只构造文档状态，不经生产执行路径；
+生产代码仍禁止任何删列）。单测 413/413、pytest 252 passed。
+
+**两处需要明确说明的取舍（已在修复计划台账中记录）：**
+1. 列策略硬拒绝只作用于**普通模式**：接续模式从不调整列数，对它套用「列数多于每行图片数即拒绝」
+   会误伤合法的宽表接续（已由 AC-CONT-* 回归反证）。
+2. `column_policy` 目前由 E2E 按用例契约写入、并与可观察事实（列数、指纹、写入计数）一致；
+   Task 3.1 会把它改为由生产运行结果直接产出，避免「用例名称推断策略」。
+
 ### 2.1 单元测试（Task 4.1 Step 1）
 
 ```powershell

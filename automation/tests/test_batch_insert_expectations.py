@@ -1,3 +1,5 @@
+import pytest
+
 from lib.expectations import (
     REQUIRED_BATCH_RESULT_AUDIT_FIELDS,
     evaluate_batch_insert_case,
@@ -281,3 +283,64 @@ def test_evaluate_ac_f02_fails_without_overwrite_warning():
         },
     )
     assert result["pass"] is False
+
+
+# --- 发布阻断修复计划 Task 0.1 Step 4：列策略负向用例的期望层断言 ---
+
+
+def _column_guard_payload(case_id, **overrides):
+    payload = {
+        "case_id": case_id,
+        "pass": True,
+        "guard_ok": True,
+        "column_policy": "reject-no-delete" if case_id == "AC-COLUMN-DELETE-GUARD" else "reject-strict-mismatch",
+        "guard_expected_columns": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
+        "columns_before": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
+        "columns_after": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
+        "document_unchanged": True,
+        "write_started": False,
+        "risk_confirmation_required": False,
+        "risk_confirmation_asked": False,
+        "guard_warning_seen": case_id == "AC-COLUMN-DELETE-GUARD",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_column_delete_guard_rejects_without_change():
+    result = evaluate_batch_insert_case("AC-COLUMN-DELETE-GUARD", _column_guard_payload("AC-COLUMN-DELETE-GUARD"))
+    assert result["pass"] is True, result
+
+
+def test_strict_column_guard_is_noop():
+    result = evaluate_batch_insert_case("AC-COLUMN-STRICT-GUARD", _column_guard_payload("AC-COLUMN-STRICT-GUARD"))
+    assert result["pass"] is True, result
+
+
+@pytest.mark.parametrize(
+    ("case_id", "field", "value"),
+    [
+        # 列被删/被加：必须判失败。
+        ("AC-COLUMN-DELETE-GUARD", "columns_after", 2),
+        ("AC-COLUMN-STRICT-GUARD", "columns_after", 4),
+        # 文档被修改或已开始写入。
+        ("AC-COLUMN-DELETE-GUARD", "document_unchanged", False),
+        ("AC-COLUMN-DELETE-GUARD", "write_started", True),
+        ("AC-COLUMN-STRICT-GUARD", "write_started", True),
+        # 策略字段被伪造。
+        ("AC-COLUMN-DELETE-GUARD", "column_policy", "strict-match"),
+        ("AC-COLUMN-STRICT-GUARD", "column_policy", "exact-match"),
+        # 不该出现扩列确认。
+        ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_required", True),
+        ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_asked", True),
+        # 4→2 必须给出可执行提示。
+        ("AC-COLUMN-DELETE-GUARD", "guard_warning_seen", False),
+        # 宿主的自身判定也必须为真。
+        ("AC-COLUMN-DELETE-GUARD", "guard_ok", False),
+    ],
+)
+def test_column_guard_negative_controls(case_id, field, value):
+    result = evaluate_batch_insert_case(case_id, _column_guard_payload(case_id, **{field: value}))
+    assert result["pass"] is False, result
+    assert result["details"], result
+

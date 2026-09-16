@@ -1,5 +1,6 @@
 using System;
 using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 
 namespace WordTools.Services
 {
@@ -16,13 +17,35 @@ namespace WordTools.Services
             IFailureDetailsPresenter failureDetailsPresenter,
             INotificationService notificationService,
             IBatchInsertRiskConfirmationService riskConfirmationService = null)
+            : this(
+                appContext,
+                progressReporter,
+                failureDetailsPresenter,
+                notificationService,
+                riskConfirmationService,
+                executionPolicy: null)
+        {
+        }
+
+        /// <summary>
+        /// 使用显式执行能力策略构造；策略类型是内部能力，不进入公共 API。
+        /// 为空时按最保守策略处理（不允许扩列）。
+        /// </summary>
+        internal ProgressService(
+            IWordApplicationContext appContext,
+            IProgressReporter progressReporter,
+            IFailureDetailsPresenter failureDetailsPresenter,
+            INotificationService notificationService,
+            IBatchInsertRiskConfirmationService riskConfirmationService,
+            BatchInsertExecutionPolicy executionPolicy)
         {
             _coordinator = new BatchInsertRunCoordinator(
                 appContext,
                 progressReporter,
                 failureDetailsPresenter,
                 notificationService,
-                riskConfirmationService);
+                riskConfirmationService,
+                executionPolicy);
         }
 
         /// <summary>

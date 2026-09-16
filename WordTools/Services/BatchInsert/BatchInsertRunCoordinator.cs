@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Services.BatchInsert;
 using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Numbering;
 using WordTools.Services.Tables;
@@ -24,6 +25,7 @@ namespace WordTools.Services
         private readonly InsertionResultPresenter _resultPresenter;
         private readonly BatchInsertExecutor _executor;
         private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
+        private readonly BatchInsertExecutionPolicy _executionPolicy;
         private int _refreshInterval = 10;
         private int _memoryCleanInterval = 50;
         private int _saveInterval = 200;
@@ -35,12 +37,15 @@ namespace WordTools.Services
             IProgressReporter progressReporter,
             IFailureDetailsPresenter failureDetailsPresenter,
             INotificationService notificationService,
-            IBatchInsertRiskConfirmationService riskConfirmationService = null)
+            IBatchInsertRiskConfirmationService riskConfirmationService = null,
+            BatchInsertExecutionPolicy executionPolicy = null)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _notificationService = notificationService;
             _riskConfirmationService = riskConfirmationService;
+            // 缺省即最保守策略：不允许扩列、任何列数减少一律拒绝。
+            _executionPolicy = executionPolicy ?? new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
             _escapeMonitor = new EscapeKeyMonitor(appContext);
             _perfController = new HighPerformanceModeController(appContext);
             _resultPresenter = new InsertionResultPresenter(notificationService, failureDetailsPresenter, appContext);
@@ -150,6 +155,40 @@ namespace WordTools.Services
                     // 接续模式与普通模式是两条独立策略：接续只按纯计划器的坐标写入，
                     // 不搜索「下一个可覆盖行」，不写新的 N/A，取消或异常整次回滚。
                     RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError);
+                    return;
+                }
+
+                // 普通模式的列策略保险（发布阻断修复计划 Task 0.2 Step 3）：
+                // 必须在任何 AdjustTableColumns、固定列宽、编号清理或预分配之前生效。
+                // 接续分支在上面已经返回：接续只按坐标写入、从不调整列数，
+                // 因此对它套用「列数多于每行图片数即拒绝」会误伤合法的宽表接续。
+                var columnAction = _executionPolicy.ResolveColumnAction(
+                    tbl.Columns.Count,
+                    options.ImagesPerRow);
+
+                if (columnAction == BatchInsertColumnAction.RejectWouldDelete)
+                {
+                    benchmarkStatus = "Rejected";
+                    benchmarkError = "COLUMN_REDUCTION_FORBIDDEN";
+                    _notificationService?.ShowWarning(
+                        string.Format(
+                            "当前表格有 {0} 列，多于每行图片数 {1}。为避免删除多余列及其中内容，插件不会自动删除表格列，本次未执行。请新建列数匹配的表格后重试。",
+                            tbl.Columns.Count,
+                            options.ImagesPerRow),
+                        "未修改文档");
+                    return;
+                }
+
+                if (columnAction == BatchInsertColumnAction.RejectStrictMismatch)
+                {
+                    benchmarkStatus = "Rejected";
+                    benchmarkError = "COLUMN_COUNT_MISMATCH";
+                    _notificationService?.ShowWarning(
+                        string.Format(
+                            "当前表格有 {0} 列，每行图片数为 {1}。安全扩列功能尚未启用，本次未执行，也未修改文档。",
+                            tbl.Columns.Count,
+                            options.ImagesPerRow),
+                        "未修改文档");
                     return;
                 }
 

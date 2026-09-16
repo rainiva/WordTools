@@ -114,6 +114,7 @@
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertTarget.cs" />

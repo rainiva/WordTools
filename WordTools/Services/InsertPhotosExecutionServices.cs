@@ -1,5 +1,6 @@
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Services.BatchInsert;
 
 namespace WordTools.Services
 {
@@ -18,13 +19,24 @@ namespace WordTools.Services
         /// </summary>
         public IBatchInsertRiskConfirmationService RiskConfirmationService { get; set; }
 
-        public static InsertPhotosExecutionServices CreateHeadless(int totalFiles, int cancelAfterUpdateCount = 0)
+        /// <summary>
+        /// 执行能力策略（内部能力，不暴露给 UI）。默认关闭自动扩列：
+        /// 只有完整计划、确认与 Required 恢复全部接通后才允许在生产的同一次提交中改为开启。
+        /// </summary>
+        internal BatchInsertExecutionPolicy ExecutionPolicy { get; set; } =
+            new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
+
+        public static InsertPhotosExecutionServices CreateHeadless(
+            int totalFiles,
+            int cancelAfterUpdateCount = 0,
+            bool autoColumnExpansionEnabled = false)
         {
             return new InsertPhotosExecutionServices
             {
                 ProgressReporter = new HeadlessProgressReporter { CancelAfterUpdateCount = cancelAfterUpdateCount },
                 NotificationService = new CapturingNotificationService(),
-                FailureDetailsPresenter = new CapturingFailureDetailsPresenter()
+                FailureDetailsPresenter = new CapturingFailureDetailsPresenter(),
+                ExecutionPolicy = new BatchInsertExecutionPolicy(autoColumnExpansionEnabled)
             };
         }
     }

@@ -243,6 +243,38 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         return base
 
+    if case_id in {"AC-COLUMN-DELETE-GUARD", "AC-COLUMN-STRICT-GUARD"}:
+        # 发布阻断复现（修复计划 Task 0.1/0.2）：列数不一致必须在写前拒绝，
+        # 且文档完整语义指纹不变、没有开始写入、不弹「允许扩列」的确认框。
+        expected_columns = 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2
+        expected_policy = "reject-no-delete" if case_id == "AC-COLUMN-DELETE-GUARD" else "reject-strict-mismatch"
+        guard_ok = (
+            result.get("guard_ok") is True
+            and result.get("column_policy") == expected_policy
+            and result.get("guard_expected_columns") == expected_columns
+            and result.get("columns_before") == expected_columns
+            and result.get("columns_after") == expected_columns
+            and result.get("document_unchanged") is True
+            and result.get("write_started") is False
+            and result.get("risk_confirmation_required") is False
+            and result.get("risk_confirmation_asked") is False
+        )
+        if case_id == "AC-COLUMN-DELETE-GUARD":
+            guard_ok = guard_ok and result.get("guard_warning_seen") is True
+        base["pass"] = guard_ok
+        if not guard_ok:
+            base["details"].append(
+                "expected a write-before column guard rejection for {0}: policy={1} columns={2}->{3} "
+                "unchanged={4} writeStarted={5} warningSeen={6}".format(
+                    case_id,
+                    result.get("column_policy"),
+                    result.get("columns_before"),
+                    result.get("columns_after"),
+                    result.get("document_unchanged"),
+                    result.get("write_started"),
+                    result.get("guard_warning_seen")))
+        return base
+
     if case_id.startswith("AC-NUM-"):
         # 编号刷新兼容（Task 2.4）：由 E2E 用生产链路生成表后调用生产刷新管线。
         # 期望层只复核关键字段，避免两套判定漂移。
