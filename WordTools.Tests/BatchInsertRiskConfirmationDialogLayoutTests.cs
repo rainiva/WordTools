@@ -29,8 +29,7 @@ namespace WordTools.Tests
                 plan: null,
                 startRow: 24,
                 startColumn: 2,
-                isContinuation: false,
-                currentColumnCount: 2);
+                isContinuation: false);
         }
 
         /// <summary>

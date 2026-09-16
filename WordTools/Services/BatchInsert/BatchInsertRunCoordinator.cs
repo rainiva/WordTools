@@ -191,13 +191,12 @@ namespace WordTools.Services
                 var plan = preparedRun.Plan;
 
                 // 结构计划执行前确认（Task 1.3 Step 3）：必须发生在恢复会话和任何写入之前。
-                // 加列与插行都会改变用户文档结构，因此只有明确确认过才允许继续。
+                // 插行会改变用户文档结构，因此只有明确确认过才允许继续。
                 var riskSummary = BatchInsertRiskSummary.FromPlan(
                     plan,
                     startRow,
                     target.ColumnIndex,
-                    isContinuation: false,
-                    currentColumnCount: preparedRun.OriginalColumnCount);
+                    isContinuation: false);
                 if (riskSummary.RequiresConfirmation)
                 {
                     audit.RiskConfirmationRequired = true;
@@ -637,7 +636,7 @@ namespace WordTools.Services
 
             // 4) 高风险结构变更必须经确认服务；服务缺失一律拒绝并保持文档不变。
             var riskSummary = BatchInsertRiskSummary.FromPlan(
-                plan, targetRow, targetColumn, isContinuation: true, currentColumnCount: table.Columns.Count);
+                plan, targetRow, targetColumn, isContinuation: true);
             if (riskSummary.RequiresConfirmation)
             {
                 audit.RiskConfirmationRequired = true;

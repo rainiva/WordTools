@@ -1854,6 +1854,15 @@ namespace BatchInsertE2E
             return method.Invoke(null, args);
         }
 
+        private static object ReadResultProperty(object result, string propertyName)
+        {
+            // 生产结果类型的成员多为 internal（如 InsertedRowShapeResult），
+            // 默认的 Public 查找会拿到 null 并把失败静默吞掉，必须显式包含 NonPublic。
+            return result.GetType()
+                .GetProperty(propertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                ?.GetValue(result, null);
+        }
+
         private static void RecordStructureResult(Dictionary<string, object> payload, string prefix, object result)
         {
             if (result == null)
@@ -1862,14 +1871,40 @@ namespace BatchInsertE2E
                 return;
             }
 
-            var type = result.GetType();
-            payload[prefix + "_is_success"] = type.GetProperty("IsSuccess")?.GetValue(result, null);
-            payload[prefix + "_changed"] = type.GetProperty("Changed")?.GetValue(result, null);
-            payload[prefix + "_code"] = type.GetProperty("Code")?.GetValue(result, null);
-            payload[prefix + "_before_columns"] = type.GetProperty("BeforeColumnCount")?.GetValue(result, null);
-            payload[prefix + "_after_columns"] = type.GetProperty("AfterColumnCount")?.GetValue(result, null);
-            payload[prefix + "_before_rows"] = type.GetProperty("BeforeRowCount")?.GetValue(result, null);
-            payload[prefix + "_after_rows"] = type.GetProperty("AfterRowCount")?.GetValue(result, null);
+            payload[prefix + "_is_success"] = ReadResultProperty(result, "IsSuccess");
+            payload[prefix + "_changed"] = ReadResultProperty(result, "Changed");
+            payload[prefix + "_code"] = ReadResultProperty(result, "Code");
+            payload[prefix + "_before_columns"] = ReadResultProperty(result, "BeforeColumnCount");
+            payload[prefix + "_after_columns"] = ReadResultProperty(result, "AfterColumnCount");
+            payload[prefix + "_before_rows"] = ReadResultProperty(result, "BeforeRowCount");
+            payload[prefix + "_after_rows"] = ReadResultProperty(result, "AfterRowCount");
+        }
+
+        /// <summary>
+        /// 生产链路插行的唯一入口需要可信行模板；这里用生产的只读捕获服务获取，
+        /// 与准备服务在写入前所做的事一致，不自建第二份模板来源。
+        /// </summary>
+        private static object CaptureTrustedRowTemplate(
+            Assembly wordToolsAssembly,
+            Table table,
+            int rowIndex,
+            int requestedColumns,
+            Dictionary<string, object> payload)
+        {
+            var captureArgs = new object[] { table, rowIndex, requestedColumns, null, null };
+            var captured = InvokeStatic(
+                wordToolsAssembly,
+                "WordTools.Services.Tables.TableColumnShapeService",
+                "TryCaptureTrustedRow",
+                captureArgs);
+            payload["struct_template_captured"] = captured;
+            if (!(captured is bool) || !(bool)captured)
+            {
+                payload["struct_error"] = Convert.ToString(captureArgs[4]);
+                return null;
+            }
+
+            return captureArgs[3];
         }
 
         private static void RunStructureCase(
@@ -1897,10 +1932,15 @@ namespace BatchInsertE2E
                     payload["struct_downstream_before"] = CaptureRowTexts(table, 3);
                     payload["struct_widths_before"] = ReadColumnWidths(table);
 
-                    var rowArgs = new object[] { table, 3, 2, null };
-                    payload["struct_call_returned"] = InvokeStatic(
-                        wordToolsAssembly, structureService, "TryInsertRowsBefore", rowArgs);
-                    RecordStructureResult(payload, "struct_rows", rowArgs[3]);
+                    // 生产链路的插行入口（与执行器相同）：可信模板 + 插入 + 列形恢复一次完成。
+                    var template = CaptureTrustedRowTemplate(wordToolsAssembly, table, 1, 2, payload);
+                    if (template != null)
+                    {
+                        var rowArgs = new object[] { table, 3, 2, template, null };
+                        payload["struct_call_returned"] = InvokeStatic(
+                            wordToolsAssembly, structureService, "TryInsertRowsWithShape", rowArgs);
+                        RecordStructureResult(payload, "struct_rows", rowArgs[4]);
+                    }
 
                     payload["struct_rows_after"] = table.Rows.Count;
                     payload["struct_downstream_after"] = CaptureRowTexts(table, 5);
@@ -1964,10 +2004,15 @@ namespace BatchInsertE2E
             payload["struct_recovery_begun"] = (bool)sessionType.GetMethod("TryBegin", flags).Invoke(session, beginArgs);
             sessionType.GetMethod("RecordWrite", flags)?.Invoke(session, null);
 
-            // 真实结构写入（在表格末尾之前插入 1 行）
-            var writeArgs = new object[] { table, 2, 1, null };
-            payload["struct_call_returned"] = InvokeStatic(
-                wordToolsAssembly, "WordTools.Services.Tables.TableStructureService", "TryInsertRowsBefore", writeArgs);
+            // 真实结构写入（在表格末尾之前插入 1 行），走与执行器相同的生产插行入口。
+            var writeTemplate = CaptureTrustedRowTemplate(wordToolsAssembly, table, 1, 2, payload);
+            if (writeTemplate != null)
+            {
+                var writeArgs = new object[] { table, 2, 1, writeTemplate, null };
+                payload["struct_call_returned"] = InvokeStatic(
+                    wordToolsAssembly, "WordTools.Services.Tables.TableStructureService", "TryInsertRowsWithShape", writeArgs);
+            }
+
             payload["struct_rows_after_write"] = table.Rows.Count;
 
             // 注入失败 → 整次回滚
@@ -1995,12 +2040,13 @@ namespace BatchInsertE2E
             {
                 case "AC-STRUCT-ROWS":
                     ok = isSuccess
-                        && Convert.ToInt32(payload["struct_rows_after_rows"]) == Convert.ToInt32(payload["struct_rows_before_rows"]) + 2
+                        && Convert.ToInt32(payload["struct_rows_after"]) == Convert.ToInt32(payload["struct_rows_before"]) + 2
                         && GetBoolProperty(payload, "struct_downstream_preserved")
                         && GetBoolProperty(payload, "struct_width_preserved");
                     break;
                 case "AC-STRUCT-ROLLBACK":
                     ok = GetBoolProperty(payload, "struct_recovery_begun")
+                        && GetBoolProperty(payload, "struct_call_returned")
                         && GetBoolProperty(payload, "struct_rollback_ok")
                         && GetBoolProperty(payload, "struct_restored");
                     break;

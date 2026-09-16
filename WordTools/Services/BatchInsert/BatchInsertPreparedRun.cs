@@ -41,9 +41,6 @@ namespace WordTools.Services.BatchInsert
         /// </summary>
         internal TableColumnShapeSnapshot ColumnShape { get; }
 
-        /// <summary>准备阶段读到的真实列数（诊断字段，不是列形判定依据）。</summary>
-        internal int OriginalColumnCount => ColumnShape.ActualColumnCount ?? 0;
-
         internal BatchInsertColumnAction ColumnAction { get; }
 
         /// <summary>本次计划中通过预检的有效图片总数。</summary>

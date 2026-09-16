@@ -36,11 +36,9 @@ namespace WordTools.Tests
                 plan,
                 startRow: 2,
                 startColumn: 1,
-                isContinuation: false,
-                currentColumnCount: 2);
+                isContinuation: false);
 
             Assert.False(summary.RequiresConfirmation);
-            Assert.Equal(0, summary.AddedColumnCount);
             Assert.Equal(0, summary.InsertedRowCount);
             Assert.Equal(1, summary.ImageCount);
             Assert.Equal(2, summary.StartRow);
@@ -49,11 +47,11 @@ namespace WordTools.Tests
         }
 
         /// <summary>
-        /// 加列已不可能发生：即使计划要求 4 列，摘要也必须报告 0 列增量，
-        /// 否则确认框会向用户承诺一件程序永远不会做的事。
+        /// 摘要只携带真实风险：插行数量、模式与起点；列数相关字段已删除，
+        /// 因为加列已不可能发生，保留它们会让确认框向用户承诺一件程序永远不会做的事。
         /// </summary>
         [Fact]
-        public void Risk_summary_counts_inserted_rows_and_never_claims_a_column_change()
+        public void Risk_summary_counts_inserted_rows_and_reports_mode_and_start()
         {
             var plan = new BatchInsertPlan(
                 new[]
@@ -72,16 +70,15 @@ namespace WordTools.Tests
                 plan,
                 startRow: 4,
                 startColumn: 2,
-                isContinuation: true,
-                currentColumnCount: 2);
+                isContinuation: true);
 
             Assert.True(summary.RequiresConfirmation);
-            Assert.Equal(0, summary.AddedColumnCount);
             Assert.Equal(1, summary.InsertedImageRowCount);
             Assert.Equal(1, summary.InsertedDescriptionRowCount);
             Assert.Equal(2, summary.InsertedRowCount);
-            Assert.Equal(4, summary.TargetColumnCount);
-            Assert.Equal(2, summary.CurrentColumnCount);
+            Assert.Equal(1, summary.ImageCount);
+            Assert.Equal(4, summary.StartRow);
+            Assert.Equal(2, summary.StartColumn);
             Assert.True(summary.IsContinuation);
         }
     }

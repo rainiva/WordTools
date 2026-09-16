@@ -12,8 +12,7 @@ namespace WordTools.Tests
                 plan: null,
                 startRow: 4,
                 startColumn: 2,
-                isContinuation: true,
-                currentColumnCount: 2);
+                isContinuation: true);
         }
 
         private static BatchInsertRiskSummary NormalSummary()
@@ -31,8 +30,7 @@ namespace WordTools.Tests
                 plan,
                 startRow: 2,
                 startColumn: 1,
-                isContinuation: false,
-                currentColumnCount: 2);
+                isContinuation: false);
         }
 
         [Fact]
@@ -61,16 +59,13 @@ namespace WordTools.Tests
 
         /// <summary>
         /// 程序不再改列，因此确认框正文永远不得出现「增加列数」这类承诺。
-        /// （正文里那段按 AddedColumnCount 分支的历史文案属于 Phase 8.2 的清理范围，
-        /// 这里锁定的是可观察行为：加列已不可能发生，摘要恒为 0 列增量。）
+        /// （正文里那段按列差分支的历史文案已随列字段一并删除；
+        /// 这里锁定的是可观察行为：任何模式下正文都不承诺列数变化。）
         /// </summary>
         [Fact]
         public void Body_never_reports_a_column_change()
         {
-            var summary = NormalSummary();
-
-            Assert.Equal(0, summary.AddedColumnCount);
-            Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(summary));
+            Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(NormalSummary()));
             Assert.DoesNotContain("增加到", BatchInsertRiskConfirmationDialog.BuildBodyText(ContinuationSummary()));
         }
 
@@ -126,8 +121,7 @@ namespace WordTools.Tests
                 plan,
                 startRow: 4,
                 startColumn: 2,
-                isContinuation: true,
-                currentColumnCount: 2);
+                isContinuation: true);
         }
 
         [Fact]

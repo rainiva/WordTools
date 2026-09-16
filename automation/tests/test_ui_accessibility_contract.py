@@ -97,4 +97,5 @@ def test_high_risk_confirmation_only_triggers_for_structure_changes():
     # 列数变化已不再是可能的结构动作，因此确认只由「需要新增行」触发。
     assert "insertedRowCount > 0" in state
     assert "addedColumnCount > 0" not in state
-    assert "AddedColumnCount" in summary
+    # 摘要只携带插行风险；列数相关字段已删除，扫描门禁（任务 4 Step 4）保证其不再出现。
+    assert "insertedRowCount > 0" in summary

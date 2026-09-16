@@ -18,8 +18,7 @@ namespace WordTools.Tests
                 plan: null,
                 startRow: 4,
                 startColumn: 2,
-                isContinuation: true,
-                currentColumnCount: 2);
+                isContinuation: true);
         }
 
         [Fact]
