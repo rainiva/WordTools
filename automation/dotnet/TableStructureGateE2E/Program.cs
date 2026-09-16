@@ -39,7 +39,11 @@ namespace TableStructureGateE2E
             Console.Error.Flush();
         }
 
-        private static readonly string[] ColumnExpansionCases = { "TSG-01", "TSG-02", "TSG-03", "TSG-04" };
+        // 2026-09-16 column boundary: automatic column expansion is gone, so the gate groups are now
+        // "strict column validation" (the reject paths) and "owned row normalization" (the single
+        // structural exception that remains).
+        private static readonly string[] StrictColumnCases = { "TSG-13", "TSG-14" };
+        private static readonly string[] OwnedRowCases = { "TSG-10", "TSG-11", "TSG-12" };
         private static readonly string[] ContinuationCases = { "TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09" };
 
         private static int Main(string[] args)
@@ -222,14 +226,6 @@ namespace TableStructureGateE2E
         private static CaseOutcome ExecuteCase(string caseId, GateContext ctx)
         {            switch (caseId)
             {
-                case "TSG-01":
-                    return CaseTsg01(ctx);
-                case "TSG-02":
-                    return CaseTsg02(ctx);
-                case "TSG-03":
-                    return CaseTsg03(ctx);
-                case "TSG-04":
-                    return CaseTsg04(ctx);
                 case "TSG-05":
                     return CaseTsg05(ctx);
                 case "TSG-06":
@@ -240,15 +236,30 @@ namespace TableStructureGateE2E
                     return CaseTsg08(ctx);
                 case "TSG-09":
                     return CaseTsg09(ctx);
+                case "TSG-10":
+                    return CaseTsg10(ctx);
+                case "TSG-11":
+                    return CaseTsg11(ctx);
+                case "TSG-12":
+                    return CaseTsg12(ctx);
+                case "TSG-13":
+                    return CaseTsg13(ctx);
+                case "TSG-14":
+                    return CaseTsg14(ctx);
                 default:
                     return CaseOutcome.Failure(
                         null,
                         null,
-                        "unknown case_id '" + caseId + "'; expected one of TSG-01..TSG-09");
+                        "unknown case_id '" + caseId + "'; expected one of TSG-05..TSG-14");
             }
         }
 
-        // ---- TSG-01 .. TSG-04 : auto column expansion -------------------------
+        // ---- TSG-01 .. TSG-04 : SUPERSEDED historical column-expansion cases --
+        //
+        // 已被 2026-09-16 严格列校验边界取代，**不参与当前判定**，也不再注册进 ExecuteCase：
+        // 它们验证的是「自动加列」这项已经整体删除的能力。
+        // 保留代码是为了让历史收据可追溯（Phase 9.1 允许自动化目录保留这类历史字符串，
+        // 前提是它们不在当前矩阵注册）；当前列策略由 TSG-10..TSG-14 覆盖。
 
         /// <summary>
         /// Uniform Nx2 table; append a column inside one custom UndoRecord; assert exactly 3 columns
@@ -523,6 +534,682 @@ namespace TableStructureGateE2E
                 + decision.Reason);
         }
 
+        // ---- TSG-10 .. TSG-14 : strict column validation + owned new-row shape ----
+        //
+        // These cases carry the 2026-09-16 column boundary. The program never adds or deletes columns,
+        // so the only structural exception left is "restore the column shape of a row this very call
+        // inserted". The algorithm under test is minimal on purpose:
+        //
+        //   1. the trusted template row is captured BEFORE any write (per-cell widths, never
+        //      table.Columns[i].Width, which throws 0x800A1768 on any table with mixed cell widths);
+        //   2. rows are inserted, and only the rows inside the range this call just created are
+        //      considered;
+        //   3. a new row that already spans N columns is only verified;
+        //   4. a new row holding exactly one blank, unprotected cell is split to N columns and its
+        //      per-cell widths are re-applied from the template;
+        //   5. any other shape fails, and the caller rolls the whole operation back.
+        //
+        // Every step is backed by a measurement from `-CaseId TSG-DIAG` section J on this machine:
+        // J3 appending right after a horizontally merged row inherits its single merged cell;
+        // J5 Cell.Split(1,N) restores N cells and leaves the template and neighbour widths untouched;
+        // J6 re-applying the template widths lands within 0 pt.
+        //
+        // Width tolerance contract: 0.5 pt per cell, 1.0 pt for the row total.
+
+        private const float PerCellWidthTolerancePoints = 0.5f;
+        private const float RowWidthTolerancePoints = 1.0f;
+
+        /// <summary>
+        /// Merged title above an untouched template row: the inserted row already spans N columns,
+        /// the title stays merged, and every pre-existing row keeps its text, cell count and widths.
+        /// </summary>
+        private static CaseOutcome CaseTsg10(GateContext ctx)
+        {
+            var table = BuildUniformTable(ctx, 4, 4, "R");
+            table.Cell(1, 1).Range.Text = "MERGED TITLE";
+            table.Cell(1, 1).Merge(table.Cell(1, 4));
+
+            const int templateRowIndex = 2;
+            const int expectedColumns = 4;
+            const int insertBeforeRow = 2;
+
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var beforeCellCounts = CaptureRowCellCounts(table);
+            var templateWidths = ReadRowCellWidthValues(table, templateRowIndex);
+
+            var owned = InsertOwnedRowsWithShape(
+                ctx, table, insertBeforeRow, count: 1, expectedColumns, templateRowIndex, templateWidths);
+            if (!owned.Success)
+            {
+                return CaseOutcome.Failure(before, null, "TSG-10: " + owned.Error);
+            }
+
+            var after = TableFingerprint.Capture(table, ctx.Document);
+
+            if (after.RowCount != before.RowCount + 1)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-10: expected exactly one new row, rows went {0} -> {1}",
+                    before.RowCount, after.RowCount));
+            }
+
+            // The title row must still collapse N grid columns into one merged cell.
+            if (CountCellsInRow(table, 1) != 1)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-10: merged title row lost its merge, it now holds {0} cells",
+                    CountCellsInRow(table, 1)));
+            }
+
+            // The new row must span N columns and be blank.
+            var newRowIndex = owned.RowIndices[0];
+            if (CountCellsInRow(table, newRowIndex) != expectedColumns)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-10: new row {0} holds {1} cells instead of {2}",
+                    newRowIndex, CountCellsInRow(table, newRowIndex), expectedColumns));
+            }
+
+            if (!RowHasNoVisibleText(after, newRowIndex))
+            {
+                return CaseOutcome.Failure(before, after,
+                    "TSG-10: new row is not blank: [" + RowText(after, newRowIndex) + "]");
+            }
+
+            // Every pre-existing row below the insertion point shifts down by one and must be intact.
+            var preserved = VerifyRowsShiftedDown(table, before, after, beforeCellCounts, insertBeforeRow, 1);
+            if (preserved != null)
+            {
+                return CaseOutcome.Failure(before, after, "TSG-10: " + preserved);
+            }
+
+            return CaseOutcome.Success(before, after, false);
+        }
+
+        /// <summary>
+        /// Non-equal width template row followed by a horizontally merged row. Appending lands
+        /// directly after the merged row, so the new row inherits a single merged cell and the
+        /// recovery path must split it and restore the template's per-cell widths.
+        /// </summary>
+        private static CaseOutcome CaseTsg11(GateContext ctx)
+        {
+            const int expectedColumns = 4;
+            var table = BuildUniformTable(ctx, 3, expectedColumns, "W");
+
+            // Non-equal widths must be pinned while the table is still uniform: single-column access
+            // throws 0x800A1768 as soon as any row is merged.
+            var widths = new[] { 150f, 110f, 80f, 60f };
+            for (var column = 1; column <= expectedColumns; column++)
+            {
+                table.Columns[column].Width = widths[column - 1];
+            }
+
+            // Row 3 becomes the horizontally merged row; row 1 stays the trusted template.
+            table.Cell(3, 1).Range.Text = "MERGED TAIL";
+            table.Cell(3, 1).Merge(table.Cell(3, expectedColumns));
+
+            const int templateRowIndex = 1;
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var templateWidths = ReadRowCellWidthValues(table, templateRowIndex);
+
+            if (templateWidths.Count != expectedColumns)
+            {
+                return CaseOutcome.Failure(before, null, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-11 setup invalid: template row exposes {0} readable cell widths instead of {1}",
+                    templateWidths.Count, expectedColumns));
+            }
+
+            var owned = InsertOwnedRowsWithShape(
+                ctx, table, beforeRowIndex: table.Rows.Count + 1, count: 1, expectedColumns, templateRowIndex, templateWidths);
+            if (!owned.Success)
+            {
+                return CaseOutcome.Failure(before, null, "TSG-11: " + owned.Error);
+            }
+
+            if (owned.Disposition != OwnedRowDisposition.NormalizedOwnedRow)
+            {
+                return CaseOutcome.Failure(before, null,
+                    "TSG-11: an append directly after a merged row must inherit one cell and need "
+                    + "normalization, but the disposition was " + owned.Disposition);
+            }
+
+            var after = TableFingerprint.Capture(table, ctx.Document);
+            var newRowIndex = owned.RowIndices[0];
+
+            if (CountCellsInRow(table, newRowIndex) != expectedColumns)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-11: normalized row {0} holds {1} cells instead of {2}",
+                    newRowIndex, CountCellsInRow(table, newRowIndex), expectedColumns));
+            }
+
+            if (!RowHasNoVisibleText(after, newRowIndex))
+            {
+                return CaseOutcome.Failure(before, after,
+                    "TSG-11: normalized row is not blank: [" + RowText(after, newRowIndex) + "]");
+            }
+
+            var widthViolation = WidthToleranceViolation(
+                templateWidths, ReadRowCellWidthValues(table, newRowIndex));
+            if (widthViolation != null)
+            {
+                return CaseOutcome.Failure(before, after, "TSG-11: " + widthViolation);
+            }
+
+            // The template row and the merged tail must be untouched, in widths and in cell count.
+            var restoredTemplate = ReadRowCellWidthValues(table, templateRowIndex);
+            widthViolation = WidthToleranceViolation(templateWidths, restoredTemplate);
+            if (widthViolation != null)
+            {
+                return CaseOutcome.Failure(before, after,
+                    "TSG-11: the template row was disturbed by the recovery: " + widthViolation);
+            }
+
+            if (CountCellsInRow(table, 3) != 1)
+            {
+                return CaseOutcome.Failure(before, after, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TSG-11: the merged tail row now holds {0} cells instead of 1",
+                    CountCellsInRow(table, 3)));
+            }
+
+            return CaseOutcome.Success(before, after, false);
+        }
+
+        /// <summary>
+        /// The recovery path fails mid-way: the operation-level UndoRecord must restore rows, content
+        /// and widths to the exact pre-execution state.
+        /// </summary>
+        private static CaseOutcome CaseTsg12(GateContext ctx)
+        {
+            var table = BuildUniformTable(ctx, 3, 4, "F");
+
+            // Pin the width policy explicitly BEFORE merging (single-column access is illegal once a
+            // row is merged).
+            //
+            // Measured with -CaseId TSG-DIAG section J7: PreferredWidth is lazily resolved. When it was
+            // never set explicitly, the pre-capture reads 0 and the first structural write resolves it
+            // to the auto sentinel 9999999, which a later Undo does not revert. That is a measurement
+            // artifact of an unset property, not lost user data, so the case pins the policy the same
+            // way TSG-08 does and then requires the rollback to restore it exactly.
+            table.AutoFitBehavior(WdAutoFitBehavior.wdAutoFitFixed);
+            var pinnedWidths = new[] { 150f, 110f, 80f, 60f };
+            for (var column = 1; column <= 4; column++)
+            {
+                table.Columns[column].Width = pinnedWidths[column - 1];
+            }
+
+            table.PreferredWidthType = WdPreferredWidthType.wdPreferredWidthPoints;
+            table.PreferredWidth = 400f;
+
+            table.Cell(3, 1).Range.Text = "MERGED TAIL";
+            table.Cell(3, 1).Merge(table.Cell(3, 4));
+
+            const int expectedColumns = 4;
+            const int templateRowIndex = 1;
+            var before = TableFingerprint.Capture(table, ctx.Document);
+            var templateWidths = ReadRowCellWidthValues(table, templateRowIndex);
+            var injected = false;
+
+            try
+            {
+                using (CustomUndoRecord(ctx))
+                {
+                    var owned = InsertOwnedRowsWithShape(
+                        ctx, table, beforeRowIndex: table.Rows.Count + 1, count: 1, expectedColumns, templateRowIndex, templateWidths);
+                    if (!owned.Success)
+                    {
+                        return CaseOutcome.Failure(before, null,
+                            "TSG-12: the controlled recovery did not succeed before the injected failure: " + owned.Error);
+                    }
+
+                    var mutated = TableFingerprint.Capture(table, ctx.Document);
+                    if (mutated.RowCount != before.RowCount + 1)
+                    {
+                        return CaseOutcome.Failure(before, null,
+                            "TSG-12: the controlled insert did not grow the table before the injected failure");
+                    }
+
+                    throw new InvalidOperationException(InjectedFailureMessage);
+                }
+            }
+            catch (InvalidOperationException ex) when (ex.Message == InjectedFailureMessage)
+            {
+                injected = true;
+            }
+
+            if (!injected)
+            {
+                return CaseOutcome.Failure(before, null, "TSG-12: injected failure was not raised; harness is broken");
+            }
+
+            return VerifySingleUndo(ctx, table, before, "the injected owned-row recovery failure");
+        }
+
+        /// <summary>
+        /// Only merged rows and no trusted template: the guard must reject before any write and the
+        /// document fingerprint must be untouched.
+        /// </summary>
+        private static CaseOutcome CaseTsg13(GateContext ctx)
+        {
+            const int expectedColumns = 4;
+            var table = BuildUniformTable(ctx, 2, expectedColumns, "G");
+            table.Cell(1, 1).Range.Text = "MERGED ONLY";
+            table.Cell(1, 1).Merge(table.Cell(1, expectedColumns));
+            table.Cell(2, 1).Range.Text = "SECOND MERGED";
+            table.Cell(2, 1).Merge(table.Cell(2, expectedColumns));
+
+            var before = TableFingerprint.Capture(table, ctx.Document);
+
+            var template = TryCaptureTrustedRow(table, rowIndex: 1, expectedColumns);
+            if (template.Ok)
+            {
+                return CaseOutcome.Failure(before, null,
+                    "TSG-13: a single merged cell row was accepted as a trusted template");
+            }
+
+            var after = TableFingerprint.Capture(table, ctx.Document);
+            var diff = before.Diff(after);
+            if (diff != null)
+            {
+                return CaseOutcome.Failure(before, after,
+                    "TSG-13: the guard performed a write; fingerprint changed: " + diff);
+            }
+
+            return CaseOutcome.Success(before, after, false);
+        }
+
+        /// <summary>
+        /// A vertical merge makes ownership and blankness unprovable, so the shape must be rejected
+        /// without any write.
+        /// </summary>
+        private static CaseOutcome CaseTsg14(GateContext ctx)
+        {
+            const int expectedColumns = 2;
+            var table = BuildVerticalMergeTable(ctx);
+            var before = TableFingerprint.Capture(table, ctx.Document);
+
+            if (!HasVerticalMerge(table))
+            {
+                return CaseOutcome.Failure(before, null,
+                    "TSG-14 setup invalid: no vertical merge detected in the constructed table");
+            }
+
+            // The vertically merged row is not a trusted template: its first cell reports a different
+            // (row, column) than the one requested, which is exactly the merge signal.
+            var template = TryCaptureTrustedRow(table, rowIndex: 2, expectedColumns);
+            if (template.Ok)
+            {
+                return CaseOutcome.Failure(before, null,
+                    "TSG-14: a vertically merged row was accepted as a trusted template");
+            }
+
+            var after = TableFingerprint.Capture(table, ctx.Document);
+            var diff = before.Diff(after);
+            if (diff != null)
+            {
+                return CaseOutcome.Failure(before, after,
+                    "TSG-14: the guard performed a write; fingerprint changed: " + diff);
+            }
+
+            return CaseOutcome.Success(before, after, false);
+        }
+
+        // ---- owned new-row helpers -------------------------------------------
+
+        private enum OwnedRowDisposition
+        {
+            InheritedMatch,
+            NormalizedOwnedRow,
+        }
+
+        private sealed class OwnedRowShapeOutcome
+        {
+            public bool Success { get; set; }
+            public OwnedRowDisposition Disposition { get; set; }
+            public List<int> RowIndices { get; } = new List<int>();
+            public string Error { get; set; }
+        }
+
+        private sealed class TrustedRowCheck
+        {
+            public bool Ok { get; set; }
+            public string Reason { get; set; }
+        }
+
+        /// <summary>
+        /// Reads one row and decides whether it is a trusted, unmerged normal row of exactly
+        /// <paramref name="expectedColumns"/> cells with readable per-cell widths.
+        ///
+        /// A merged row is never trusted: this reads the physical cell count and each cell's
+        /// reported (row, column), never table.Columns.Count (which throws 0x800A1768 on mixed
+        /// widths) and never a "looks close enough" row somewhere else in the table.
+        /// </summary>
+        private static TrustedRowCheck TryCaptureTrustedRow(Table table, int rowIndex, int expectedColumns)
+        {
+            try
+            {
+                if (rowIndex < 1 || rowIndex > table.Rows.Count)
+                {
+                    return new TrustedRowCheck { Ok = false, Reason = "row " + rowIndex + " is outside the table" };
+                }
+
+                var row = table.Rows[rowIndex];
+                var cells = new List<Cell>();
+                foreach (var item in row.Cells)
+                {
+                    cells.Add((Cell)item);
+                }
+
+                if (cells.Count != expectedColumns)
+                {
+                    return new TrustedRowCheck
+                    {
+                        Ok = false,
+                        Reason = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "row {0} holds {1} cells instead of {2} (merged or mixed shape)",
+                            rowIndex, cells.Count, expectedColumns),
+                    };
+                }
+
+                for (var index = 0; index < cells.Count; index++)
+                {
+                    var cell = cells[index];
+                    if (cell.RowIndex != rowIndex || cell.ColumnIndex != index + 1)
+                    {
+                        return new TrustedRowCheck
+                        {
+                            Ok = false,
+                            Reason = string.Format(
+                                CultureInfo.InvariantCulture,
+                                "row {0} cell {1} reports ({2},{3}); a merge or span makes ownership unprovable",
+                                rowIndex, index + 1, cell.RowIndex, cell.ColumnIndex),
+                        };
+                    }
+
+                    _ = cell.Width;
+                }
+
+                return new TrustedRowCheck { Ok = true, Reason = null };
+            }
+            catch (Exception ex)
+            {
+                return new TrustedRowCheck { Ok = false, Reason = "row " + rowIndex + " is unreadable: " + Describe(ex) };
+            }
+        }
+
+        /// <summary>
+        /// Inserts <paramref name="count"/> rows and verifies or restores ONLY the rows this call
+        /// created. The physical range is derived from the row count read before the insert, so a row
+        /// that existed before the call can never be reached by the recovery.
+        /// </summary>
+        private static OwnedRowShapeOutcome InsertOwnedRowsWithShape(
+            GateContext ctx,
+            Table table,
+            int beforeRowIndex,
+            int count,
+            int expectedColumns,
+            int templateRowIndex,
+            List<float> templateWidths)
+        {
+            var outcome = new OwnedRowShapeOutcome { Success = false };
+
+            if (templateWidths == null || templateWidths.Count != expectedColumns)
+            {
+                outcome.Error = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "the trusted template row exposes {0} readable widths instead of {1}",
+                    templateWidths == null ? 0 : templateWidths.Count,
+                    expectedColumns);
+                return outcome;
+            }
+
+            var rowsBefore = table.Rows.Count;
+            var appendAtEnd = beforeRowIndex > rowsBefore;
+
+            // Ownership range: Rows.Add(BeforeRow) inserts *before* that row, so the rows this call
+            // created occupy [beforeRowIndex, beforeRowIndex + count - 1]; an append puts them at
+            // [rowsBefore + 1, rowsBefore + count]. Anything outside that range existed before this
+            // call and is therefore never a legal recovery target.
+            var firstOwnedRow = appendAtEnd ? rowsBefore + 1 : beforeRowIndex;
+            var lastOwnedRow = firstOwnedRow + count - 1;
+
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    Row newRow;
+                    if (appendAtEnd)
+                    {
+                        newRow = table.Rows.Add();
+                    }
+                    else
+                    {
+                        newRow = table.Rows.Add(table.Rows[beforeRowIndex]);
+                    }
+
+                    foreach (var item in newRow.Cells)
+                    {
+                        ((Cell)item).Range.Text = string.Empty;
+                    }
+
+                    outcome.RowIndices.Add(newRow.Index);
+                }
+            }
+            catch (Exception ex)
+            {
+                outcome.Error = "inserting the owned rows failed: " + Describe(ex);
+                return outcome;
+            }
+
+            foreach (var rowIndex in outcome.RowIndices)
+            {
+                if (rowIndex < firstOwnedRow || rowIndex > lastOwnedRow)
+                {
+                    outcome.Error = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "ownership violated: row {0} is outside the range this call created ([{1}..{2}])",
+                        rowIndex, firstOwnedRow, lastOwnedRow);
+                    return outcome;
+                }
+            }
+
+            try
+            {
+                var normalized = false;
+                foreach (var rowIndex in outcome.RowIndices)
+                {
+                    var cellCount = CountCellsInRow(table, rowIndex);
+                    if (cellCount == expectedColumns)
+                    {
+                        continue;
+                    }
+
+                    if (cellCount != 1)
+                    {
+                        outcome.Error = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "row {0} holds {1} cells; only \"already N columns\" or \"one safe blank cell\" may be recovered",
+                            rowIndex, cellCount);
+                        return outcome;
+                    }
+
+                    if (!IsOwnedRowBlankAndUnprotected(table, rowIndex, out var reason))
+                    {
+                        outcome.Error = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "row {0} cannot be normalized: {1}", rowIndex, reason);
+                        return outcome;
+                    }
+
+                    var cell = table.Rows[rowIndex].Cells[1];
+                    object numRows = 1;
+                    object numColumns = expectedColumns;
+                    cell.Split(ref numRows, ref numColumns);
+
+                    if (CountCellsInRow(table, rowIndex) != expectedColumns)
+                    {
+                        outcome.Error = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "splitting row {0} produced {1} cells instead of {2}",
+                            rowIndex, CountCellsInRow(table, rowIndex), expectedColumns);
+                        return outcome;
+                    }
+
+                    for (var column = 1; column <= expectedColumns; column++)
+                    {
+                        table.Rows[rowIndex].Cells[column].Width = templateWidths[column - 1];
+                    }
+
+                    normalized = true;
+                }
+
+                outcome.Disposition = normalized
+                    ? OwnedRowDisposition.NormalizedOwnedRow
+                    : OwnedRowDisposition.InheritedMatch;
+                outcome.Success = true;
+                return outcome;
+            }
+            catch (Exception ex)
+            {
+                outcome.Error = "normalizing the owned rows failed: " + Describe(ex);
+                return outcome;
+            }
+        }
+
+        /// <summary>
+        /// A row may only be split when it is provably blank and free of anything the split could
+        /// destroy or reinterpret: no visible text, field, image, bookmark, content control, comment,
+        /// revision or nested table.
+        /// </summary>
+        private static bool IsOwnedRowBlankAndUnprotected(Table table, int rowIndex, out string reason)
+        {
+            reason = null;
+            foreach (var item in table.Rows[rowIndex].Cells)
+            {
+                var cell = (Cell)item;
+                // Blankness uses the same rule as the rest of the gate: a cell that only holds the
+                // cell/paragraph markers ("|^") has no visible text and is safe to split. Requiring an
+                // empty raw string would reject every blank Word cell.
+                var text = TableFingerprint.NormalizeText(cell.Range.Text);
+                if (!HasNoVisibleText(text))
+                {
+                    reason = "cell text is not blank: [" + text + "]";
+                    return false;
+                }
+
+                if (CountOrZero(() => cell.Range.InlineShapes.Count) > 0
+                    || CountOrZero(() => cell.Range.ShapeRange.Count) > 0
+                    || CountOrZero(() => cell.Range.Fields.Count) > 0
+                    || CountOrZero(() => cell.Range.Bookmarks.Count) > 0
+                    || CountOrZero(() => cell.Range.ContentControls.Count) > 0
+                    || CountOrZero(() => cell.Range.Comments.Count) > 0
+                    || CountOrZero(() => cell.Range.Revisions.Count) > 0
+                    || CountOrZero(() => cell.Tables.Count) > 0)
+                {
+                    reason = "cell holds an image, field, bookmark, content control, comment, revision or nested table";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static int CountOrZero(Func<int> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch
+            {
+                // An unreadable count is treated as absent; the blankness check above already
+                // rejected anything whose text could not be read.
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// Every pre-existing row at or below <paramref name="firstShiftedRow"/> must move down by
+        /// <paramref name="shift"/> rows with identical text and cell counts.
+        ///
+        /// Cell counts come from the live table (the fingerprint flattens every row to the same
+        /// stride, so it cannot express a merged row's physical cell count).
+        /// </summary>
+        private static string VerifyRowsShiftedDown(
+            Table table,
+            TableFingerprint before,
+            TableFingerprint after,
+            IReadOnlyList<int> beforeCellCounts,            int firstShiftedRow,
+            int shift)
+        {
+            for (var row = firstShiftedRow; row <= before.RowCount; row++)
+            {
+                var beforeText = RowText(before, row);
+                var afterText = RowText(after, row + shift);
+                if (!string.Equals(beforeText, afterText, StringComparison.Ordinal))
+                {
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "pre-existing row {0} changed while shifting down: [{1}] -> [{2}]",
+                        row, beforeText, afterText);
+                }
+
+                var beforeCells = beforeCellCounts[row - 1];
+                var afterCells = CountCellsInRow(table, row + shift);
+                if (beforeCells != afterCells)
+                {
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "pre-existing row {0} changed cell count while shifting down: {1} -> {2}",
+                        row, beforeCells, afterCells);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Enforces the documented width tolerance: 0.5 pt per cell, 1.0 pt for the row total.</summary>
+        private static string WidthToleranceViolation(IReadOnlyList<float> expected, IReadOnlyList<float> actual)
+        {
+            if (actual.Count != expected.Count)
+            {
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "expected {0} cell widths but read {1}", expected.Count, actual.Count);
+            }
+
+            float totalDelta = 0f;
+            for (var index = 0; index < expected.Count; index++)
+            {
+                var delta = Math.Abs(expected[index] - actual[index]);
+                totalDelta += delta;
+                if (delta > PerCellWidthTolerancePoints)
+                {
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "cell {0} width drifted by {1:0.###} pt (limit {2}) : expected {3:0.###}, actual {4:0.###}",
+                        index + 1, delta, PerCellWidthTolerancePoints, expected[index], actual[index]);
+                }
+            }
+
+            if (totalDelta > RowWidthTolerancePoints)
+            {
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "total row width drifted by {0:0.###} pt (limit {1})",
+                    totalDelta, RowWidthTolerancePoints);
+            }
+
+            return null;
+        }
+
         // ---- TSG-05 .. TSG-09 : continuation recovery -------------------------
 
         /// <summary>Insert rows immediately before the first downstream content row and preserve everything downstream.</summary>
@@ -628,7 +1315,13 @@ namespace TableStructureGateE2E
             return VerifySingleUndo(ctx, table, before, "the injected row-insert failure");
         }
 
-        /// <summary>A complete structural operation inside one custom UndoRecord; a single Undo must restore it.</summary>
+        /// <summary>
+        /// A complete structural operation inside one custom UndoRecord; a single Undo must restore it.
+        ///
+        /// 2026-09-16: the composite operation used to be "add column + insert rows". Adding columns
+        /// no longer exists, so the composite is now "insert rows at two different places", which
+        /// keeps the property under test (one UndoRecord covers every structural change of the run).
+        /// </summary>
         private static CaseOutcome CaseTsg07(GateContext ctx)
         {
             var table = BuildContinuationTable(ctx, out var downstreamFirstRow, out _);
@@ -636,12 +1329,12 @@ namespace TableStructureGateE2E
 
             using (CustomUndoRecord(ctx))
             {
-                AddTableColumn(table);
                 InsertBlankRowsBefore(table, downstreamFirstRow, 2);
+                table.Rows.Add();
             }
 
             var mutated = TableFingerprint.Capture(table, ctx.Document);
-            if (mutated.ColumnCount != before.ColumnCount + 1 || mutated.RowCount != before.RowCount + 2)
+            if (mutated.RowCount != before.RowCount + 3)
             {
                 return CaseOutcome.Failure(before, mutated, string.Format(
                     CultureInfo.InvariantCulture,
@@ -652,7 +1345,7 @@ namespace TableStructureGateE2E
                     mutated.ColumnCount));
             }
 
-            return VerifySingleUndo(ctx, table, before, "the composite add-column + row-insert operation");
+            return VerifySingleUndo(ctx, table, before, "the composite row-insert operation");
         }
 
         /// <summary>Continuation-style insertion must not disturb the existing width/height policy.</summary>
@@ -966,6 +1659,7 @@ namespace TableStructureGateE2E
                     "C", table => table.Columns.Add(table.Columns[table.Columns.Count]));
                 DiagMergedTableReads(word);
                 DiagHorizontalMerge(word);
+                DiagOwnedRowShape(word);
                 DiagRowPolicyAvailability(word);
                 DiagInlinePicture(word, Path.Combine(options.RepoRoot, "automation", "assets", "test-small.jpg"));
                 DiagFieldAccessors(word);
@@ -1229,6 +1923,293 @@ namespace TableStructureGateE2E
             {
                 DiagCloseDocument(document);
             }
+        }
+
+        // ---- J: owned row shape after a merged title row ----------------------
+        //
+        // Phase 6 removed automatic column expansion, so the only remaining structural exception is
+        // "restore the column shape of a row this very call just inserted". Before writing that
+        // algorithm into a gate case, measure what Word actually produces around a merged row:
+        // which insertion call inherits which shape, and whether Cell.Split can restore N cells
+        // without disturbing the neighbouring rows' widths.
+
+        private static void DiagOwnedRowShape(Application word)
+        {
+            Console.WriteLine();
+            Console.WriteLine("== J: new row shape around a merged title row ==");
+
+            // J1/J2: merged title on top, uniform 4-column rows below.
+            DiagOwnedRowInsertion(word, "J1", mergeTitleAtTop: true, appendAtEnd: false, insertBeforeRow: 2);
+            DiagOwnedRowInsertion(word, "J2", mergeTitleAtTop: true, appendAtEnd: true, insertBeforeRow: 0);
+
+            // J3/J4: merged title at the bottom, so an append lands directly after the merged row.
+            DiagOwnedRowInsertion(word, "J3", mergeTitleAtTop: false, appendAtEnd: true, insertBeforeRow: 0);
+            DiagOwnedRowInsertion(word, "J4", mergeTitleAtTop: false, appendAtEnd: false, insertBeforeRow: 3);
+
+            // J5/J6: can a single blank cell be split back to N cells, and at what width cost?
+            DiagOwnedRowSplit(word);
+
+            // J7: which insertion route perturbs the table-level width policy, and does Undo revert it?
+            DiagAppendWidthEffect(word);
+        }
+
+        /// <summary>
+        /// Phase 7 finding: TSG-12 reported PreferredWidth 0 -> 9999999 after the injected failure,
+        /// i.e. the rollback did not restore the table-level width policy. This isolates which call
+        /// causes it and whether Document.Undo reverts it.
+        /// </summary>
+        private static void DiagAppendWidthEffect(Application word)
+        {
+            var document = DiagNewDocument(word);
+            try
+            {
+                var context = new GateContext { Word = word, Document = document };
+                var table = BuildUniformTable(context, 3, 4, "X");
+                table.Cell(3, 1).Range.Text = "MERGED TAIL";
+                table.Cell(3, 1).Merge(table.Cell(3, 4));
+
+                Console.WriteLine();
+                Console.WriteLine("-- J7: width policy vs insertion route --");
+                Console.WriteLine("   baseline: " + DescribeWidthPolicy(table));
+
+                Console.WriteLine("   -> Rows.Add(Rows[2]) (insert before row 2)");
+                table.Rows.Add(table.Rows[2]);
+                Console.WriteLine("      after:  " + DescribeWidthPolicy(table));
+                UndoOnce(document);
+                Console.WriteLine("      undo:   " + DescribeWidthPolicy(table));
+
+                Console.WriteLine("   -> Rows.Add() (append at end, after the merged row)");
+                table.Rows.Add();
+                Console.WriteLine("      after:  " + DescribeWidthPolicy(table));
+                Console.WriteLine("      new row cells: " + CountCellsInRow(table, table.Rows.Count));
+                UndoOnce(document);
+                Console.WriteLine("      undo:   " + DescribeWidthPolicy(table));
+                Console.WriteLine("      rows after undo: " + table.Rows.Count);
+            }
+            finally
+            {
+                DiagCloseDocument(document);
+            }
+        }
+
+        private static string DescribeWidthPolicy(Table table)
+        {
+            try
+            {
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "PreferredWidthType={0} PreferredWidth={1} Rows.Count={2}",
+                    (int)table.PreferredWidthType,
+                    table.PreferredWidth,
+                    table.Rows.Count);
+            }
+            catch (Exception ex)
+            {
+                return "<unreadable: " + Describe(ex) + ">";
+            }
+        }
+
+        /// <summary>
+        /// Builds [merged title][4-col rows] (or the mirror layout), inserts one row through the
+        /// requested route, and prints the resulting per-row cell counts plus the first-row widths.
+        /// </summary>
+        private static void DiagOwnedRowInsertion(
+            Application word, string label, bool mergeTitleAtTop, bool appendAtEnd, int insertBeforeRow)
+        {
+            var document = DiagNewDocument(word);
+            try
+            {
+                var context = new GateContext { Word = word, Document = document };
+                var table = BuildUniformTable(context, 4, 4, "N");
+                var titleRowIndex = mergeTitleAtTop ? 1 : table.Rows.Count;
+                table.Cell(titleRowIndex, 1).Range.Text = "MERGED TITLE";
+                table.Cell(titleRowIndex, 1).Merge(table.Cell(titleRowIndex, 4));
+
+                Console.WriteLine("-- " + label + " (titleRow=" + titleRowIndex
+                    + ", appendAtEnd=" + appendAtEnd
+                    + ", insertBeforeRow=" + insertBeforeRow + ") --");
+                Console.WriteLine("   setup cell counts: " + DescribeRowCellCounts(table));
+
+                try
+                {
+                    if (appendAtEnd)
+                    {
+                        table.Rows.Add();
+                    }
+                    else
+                    {
+                        table.Rows.Add(table.Rows[insertBeforeRow]);
+                    }
+
+                    Console.WriteLine("   after insert cell counts: " + DescribeRowCellCounts(table));
+                    Console.WriteLine("   column widths: " + DescribeColumnWidths(table));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("   " + Describe(ex));
+                }
+            }
+            finally
+            {
+                DiagCloseDocument(document);
+            }
+        }
+
+        /// <summary>
+        /// Splits a single blank cell into 1x4 and reports the row/column geometry before and after,
+        /// which is what decides whether the "one safe blank cell" recovery is width-neutral.
+        ///
+        /// Measured fact this fixture relies on (diagnostic J3): appending a row directly after a
+        /// horizontally merged row inherits that merged shape, so the appended row really does hold
+        /// a single cell while the rest of the table holds N.
+        /// </summary>
+        private static void DiagOwnedRowSplit(Application word)
+        {
+            var document = DiagNewDocument(word);
+            try
+            {
+                var context = new GateContext { Word = word, Document = document };
+                var table = BuildUniformTable(context, 4, 4, "S");
+                var titleRowIndex = table.Rows.Count;
+                table.Cell(titleRowIndex, 1).Range.Text = "MERGED TITLE";
+                table.Cell(titleRowIndex, 1).Merge(table.Cell(titleRowIndex, 4));
+
+                // Split the template row's widths are read per cell: table.Columns[i].Width throws
+                // 0x800A1768 on any table with mixed cell widths, which a merged row creates.
+                var templateWidths = ReadRowCellWidthValues(table, 1);
+
+                // Append directly after the merged row: this is the shape that needs recovery.
+                table.Rows.Add();
+                var ownedRowIndex = table.Rows.Count;
+
+                Console.WriteLine();
+                Console.WriteLine("-- J5/J6: Cell.Split on the owned blank row " + ownedRowIndex + " --");
+                Console.WriteLine("   before cell counts: " + DescribeRowCellCounts(table));
+                Console.WriteLine("   template row widths: [" + string.Join(", ", ReadRowCellWidths(table, 1)) + "]");
+                Console.WriteLine("   neighbour row widths: [" + string.Join(", ", ReadRowCellWidths(table, 2)) + "]");
+                Console.WriteLine("   owned row cells=" + CountCellsInRow(table, ownedRowIndex));
+
+                if (CountCellsInRow(table, ownedRowIndex) != 1)
+                {
+                    Console.WriteLine("   measurement invalid: the appended row already has N cells, "
+                        + "so Split cannot be observed");
+                    return;
+                }
+
+                Console.WriteLine("   owned row BEFORE split widths: [" + string.Join(", ", ReadRowCellWidths(table, ownedRowIndex)) + "]");
+
+                try
+                {
+                    var cell = table.Rows[ownedRowIndex].Cells[1];
+                    object numRows = 1;
+                    object numColumns = 4;
+                    cell.Split(ref numRows, ref numColumns);
+                    Console.WriteLine("   Split(1,4) returned normally");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("   Split(1,4) " + Describe(ex));
+                }
+
+                Console.WriteLine("   after split cell counts: " + DescribeRowCellCounts(table));
+                Console.WriteLine("   owned row AFTER split widths: [" + string.Join(", ", ReadRowCellWidths(table, ownedRowIndex)) + "]");
+                Console.WriteLine("   template row widths after split: [" + string.Join(", ", ReadRowCellWidths(table, 1)) + "]");
+                Console.WriteLine("   neighbour row widths after split: [" + string.Join(", ", ReadRowCellWidths(table, 2)) + "]");
+                Console.WriteLine("   merged title row cells after split: " + CountCellsInRow(table, titleRowIndex));
+
+                // Restore each cell width from the trusted template row and re-read.
+                try
+                {
+                    var restoredRow = table.Rows[ownedRowIndex];
+                    var count = CountCellsInRow(table, ownedRowIndex);
+                    for (var column = 1; column <= count && column <= templateWidths.Count; column++)
+                    {
+                        restoredRow.Cells[column].Width = templateWidths[column - 1];
+                    }
+
+                    Console.WriteLine("   owned row AFTER width restore: [" + string.Join(", ", ReadRowCellWidths(table, ownedRowIndex)) + "]");
+                    Console.WriteLine("   template row AFTER width restore: [" + string.Join(", ", ReadRowCellWidths(table, 1)) + "]");
+                    Console.WriteLine("   neighbour row AFTER width restore: [" + string.Join(", ", ReadRowCellWidths(table, 2)) + "]");
+                    Console.WriteLine("   final cell counts: " + DescribeRowCellCounts(table));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("   width restore " + Describe(ex));
+                }
+            }
+            finally
+            {
+                DiagCloseDocument(document);
+            }
+        }
+
+        private static string DescribeRowCellCounts(Table table)
+        {
+            var counts = new List<string>();
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                counts.Add(row + ":" + CountCellsInRow(table, row));
+            }
+
+            return "[" + string.Join(", ", counts) + "]";
+        }
+
+        private static string DescribeColumnWidths(Table table)
+        {
+            var widths = new List<string>();
+            var count = table.Columns.Count;
+            for (var column = 1; column <= count; column++)
+            {
+                try
+                {
+                    widths.Add(column + ":" + table.Columns[column].Width.ToString("0.##", CultureInfo.InvariantCulture));
+                }
+                catch (Exception ex)
+                {
+                    widths.Add(column + ":<" + Describe(ex) + ">");
+                }
+            }
+
+            return "[" + string.Join(", ", widths) + "]";
+        }
+
+        private static string DescribeRowCellWidths(Table table, int rowIndex)
+        {
+            return "[" + string.Join(", ", ReadRowCellWidths(table, rowIndex)) + "]";
+        }
+
+        private static List<string> ReadRowCellWidths(Table table, int rowIndex)
+        {
+            var widths = new List<string>();
+            foreach (var value in ReadRowCellWidthValues(table, rowIndex))
+            {
+                widths.Add(value.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+
+            if (widths.Count == 0)
+            {
+                widths.Add("<unreadable>");
+            }
+
+            return widths;
+        }
+
+        private static List<float> ReadRowCellWidthValues(Table table, int rowIndex)
+        {
+            var widths = new List<float>();
+            try
+            {
+                foreach (var item in table.Rows[rowIndex].Cells)
+                {
+                    widths.Add(((Cell)item).Width);
+                }
+            }
+            catch
+            {
+                // Unreadable rows yield whatever was read; the caller prints "<unreadable>" when empty.
+            }
+
+            return widths;
         }
 
         private static void DiagRowPolicyAvailability(Application word)
@@ -2820,9 +3801,11 @@ namespace TableStructureGateE2E
                 return;
             }
 
-            // Only the nine contracted gate cases produce per-case reports; diagnostic runs must
+            // Only the contracted gate cases produce per-case reports; diagnostic runs must
             // never add files to reports/.
-            if (!ColumnExpansionCases.Contains(caseId) && !ContinuationCases.Contains(caseId))
+            if (!StrictColumnCases.Contains(caseId)
+                && !OwnedRowCases.Contains(caseId)
+                && !ContinuationCases.Contains(caseId))
             {
                 return;
             }

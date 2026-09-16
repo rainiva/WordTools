@@ -1,10 +1,14 @@
 # Layer: independent real-Word COM technical gate for Word table structure capabilities.
 #
-# Runs the nine TSG-* cases from TableStructureGateE2E.exe and aggregates the result into
+# Runs the contracted TSG-* cases from TableStructureGateE2E.exe and aggregates the result into
 # reports/table-structure-gate-summary.json. Exit code contract (fixed):
-#   0  = auto column expansion AND continuation recovery validated
-#   10 = auto column expansion NOT validated, continuation recovery validated (strict column matching may proceed)
+#   0  = strict column validation AND owned row normalization AND continuation recovery validated
+#   10 = strict column validation NOT validated (the write-before rejection guarantee is unproven)
 #   20 = continuation recovery NOT validated (main continuation feature is BLOCKED)
+#   30 = owned row normalization NOT validated (the single structural exception is unproven)
+#
+# 2026-09-16 column boundary: historical TSG-01..TSG-04 validated automatic column expansion, which
+# no longer exists. They are no longer registered, so they can never influence this verdict.
 
 [CmdletBinding()]
 param(
@@ -24,10 +28,11 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Matrix.Common.ps1")
 
 $allCaseIds = @(
-    "TSG-01", "TSG-02", "TSG-03", "TSG-04", "TSG-05",
-    "TSG-06", "TSG-07", "TSG-08", "TSG-09"
+    "TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09",
+    "TSG-10", "TSG-11", "TSG-12", "TSG-13", "TSG-14"
 )
-$columnExpansionCaseIds = @("TSG-01", "TSG-02", "TSG-03", "TSG-04")
+$strictColumnCaseIds = @("TSG-13", "TSG-14")
+$ownedRowCaseIds = @("TSG-10", "TSG-11", "TSG-12")
 $continuationCaseIds = @("TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09")
 
 function Resolve-GateRepoRoot {
@@ -331,10 +336,17 @@ function Write-GateSummary {
         $caseArray += $case
     }
 
-    $columnExpansionValidated = $true
-    foreach ($caseId in $columnExpansionCaseIds) {
+    $strictColumnValidated = $true
+    foreach ($caseId in $strictColumnCaseIds) {
         if ($statusOf[$caseId] -ne "PASS") {
-            $columnExpansionValidated = $false
+            $strictColumnValidated = $false
+        }
+    }
+
+    $ownedRowValidated = $true
+    foreach ($caseId in $ownedRowCaseIds) {
+        if ($statusOf[$caseId] -ne "PASS") {
+            $ownedRowValidated = $false
         }
     }
 
@@ -345,14 +357,19 @@ function Write-GateSummary {
         }
     }
 
-    if ($columnExpansionValidated -and $continuationValidated) {
-        $exitCode = 0
-    }
-    elseif (-not $columnExpansionValidated -and $continuationValidated) {
+    # Severity order: an unproven write-before rejection is the most dangerous (it can rewrite the
+    # user's table), then the continuation feature itself, then the single owned-row exception.
+    if (-not $strictColumnValidated) {
         $exitCode = 10
     }
-    else {
+    elseif (-not $continuationValidated) {
         $exitCode = 20
+    }
+    elseif (-not $ownedRowValidated) {
+        $exitCode = 30
+    }
+    else {
+        $exitCode = 0
     }
 
     $wordVersion = $null
@@ -372,7 +389,8 @@ function Write-GateSummary {
 
     $summary = [ordered]@{
         cases                              = $caseArray
-        auto_column_expansion_validated    = $columnExpansionValidated
+        strict_column_validation_validated = $strictColumnValidated
+        owned_row_normalization_validated  = $ownedRowValidated
         continuation_recovery_validated    = $continuationValidated
         exit_code                          = $exitCode
         report_directory                   = $ReportDirectory

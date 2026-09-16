@@ -4,6 +4,10 @@ The gate artifact is ``reports/table-structure-gate-summary.json`` written by
 ``automation/ps/Invoke-TableStructureGate.ps1``. When it is missing, the fixture-driven tests skip
 with the command needed to produce it; the synthetic tests always run because they build their own
 summary in memory.
+
+2026-09-16 column boundary: the historical ``TSG-01``..``TSG-04`` auto column expansion cases are
+gone. The column policy is now carried by ``TSG-13``/``TSG-14`` (write-before rejection) and
+``TSG-10``..``TSG-12`` (the single owned-row exception).
 """
 
 from __future__ import annotations
@@ -15,10 +19,13 @@ import pytest
 
 from lib.table_structure_gate_expectations import (
     CASE_FIELDS,
-    EXIT_CODE_COLUMN_EXPANSION_NOT_VALIDATED,
     EXIT_CODE_CONTINUATION_NOT_VALIDATED,
+    EXIT_CODE_OWNED_ROW_NOT_VALIDATED,
+    EXIT_CODE_STRICT_COLUMN_NOT_VALIDATED,
     REQUIRED_CASE_IDS,
+    ROLLBACK_REQUIRED_CASE_IDS,
     SUMMARY_FIELDS,
+    SUPERSEDED_CASE_IDS,
     evaluate_gate_summary,
 )
 
@@ -41,18 +48,27 @@ def load_fixture(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_gate_requires_all_cases_and_continuation_recovery():
-    required = {"TSG-01", "TSG-02", "TSG-03", "TSG-04", "TSG-05", "TSG-06", "TSG-07", "TSG-08", "TSG-09"}
+def test_gate_requires_every_contracted_case():
     summary = load_fixture("table-structure-gate-summary.json")
-    assert {case["case_id"] for case in summary["cases"]} == required
+
+    assert {case["case_id"] for case in summary["cases"]} == set(REQUIRED_CASE_IDS)
+    assert summary["strict_column_validation_validated"] is True
+    assert summary["owned_row_normalization_validated"] is True
     assert summary["continuation_recovery_validated"] is True
-    assert summary["exit_code"] in {0, 10}
-    assert all(case["rollback_verified"] for case in summary["cases"] if case["case_id"] in {"TSG-06", "TSG-07"})
-    if summary["auto_column_expansion_validated"]:
-        assert summary["exit_code"] == 0
-        assert next(case for case in summary["cases"] if case["case_id"] == "TSG-02")["rollback_verified"] is True
-    else:
-        assert summary["exit_code"] == 10
+    assert summary["exit_code"] == 0
+    assert all(case["status"] == "PASS" for case in summary["cases"])
+    assert all(
+        case["rollback_verified"]
+        for case in summary["cases"]
+        if case["case_id"] in ROLLBACK_REQUIRED_CASE_IDS
+    )
+
+
+def test_gate_no_longer_registers_the_superseded_column_expansion_cases():
+    summary = load_fixture("table-structure-gate-summary.json")
+
+    registered = {case["case_id"] for case in summary["cases"]}
+    assert registered.isdisjoint(set(SUPERSEDED_CASE_IDS))
 
 
 def _synthetic_summary(**overrides) -> dict:
@@ -65,7 +81,7 @@ def _synthetic_summary(**overrides) -> dict:
                 "status": "PASS",
                 "before": {"row_count": 4},
                 "after": {"row_count": 4},
-                "rollback_verified": case_id in {"TSG-02", "TSG-06", "TSG-07"},
+                "rollback_verified": case_id in ROLLBACK_REQUIRED_CASE_IDS,
                 "word_version": "16.0",
                 "git_commit": "synthetic",
                 "error": None,
@@ -74,7 +90,8 @@ def _synthetic_summary(**overrides) -> dict:
 
     summary = {
         "cases": cases,
-        "auto_column_expansion_validated": True,
+        "strict_column_validation_validated": True,
+        "owned_row_normalization_validated": True,
         "continuation_recovery_validated": True,
         "exit_code": 0,
         "report_directory": str(REPORTS_DIR),
@@ -94,26 +111,45 @@ def test_continuation_recovery_failure_is_judged_a_blocker():
 
     assert judgement["blocker"] is True
     assert judgement["continuation_recovery_failure"] is True
-    assert judgement["strict_column_match_downgrade"] is False
+    assert judgement["strict_column_failure"] is False
+    assert judgement["owned_row_failure"] is False
     assert judgement["exit_code_consistent"] is True
     assert judgement["expected_exit_code"] == EXIT_CODE_CONTINUATION_NOT_VALIDATED
     assert any("continuation recovery" in blocker for blocker in judgement["blockers"])
 
 
-def test_strict_column_match_downgrade_is_not_a_continuation_recovery_failure():
+def test_strict_column_failure_outranks_every_other_downgrade():
+    # A column policy that cannot prove "reject before writing" is the most dangerous outcome: it can
+    # rewrite the user's table. It therefore owns exit code 10 regardless of the other groups.
     summary = _synthetic_summary(
-        auto_column_expansion_validated=False,
-        exit_code=EXIT_CODE_COLUMN_EXPANSION_NOT_VALIDATED,
+        strict_column_validation_validated=False,
+        owned_row_normalization_validated=False,
+        continuation_recovery_validated=False,
+        exit_code=EXIT_CODE_STRICT_COLUMN_NOT_VALIDATED,
     )
     judgement = evaluate_gate_summary(summary)
 
-    assert judgement["blocker"] is False
-    assert judgement["blockers"] == []
-    assert judgement["continuation_recovery_failure"] is False
-    assert judgement["strict_column_match_downgrade"] is True
+    assert judgement["blocker"] is True
+    assert judgement["strict_column_failure"] is True
+    assert judgement["expected_exit_code"] == EXIT_CODE_STRICT_COLUMN_NOT_VALIDATED
     assert judgement["exit_code_consistent"] is True
-    assert judgement["expected_exit_code"] == EXIT_CODE_COLUMN_EXPANSION_NOT_VALIDATED
-    assert any("strict-column-match" in note for note in judgement["notes"])
+    assert any("strict column validation" in blocker for blocker in judgement["blockers"])
+
+
+def test_owned_row_failure_is_its_own_downgrade():
+    summary = _synthetic_summary(
+        owned_row_normalization_validated=False,
+        exit_code=EXIT_CODE_OWNED_ROW_NOT_VALIDATED,
+    )
+    judgement = evaluate_gate_summary(summary)
+
+    assert judgement["blocker"] is True
+    assert judgement["owned_row_failure"] is True
+    assert judgement["strict_column_failure"] is False
+    assert judgement["continuation_recovery_failure"] is False
+    assert judgement["exit_code_consistent"] is True
+    assert judgement["expected_exit_code"] == EXIT_CODE_OWNED_ROW_NOT_VALIDATED
+    assert any("owned row normalization" in blocker for blocker in judgement["blockers"])
 
 
 def test_exit_code_must_match_the_declared_capabilities():
@@ -128,7 +164,7 @@ def test_exit_code_must_match_the_declared_capabilities():
     assert judgement["expected_exit_code"] == EXIT_CODE_CONTINUATION_NOT_VALIDATED
 
 
-@pytest.mark.parametrize("case_id", ["TSG-02", "TSG-06", "TSG-07"])
+@pytest.mark.parametrize("case_id", sorted(ROLLBACK_REQUIRED_CASE_IDS))
 def test_missing_rollback_evidence_is_a_blocker(case_id):
     summary = _synthetic_summary()
     for case in summary["cases"]:
@@ -141,18 +177,26 @@ def test_missing_rollback_evidence_is_a_blocker(case_id):
     assert judgement["blocker"] is True
 
 
-def test_rollback_requirement_for_tsg_02_only_applies_when_column_expansion_is_validated():
-    summary = _synthetic_summary(auto_column_expansion_validated=False, exit_code=10)
-    for case in summary["cases"]:
-        if case["case_id"] == "TSG-02":
-            case["rollback_verified"] = False
+@pytest.mark.parametrize("case_id", sorted(SUPERSEDED_CASE_IDS))
+def test_superseded_cases_must_not_be_registered(case_id):
+    summary = _synthetic_summary()
+    summary["cases"].append(
+        {
+            "case_id": case_id,
+            "status": "PASS",
+            "before": None,
+            "after": None,
+            "rollback_verified": False,
+            "word_version": "16.0",
+            "git_commit": "synthetic",
+            "error": None,
+        }
+    )
 
     judgement = evaluate_gate_summary(summary)
 
-    # TSG-02 belongs to the not-validated column-expansion group here, so its rollback evidence is
-    # not part of the continuation contract; TSG-06/TSG-07 still are.
-    assert judgement["cases_missing_rollback"] == []
-    assert judgement["blocker"] is False
+    assert case_id in judgement["superseded_cases_registered"]
+    assert judgement["blocker"] is True
 
 
 def test_synthetic_summary_exposes_the_contracted_fields():
