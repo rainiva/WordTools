@@ -635,7 +635,9 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Continuation_rejects_when_descriptions_are_required_but_no_description_row_follows()        {
+        public void Continuation_with_description_inserts_default_description_row_when_missing()
+        {
+            // Task 2.2 Step 1：缺少描述行不再拒绝整次接续，而是在图片行下方新建默认描述行。
             var targetRow = Row(4,
                 TableCellContentKind.InlineImage,
                 TableCellContentKind.Empty,
@@ -653,12 +655,21 @@ namespace WordTools.Tests
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
-            Assert.False(result.IsSuccess);
-            Assert.Equal("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode);
+            Assert.True(result.IsSuccess);
+            Assert.Contains(
+                result.Plan.RowInsertions,
+                x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == targetRow.RowIndex + 1);
+            Assert.DoesNotContain("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode ?? string.Empty);
+            // 目标图片行的 3 个描述写进新建描述行(5)，新增图片行(6)本身不产生描述写入。
+            Assert.Equal(3, result.Plan.Descriptions.Count(x => x.RowIndex == targetRow.RowIndex + 1));
+            Assert.DoesNotContain(result.Plan.Descriptions, x => x.RowIndex == targetRow.RowIndex + 2);
+            Assert.DoesNotContain(
+                result.Plan.Descriptions,
+                x => x.RowIndex == targetRow.RowIndex + 1 && x.ColumnIndex < 2);
         }
 
         [Fact]
-        public void Continuation_rejects_when_the_row_after_the_target_is_an_image_row()
+        public void Continuation_inserts_default_description_row_when_the_next_row_is_an_image_row()
         {
             var targetRow = Row(4,
                 TableCellContentKind.InlineImage,
@@ -679,8 +690,44 @@ namespace WordTools.Tests
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
-            Assert.False(result.IsSuccess);
-            Assert.Equal("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode);
+            Assert.True(result.IsSuccess);
+            Assert.Contains(
+                result.Plan.RowInsertions,
+                x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == 5);
+            // 计划绝不把已有图片行当成描述行写入：描述只落在新建的描述行(5)上。
+            Assert.Equal(3, result.Plan.Descriptions.Count(x => x.RowIndex == 5));
+            Assert.DoesNotContain(result.Plan.Descriptions, x => x.RowIndex == 6);
+        }
+
+        [Fact]
+        public void Continuation_inserts_default_row_when_the_next_row_holds_downstream_text()
+        {
+            // 回归（Task 2.2 Step 2）：图片行下一行仅第 1 列有普通下游文字，
+            // 且第 1 列图片行没有图片时必须新建默认描述行，原文字整体下移且保持不变。
+            var targetRow = Row(4, TableCellContentKind.Empty, TableCellContentKind.Empty);
+            var downstreamTextRow = Row(5, TableCellContentKind.Text, TableCellContentKind.Empty);
+
+            var input = ContinuationInput(
+                2,
+                1,
+                fileCount: 3,
+                columnCount: 2,
+                targetRow: targetRow,
+                mode: BatchDescriptionMode.FileName,
+                extraRows: new[] { downstreamTextRow },
+                appendDescriptionRow: false);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Contains(
+                result.Plan.RowInsertions,
+                x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == 5);
+            // 目标行描述写进新描述行(5)，新增图片行整体下移到 6、其描述行到 7。
+            Assert.All(result.Plan.Descriptions.Where(x => x.RowIndex == 5), x => Assert.True(x.ColumnIndex <= 2));
+            Assert.Equal(3, result.Plan.Descriptions.Count);
+            Assert.Equal(6, result.Plan.Images[2].RowIndex);
+            Assert.Contains(result.Plan.Descriptions, x => x.RowIndex == 7);
         }
 
         [Fact]

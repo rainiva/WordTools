@@ -72,5 +72,30 @@ namespace WordTools.Services.Tables
                 rowHeight, heightRule, topPadding, bottomPadding, leftPadding, rightPadding,
                 paragraphAlignment, shadingColor, true);
         }
+
+        /// <summary>
+        /// 缺少描述行时的默认描述行格式（发布阻断修复计划 Task 2.2）。
+        ///
+        /// 只复用图片行的边距与底纹；行高固定为自动、水平居中，
+        /// 不复制标题、文本、域或受保护对象，因此不会把下游普通行的格式带进新描述行。
+        /// 图片行模板未捕获时返回未捕获快照，调用方必须放弃插行并回滚。
+        /// </summary>
+        internal static TableRowFormatSnapshot CreateDefaultDescription(TableRowFormatSnapshot imageTemplate)
+        {
+            if (imageTemplate == null || !imageTemplate.Captured)
+            {
+                return NotCaptured();
+            }
+
+            return Create(
+                0f,
+                WdRowHeightRule.wdRowHeightAuto,
+                imageTemplate.TopPadding,
+                imageTemplate.BottomPadding,
+                imageTemplate.LeftPadding,
+                imageTemplate.RightPadding,
+                WdParagraphAlignment.wdAlignParagraphCenter,
+                imageTemplate.ShadingColor);
+        }
     }
 }

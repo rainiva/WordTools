@@ -224,6 +224,7 @@ namespace BatchInsertE2E
                         }
 
                         DeletePreflightDirectory(preflightDirectory);
+                        ReleaseLockedImageFixture();
                     }
 
                     if (!(bool)payload["pass"])
@@ -344,6 +345,9 @@ namespace BatchInsertE2E
         }
 
         private static object _riskConfirmationStub;
+
+        /// <summary>失败注入用的独占句柄；必须在用例结束后释放，否则后续用例会读不到夹具。</summary>
+        private static FileStream _lockedFixtureStream;
 
         private static void AttachRiskConfirmationStub(Assembly wordToolsAssembly, object services, bool accept)
         {
@@ -475,6 +479,8 @@ namespace BatchInsertE2E
                 case "AC-CONT-CANCEL":
                 case "AC-CONT-DESC":
                 case "AC-CONT-NUM":
+                case "AC-CONT-DESC-DEFAULT":
+                case "AC-CONT-DESC-DEFAULT-ROLLBACK":
                     // 光标落在已有图片行的第 2 列（空白或 N/A 占位）。
                     table.Cell(1, 2).Range.Select();
                     return;
@@ -810,6 +816,21 @@ namespace BatchInsertE2E
                     Set("ContinueFromCursor", true);
                     break;
 
+                case "AC-CONT-DESC-DEFAULT":
+                case "AC-CONT-DESC-DEFAULT-ROLLBACK":
+                    // Task 2.2 Step 5：图片行下方是普通下游文字、没有描述行，
+                    // 必须新建默认描述行并让原下游整体下移；失败注入时整次恢复。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", true);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 2);
+                    Set("ContinueFromCursor", true);
+                    break;
+
                 case "AC-TARGET-DRIFT":
                     // 漂移复验只关心「写入是否落在已捕获的目标」，因此用最简参数：
                     // 不写描述、不编号、每行 2 张。
@@ -929,6 +950,21 @@ namespace BatchInsertE2E
                     Path.Combine(folder, "02.jpg"),
                 });
             }
+            else if (string.Equals(profileCaseId, "AC-CONT-DESC-DEFAULT", StringComparison.OrdinalIgnoreCase))
+            {
+                // 只有 1 张图片：全部放进目标行的第 2 列，只新增一条默认描述行。
+                Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
+            }
+            else if (string.Equals(profileCaseId, "AC-CONT-DESC-DEFAULT-ROLLBACK", StringComparison.OrdinalIgnoreCase))
+            {
+                // 第 2 个文件通过了「存在且非空」的轻量预检，但执行期被独占锁挡住而无法插入：
+                // 因此这是执行期失败注入，必须触发接续整次回滚（含新建的默认描述行）。
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    CreateLockedImageFixture(profileCaseId, assetsRoot),
+                });
+            }
             else if (IsContinuationCase(profileCaseId))
             {
                 Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
@@ -939,6 +975,44 @@ namespace BatchInsertE2E
         /// Task 1.2 Step 5：目标捕获后 Selection 漂移的复验用例。
         /// 期望原目标表按已捕获计划写入、第二张表指纹不变、target_validation=Revalidated。
         /// </summary>
+        /// <summary>
+        /// 失败注入夹具：一个通过轻量预检（存在、非空）但 Word 无法读取的 .jpg。
+        ///
+        /// 用独占句柄锁住副本，而不是写一个假图片：Word 对「扩展名是图片」的任意内容
+        /// 往往仍会插入占位图形，只有真正读不到文件才会让插入失败。
+        /// 用于证明接续模式在执行期失败时整次回滚，而不是留下半成品。
+        /// </summary>
+        private static string CreateLockedImageFixture(string caseId, string assetsRoot)
+        {
+            var source = Path.Combine(assetsRoot, "images", "selected-4", "02.jpg");
+            var directory = Path.Combine(Path.GetTempPath(), "wordtools-e2e-" + caseId.ToLowerInvariant());
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "locked-02.jpg");
+
+            ReleaseLockedImageFixture();
+            File.Copy(source, path, overwrite: true);
+            _lockedFixtureStream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return path;
+        }
+
+        private static void ReleaseLockedImageFixture()
+        {
+            if (_lockedFixtureStream == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _lockedFixtureStream.Dispose();
+            }
+            catch
+            {
+            }
+
+            _lockedFixtureStream = null;
+        }
+
         private static bool IsTargetDriftCase(string caseId)
         {
             return string.Equals(caseId, "AC-TARGET-DRIFT", StringComparison.OrdinalIgnoreCase);
@@ -1168,6 +1242,8 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 3;
             if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (string.Equals(caseId, "AC-CONT-DESC-DEFAULT", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(caseId, "AC-CONT-DESC-DEFAULT-ROLLBACK", StringComparison.OrdinalIgnoreCase)) return 0;
             if (string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase)) return 0;
             return 0;
         }
@@ -1182,6 +1258,8 @@ namespace BatchInsertE2E
             if (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase)) return 1;
             if (string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)) return 2;
             if (string.Equals(caseId, "AC-CONT-NUM", StringComparison.OrdinalIgnoreCase)) return 2;
+            // 新建一条默认描述行：下游整体下移 1 行。
+            if (string.Equals(caseId, "AC-CONT-DESC-DEFAULT", StringComparison.OrdinalIgnoreCase)) return 1;
             return 0;
         }
 
@@ -1217,6 +1295,14 @@ namespace BatchInsertE2E
             {
                 // 既有描述行带编号 7：接续起始编号必须接着它（8、9），且这一格不得被改写。
                 table.Cell(2, 1).Range.Text = "7. 已有描述";
+            }
+            else if (string.Equals(caseId, "AC-CONT-DESC-DEFAULT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-CONT-DESC-DEFAULT-ROLLBACK", StringComparison.OrdinalIgnoreCase))
+            {
+                // 图片行下方不是描述行，而是普通下游文字：计划必须新建默认描述行并整体下移它。
+                table.Cell(2, 1).Range.Text = "下游文字-A";
+                table.Cell(2, 2).Range.Text = "下游文字-B";
+                table.Cell(3, 1).Range.Text = "下游文字-C";
             }
 
             _continuationDownstreamStart = string.Equals(caseId, "AC-CONT-DESC", StringComparison.OrdinalIgnoreCase)
@@ -1311,6 +1397,7 @@ namespace BatchInsertE2E
 
             var rejected = string.Equals(caseId, "AC-CONT-REJECT-TEXT", StringComparison.OrdinalIgnoreCase);
             var cancelled = string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase);
+            var failedRollback = string.Equals(caseId, "AC-CONT-DESC-DEFAULT-ROLLBACK", StringComparison.OrdinalIgnoreCase);
             var ok = inlineShapes == expectedShapes && firstCellHasImage && naCount == 0;
 
             // AC-CONT-2 有 2 张图片、起始列为第 2 列，首行只能放 1 张，必然插入 1 个图片行；
@@ -1325,6 +1412,37 @@ namespace BatchInsertE2E
                     && startCellText == "hello"
                     && HasWarningContaining(payload, "文字");
                 payload["cont_rejected"] = true;
+            }
+            else if (failedRollback)
+            {
+                // 执行期失败注入（Task 2.2 Step 5）：新建描述行之后图片写入失败，
+                // 接续必须整次恢复到执行前（形状数、行数、下游内容都不变）。
+                var rowCountAfter = table != null ? table.Rows.Count : 0;
+                payload["cont_row_count_before"] = _continuationRowCountBefore;
+                payload["cont_row_count_after"] = rowCountAfter;
+                payload["cont_cancelled"] = false;
+                payload["cont_failed_rollback"] = true;
+
+                var shapesRestored = inlineShapes == preExistingShapes;
+                var rowsRestored = rowCountAfter == _continuationRowCountBefore;
+                var downstreamAfterFailure = table != null
+                    ? CaptureRowTexts(table, _continuationDownstreamStart)
+                    : new List<string>();
+                var downstreamRestored = _continuationDownstreamBefore != null
+                    && string.Join("\u0001", _continuationDownstreamBefore.ToArray())
+                        == string.Join("\u0001", downstreamAfterFailure.ToArray());
+
+                payload["cont_shapes_restored"] = shapesRestored;
+                payload["cont_rows_restored"] = rowsRestored;
+                payload["cont_downstream_restored"] = downstreamRestored;
+                payload["cont_rollback_verified"] = shapesRestored && rowsRestored && downstreamRestored;
+                payload["cont_rollback_notified"] = HasWarningContaining(payload, "文档已恢复到执行前的状态");
+                payload["cont_rejected"] = false;
+
+                ok = (bool)payload["cont_rollback_verified"]
+                    && (bool)payload["cont_rollback_notified"]
+                    && successCount == 0
+                    && firstCellHasImage;
             }
             else if (cancelled)
             {
@@ -1410,15 +1528,49 @@ namespace BatchInsertE2E
                         && newDescriptionSameRow == "01"
                         && newDescriptionRow == "02";
                 }
+
+                if (string.Equals(caseId, "AC-CONT-DESC-DEFAULT", StringComparison.OrdinalIgnoreCase) && table != null)
+                {
+                    // Task 2.2 Step 5：新建的默认描述行必须落在图片行正下方、
+                    // 写入文件名描述、水平居中且行高为自动；原下游普通文字整体下移到第 3 行。
+                    var descriptionText = Normalize(table.Cell(2, 2).Range.Text);
+                    var downstreamFirstRow = Normalize(table.Cell(3, 1).Range.Text);
+
+                    bool centered;
+                    bool autoHeight;
+                    try
+                    {
+                        centered = table.Rows[2].Range.ParagraphFormat.Alignment
+                            == WdParagraphAlignment.wdAlignParagraphCenter;
+                        autoHeight = table.Rows[2].HeightRule == WdRowHeightRule.wdRowHeightAuto;
+                    }
+                    catch (Exception ex)
+                    {
+                        centered = false;
+                        autoHeight = false;
+                        payload["cont_default_description_error"] = ex.Message;
+                    }
+
+                    payload["cont_default_description_text"] = descriptionText;
+                    payload["cont_default_description_centered"] = centered;
+                    payload["cont_default_description_auto_height"] = autoHeight;
+                    payload["cont_default_description_downstream_text"] = downstreamFirstRow;
+                    var defaultDescriptionOk = descriptionText == "01" && centered && autoHeight
+                        && downstreamFirstRow == "下游文字-A";
+                    payload["cont_default_description_ok"] = defaultDescriptionOk;
+                    ok = ok && defaultDescriptionOk;
+                }
             }
 
             payload["cont_ok"] = ok;
             payload["cont_risk_confirmation_asked"] = RiskConfirmationWasAsked();
 
             // 需要中间插行的接续必须真的走到二次确认；只填当前行的用例不应触发第二次确认。
+            // 回滚用例的计划同样包含插行（描述行 + 图片行），只是最终被整次恢复，因此也要确认过。
             if (!rejected)
             {
-                if (insertedRows > 0)
+                var requiresConfirmation = insertedRows > 0 || failedRollback;
+                if (requiresConfirmation)
                 {
                     ok = ok && RiskConfirmationWasAsked();
                 }

@@ -69,7 +69,13 @@ namespace WordTools.Services
             TableRowFormatSnapshot descriptionRowTemplate = null;
             if (options.NeedDescription)
             {
-                descriptionRowTemplate = TableRowFormatService.Capture(table.Rows[targetRow + 1]);
+                // 计划在图片行下方新建默认描述行时（Task 2.2），
+                // 目标行下面那一行是普通下游内容，绝不能当作模板或改写它；
+                // 此时用图片行模板派生的默认描述格式（自动行高 + 水平居中）。
+                bool insertsDefaultDescriptionRow = InsertsDefaultDescriptionRow(plan, targetRow);
+                descriptionRowTemplate = insertsDefaultDescriptionRow
+                    ? TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate)
+                    : TableRowFormatService.Capture(table.Rows[targetRow + 1]);
                 if (!descriptionRowTemplate.Captured)
                 {
                     error = "无法读取接续描述行的格式，已停止以避免破坏原布局。";
@@ -78,7 +84,11 @@ namespace WordTools.Services
             }
 
             // 2) 下游指纹：插入后必须逐行一致（内容、图片数、域数、顺序）。
-            int insertionPoint = targetRow + (options.NeedDescription ? 2 : 1);
+            // 插入点只由计划给出：需要新建默认描述行时，描述行与后续新行属于同一批插入，
+            // 插入点前移到图片行的下一行。
+            int insertionPoint = plan.RowInsertions.Count > 0
+                ? plan.RowInsertions[0].BeforeRowIndex
+                : targetRow + (options.NeedDescription ? 2 : 1);
             var downstreamBefore = CaptureDownstream(table, insertionPoint);
 
             // 3) 一次性插入全部新行。
@@ -172,6 +182,17 @@ namespace WordTools.Services
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 计划是否要在图片行下方新建一条默认描述行：此时批次的第一个动作就是
+        /// DescriptionRow，且插入点正好是图片行的下一行。
+        /// </summary>
+        private static bool InsertsDefaultDescriptionRow(BatchInsertPlan plan, int targetRow)
+        {
+            return plan.RowInsertions.Count > 0
+                && plan.RowInsertions[0].Kind == PlannedRowKind.DescriptionRow
+                && plan.RowInsertions[0].BeforeRowIndex == targetRow + 1;
         }
 
         private static bool ApplyRowTemplates(

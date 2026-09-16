@@ -106,6 +106,18 @@ namespace WordTools.Services.BatchInsert.Planning
     }
 
     /// <summary>
+    /// 目标图片行下方那一条行的处置方式（发布阻断修复计划 Task 2.2）。
+    /// </summary>
+    internal enum ContinuationDescriptionRowDisposition
+    {
+        /// <summary>候选行可以安全复用为本次的描述行。</summary>
+        ReuseCompatible,
+
+        /// <summary>候选行不能复用：在图片行下方新建一条默认描述行，原下游整体下移。</summary>
+        InsertDefault
+    }
+
+    /// <summary>
     /// 纯放置计划器。
     ///
     /// 约束：本目录只允许引用纯数据类型。不得引用 Office interop、WinForms，
@@ -272,30 +284,35 @@ namespace WordTools.Services.BatchInsert.Planning
             // 接续块 = 本次填充的图片行 + 它自己的描述行。
             // 新的图片行/描述行必须插在「接续块之后、原下游内容之前」，
             // 否则会把新行插到图片行与它的描述行之间，破坏行配对。
+            // 例外：目标图片行下面本来就没有描述行时，默认描述行本身也属于同一批插入，
+            // 插入点因此前移到 targetRow+1，新旧下游内容整体下移一行。
             int continuationBlockRows = options.NeedDescription ? 2 : 1;
+            bool insertDefaultDescriptionRow = false;
             if (options.NeedDescription)
             {
-                // 需要描述就必须确认目标图片行后面确实是一条描述行；
-                // 无法确认时 fail-closed，而不是猜一个插入点。
                 TableRowSnapshot descriptionRowSnapshot;
-                if (!input.TryGetRow(targetRow + 1, out descriptionRowSnapshot))
-                {
-                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.TargetDescriptionRowMissing);
-                }
-
-                if (!IsDescriptionRow(descriptionRowSnapshot, columns))
-                {
-                    return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.TargetDescriptionRowMissing);
-                }
+                input.TryGetRow(targetRow + 1, out descriptionRowSnapshot);
+                insertDefaultDescriptionRow =
+                    ResolveDescriptionRowDisposition(
+                        rowSnapshot, descriptionRowSnapshot, startColumn, columns)
+                    == ContinuationDescriptionRowDisposition.InsertDefault;
             }
 
-            int beforeRow = targetRow + continuationBlockRows;
+            int beforeRow = insertDefaultDescriptionRow
+                ? targetRow + 1
+                : targetRow + continuationBlockRows;
 
             var images = new List<PlannedImagePlacement>();
             var descriptions = new List<PlannedCellWrite>();
             var numberings = new List<PlannedCellWrite>();
             var insertions = new List<PlannedRowInsertion>();
             int sequence = 0;
+
+            if (insertDefaultDescriptionRow)
+            {
+                // 先插入这一条描述行：它同时是「目标图片行的描述行」和后续新行的插入起点。
+                insertions.Add(new PlannedRowInsertion(beforeRow, PlannedRowKind.DescriptionRow));
+            }
 
             var files = CollectContinuationFiles(input);
             int firstRowCapacity = columns - startColumn + 1;
@@ -325,6 +342,8 @@ namespace WordTools.Services.BatchInsert.Planning
                 // 下游内容整体下移：所有新行都插在同一插入点之前。
                 int rowUnit = continuationBlockRows;
                 int insertedImageRows = (remaining + columns - 1) / columns;
+                // 默认描述行占用插入点的第一行，后续图片行整体再下移一行。
+                int rowOffset = insertDefaultDescriptionRow ? 1 : 0;
 
                 for (int imageRow = 0; imageRow < insertedImageRows; imageRow++)
                 {
@@ -334,7 +353,7 @@ namespace WordTools.Services.BatchInsert.Planning
                         insertions.Add(new PlannedRowInsertion(beforeRow, PlannedRowKind.DescriptionRow));
                     }
 
-                    int newRowIndex = beforeRow + imageRow * rowUnit;
+                    int newRowIndex = beforeRow + rowOffset + imageRow * rowUnit;
                     int placedInRow = 0;
                     for (int column = 1; column <= columns && placedInFirstRow + imageRow * columns + placedInRow < files.Count; column++)
                     {
@@ -374,20 +393,35 @@ namespace WordTools.Services.BatchInsert.Planning
         }
 
         /// <summary>
-        /// 描述行判定：整行 1..N 列都没有图片、也没有受保护对象。
-        /// 描述行允许含文本、编号域或空白，但不允许出现图片。
+        /// 目标图片行下方的描述行处置方式（发布阻断修复计划 Task 2.2）。
+        ///
+        /// 旧实现用「没有图片或受保护对象就算描述行」的宽松判断，
+        /// 结果既会误判普通下游文字为描述行（随后被覆盖），
+        /// 又会在真正缺少描述行时直接拒绝整次接续。
         /// </summary>
-        private static bool IsDescriptionRow(TableRowSnapshot row, int columns)
+        private static ContinuationDescriptionRowDisposition ResolveDescriptionRowDisposition(
+            TableRowSnapshot imageRow,
+            TableRowSnapshot candidateRow,
+            int startColumn,
+            int columns)
         {
-            if (row == null)
+            if (candidateRow == null)
             {
-                return false;
+                // 目标行下面根本没有行：必须新建默认描述行。
+                return ContinuationDescriptionRowDisposition.InsertDefault;
             }
 
-            int inspectColumns = Math.Min(columns, row.ColumnCount);
+            int inspectColumns = Math.Min(columns, candidateRow.ColumnCount);
+            if (inspectColumns < 1)
+            {
+                return ContinuationDescriptionRowDisposition.InsertDefault;
+            }
+
             for (int column = 1; column <= inspectColumns; column++)
             {
-                var kind = row.CellAt(column).Kind;
+                var kind = candidateRow.CellAt(column).Kind;
+
+                // 含图片、合并、不可读或受保护对象的候选行一律不能当描述行。
                 if (kind == TableCellContentKind.InlineImage
                     || kind == TableCellContentKind.FloatingImage
                     || kind == TableCellContentKind.Unreadable
@@ -398,11 +432,35 @@ namespace WordTools.Services.BatchInsert.Planning
                     || kind == TableCellContentKind.Revision
                     || kind == TableCellContentKind.NestedTable)
                 {
-                    return false;
+                    return ContinuationDescriptionRowDisposition.InsertDefault;
+                }
+
+                bool hasContent = kind != TableCellContentKind.Empty;
+
+                if (column < startColumn)
+                {
+                    // 前置列：只有「图片行同列确实是图片」时，这里的文本/编号才算它的描述。
+                    bool imageRowHasImageHere =
+                        imageRow != null
+                        && column <= imageRow.ColumnCount
+                        && imageRow.CellAt(column).HasImage;
+                    if (hasContent && !imageRowHasImageHere)
+                    {
+                        return ContinuationDescriptionRowDisposition.InsertDefault;
+                    }
+
+                    continue;
+                }
+
+                // 本次将要写入的列：任何已有内容都说明这是普通下游行，必须新建描述行而不是覆盖它。
+                if (hasContent)
+                {
+                    return ContinuationDescriptionRowDisposition.InsertDefault;
                 }
             }
 
-            return true;
+            // 本次要写入的列全空，且前置列没有会因下移而错位的普通内容：可以复用。
+            return ContinuationDescriptionRowDisposition.ReuseCompatible;
         }
 
         /// <summary>

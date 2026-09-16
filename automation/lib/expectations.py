@@ -40,10 +40,14 @@ CONTINUATION_EXPECTED_NEW_IMAGES: dict[str, int] = {
     "AC-CONT-CANCEL": 3,
     "AC-CONT-DESC": 2,
     "AC-CONT-NUM": 2,
+    "AC-CONT-DESC-DEFAULT": 1,
+    "AC-CONT-DESC-DEFAULT-ROLLBACK": 0,
 }
 
 # 需要中间插行的接续用例：必须真的走到高风险二次确认。
-CONTINUATION_INSERTS_ROWS = frozenset({"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC", "AC-CONT-NUM"})
+CONTINUATION_INSERTS_ROWS = frozenset(
+    {"AC-CONT-2", "AC-CONT-CANCEL", "AC-CONT-DESC", "AC-CONT-NUM", "AC-CONT-DESC-DEFAULT", "AC-CONT-DESC-DEFAULT-ROLLBACK"}
+)
 
 # Task 3.2 Step 1 要求的可审计字段：每份 headless 结果都必须携带。
 # 这些字段让收据能区分「严格列匹配降级」与「自动加列已启用」，并核对 N/A 插入/替换语义。
@@ -481,6 +485,7 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         pre_existing = result.get("cont_pre_existing_shapes")
         rejected = result.get("cont_rejected") is True
         cancelled = result.get("cont_cancelled") is True
+        failed_rollback = result.get("cont_failed_rollback") is True
 
         ok = (
             result.get("cont_ok") is True
@@ -490,8 +495,8 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
 
         if rejected:
             ok = ok and success_count == 0 and inline_shape_count == pre_existing
-        elif cancelled:
-            # 取消后必须整次恢复：形状数、行数、下游内容都不变，且确实提示了回滚。
+        elif cancelled or failed_rollback:
+            # 取消或执行期失败后必须整次恢复：形状数、行数、下游内容都不变，且确实提示了回滚。
             ok = (
                 ok
                 and success_count == 0
@@ -511,6 +516,22 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             ok = ok and result.get("cont_risk_confirmation_asked") is True
         elif not rejected:
             ok = ok and result.get("cont_risk_confirmation_asked") is False
+
+        if case_id == "AC-CONT-DESC-DEFAULT":
+            # Task 2.2 Step 5：缺少描述行时必须新建默认描述行（文件名、居中、自动行高），
+            # 且原下游普通文字整体下移一行保持不变。
+            default_ok = result.get("cont_default_description_ok") is True
+            ok = ok and default_ok
+            if not default_ok:
+                base["details"].append(
+                    "expected a default continuation description row: text={0!r} centered={1} autoHeight={2} "
+                    "downstream={3!r}".format(
+                        result.get("cont_default_description_text"),
+                        result.get("cont_default_description_centered"),
+                        result.get("cont_default_description_auto_height"),
+                        result.get("cont_default_description_downstream_text"),
+                    )
+                )
 
         if case_id == "AC-CONT-NUM":
             # 接续起始编号必须接上同一图片行前置描述格里已有的编号（7 → 8、9），
