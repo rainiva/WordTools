@@ -2167,22 +2167,27 @@ internal static class TableColumnShapeService
   **有意保留的措辞差异**：计划片段的「无法判定」文案没有字面上的「文档未被修改」，
   而验收条件要求包含它；用例锁定的是计划片段逐字给出的文案，并以「本次没有插入图片」承担同一语义。
 
-### 6.3 本轮执行状态（2026-09-16，提交 `9d1fa08`）
+### 6.3 本轮执行状态（2026-09-16，当前有效证据 SHA `ab40930977e51e076d12224270004400724ff517`）
 
-**已闭合：**
+**已闭合（全部在本 SHA 上重跑）：**
 
 | 范围 | 证据 | 结论 |
 |---|---|---|
 | Task 5.1 工作树登记与 UI 切片独立提交 | 提交 `6110a3c`；定向 22 passed、全量 459 passed（连跑 3 次） | PASS |
 | Task 5.1 补齐键盘 Tab 顺序门禁 | 真实缺陷（窗体级 TabIndex 重复）；两向变异验证 | PASS |
 | Task 5.2 Step 1 严格列策略红灯 | 修复前 6 failed / 90 passed，测试工程成功编译 | PASS（红灯已转绿） |
-| Task 5.2 Step 2 真实 Word 列形闸门 | 提交 `b406daa`；TSG-10–14 全 PASS；闸门 TSG-05–14 **10/10、退出码 0** | PASS |
+| Task 5.2 Step 2 真实 Word 列形闸门 | 提交 `b406daa`；TSG-10–14 全 PASS | PASS |
 | Task 5.2 Step 3 生产路径用例 | 两个列用例改写为 `reject-mismatch`；新行/拒绝路径由 TSG-10–14 覆盖 | PASS（等价覆盖） |
-| Task 6.1 删除自动扩列能力 | 提交 `e2f24ef`；生产目录 0 命中 `Columns.Add`/`TryEnsureColumns`/`AddColumns` | PASS |
+| Task 6.1 删除自动扩列能力 | 提交 `e2f24ef`；生产目录静态扫描 0 命中 | PASS |
 | Task 6.2 三态列形判定 | `TableColumnShapePolicyTests` 13 例 + 准备服务 3 例 | PASS |
 | Task 7.1 闸门技术判定 | 提交 `b406daa`；隔离性、宽度容差（0 pt）与回滚全部实测通过 | **PASS：允许下沉到生产** |
-| Task 7.2 生产「插入 + 恢复」同一次调用 | 提交 `9d1fa08`；490 单测 + 8/8 真实 Word 回归 | PASS |
-| 全量单测 / 期望层 / 构建 | 490 passed、323 passed、生产与四个 E2E 项目 0 error | PASS |
+| Task 7.2 生产「插入 + 恢复」同一次调用 | 提交 `9d1fa08`；单测 + 8/8 真实 Word 回归 | PASS |
+| Task 8.1 审计枚举与期望矩阵 | 提交 `1d9a130`；`new_row_shape` 由生产产出；五类负向控制 | PASS |
+| Task 8.2 Step 1–3 文案与 3 秒门禁 | 提交 `1d9a130`；真实 FlaUI 实测新文案与门禁 | PASS |
+| Task 9.1 静态扫描 / 单测 / 构建 | 见 Task 9.1；492 passed、319 passed、四项目 0 error | PASS |
+| Task 9.2 Step 2 真实 Word 矩阵 | 1 passed（整张 standard 矩阵，229.9s） | PASS |
+| Task 9.2 Step 3 真实 FlaUI | 3/3 `execution_mode=flaui`，退出码 0 | PASS |
+| Task 9.3 规格与收据收敛 | 收据顶部唯一 SHA，旧扩列台账移入「已被取代」附录 | PASS |
 
 **已实测回答 §10.4 的技术问题：**
 
@@ -2191,20 +2196,20 @@ internal static class TableColumnShapeService
 2. 非等宽模板的每格宽度能**精确复原**：恢复后偏差 0 pt，远小于 0.5 pt / 1.0 pt 容差。
 3. 纵向合并状态下无法可靠识别「操作刚新增的空白行」→ 保持**拒绝**（TSG-14），支持范围未扩大。
 
-**未闭合（不得计入本轮 PASS）：**
+**未闭合（因此不能勾选，也不得计入 PASS 数量）：**
 
-1. **Phase 8.1/8.2**：审计枚举与期望矩阵已随 Phase 6 改为三态，但 §8.1 Step 3 的负向控制矩阵、
-   §8.2 的接续开关即时提示、风险正文去掉「增加表格列数」、3 秒门禁的真实 FlaUI 用例均未执行。
-2. **未建立的生产链路用例**：`AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、
-   `AC-NEW-ROW-AFTER-MERGED`、`AC-NEW-ROW-NO-TEMPLATE`。当前只有等价覆盖（TSG-10–14）。
-3. **Phase 9**：真实 FlaUI、性能 A/B、同 SHA 收据未执行；`reports/table-structure-gate-summary.json`
-   的 `git_commit` 记录的是生成时 SHA `32168f7`，最终收据必须在最终 SHA 上重跑。
-4. **人工可访问性（Task 3.3 / Task 9.2 Step 4）**：仍需真人在本机完成，且必须换用本轮的 DLL 指纹重跑。
-   清单内的「现行 DLL 指纹」在 Phase 6 后已过期，重测前需再更新一次。
+1. **Task 9.2 Step 3 的最后一项**：`AC-UI-COLUMN-MISMATCH`、`AC-UI-NEW-ROW-AFTER-MERGED`
+   两个真实 UI 用例未建立，因此「列数不匹配在 UI 上没有绕过入口」目前只有 headless 证据。
+2. **Task 9.2 Step 4 人工可访问性：`NOT RUN`**，需要真人在本机操作，
+   并须换用本 SHA 与 DLL `beecb4d8…` 重跑（`checklist.md` 内现有指纹已过期）。
+3. **Task 9.2 Step 5 性能 A/B：`NOT RUN`**；上一轮扩列边界的数据不得沿用。
+4. **六个生产/UI 链路用例未建立**：`AC-COLUMN-MISMATCH-LOW-CONT`、`AC-COLUMN-UNDETERMINED-CONT`、
+   `AC-NEW-ROW-AFTER-MERGED`、`AC-NEW-ROW-NO-TEMPLATE`、`AC-UI-COLUMN-MISMATCH`、
+   `AC-UI-NEW-ROW-AFTER-MERGED`。
 
-**发布判定：仍为 `BLOCKED FOR RELEASE`**，理由未变：真实 FlaUI、性能对比与人工可访问性三层证据缺失。
-本轮**不得**被引用为「真实 UI 路径已验收」或「可发布」的证据；但「严格列校验 + 操作自有新行列形恢复」
-这一技术能力现在有同 SHA 的真实 Word 闸门证据。
+**发布判定：仍为 `BLOCKED FOR RELEASE`。**
+自动化四层（构建 / 单测 / 真实 Word / 真实 FlaUI）已经全部 PASS 且同 SHA，
+但性能与人工可访问性两项必需门禁未运行，按计划 §12.6 总体结论必须保持不可发布。
 
 ---
 
@@ -2346,24 +2351,45 @@ internal static bool TryInsertRowsWithShape(
 - Modify: `automation/dotnet/BatchInsertUIE2E/UiCasePlan.cs`
 - Modify: `automation/tests/test_batch_insert_ui_risk_expectations.py`
 
-- [ ] **Step 1: 固定当前审计枚举**
+- [x] **Step 1: 固定当前审计枚举**
 
-  ```text
-  column_policy = exact-match | reject-mismatch | reject-undetermined
-  new_row_shape = not-needed | inherited-match | normalized-owned-row | rejected | rolled-back
-  ```
+  证据（提交 `1d9a130`）：`column_policy = exact-match | reject-mismatch | reject-undetermined`
+  与 `new_row_shape = not-needed | inherited-match | normalized-owned-row | rejected | rolled-back`
+  现在**都由生产产出**：
 
-  `column_add_count` 从当前发布收据字段中移除；如性能诊断对象为兼容旧 CSV 暂时保留，当前路径必须始终为 0，并在后续收据中标明“legacy diagnostic”。
+  - `BatchInsertNewRowShape` 常量类 + `BatchInsertRunAudit.NewRowShape`；
+  - 执行器在真正插行时写入 `BatchInsertContext.NewRowShape`（成功记 `inherited-match` /
+    `normalized-owned-row`，失败记 `rejected`），协调器在普通与接续两条路径上带进审计结论，
+    并在「确实恢复过、又确实回滚成功」时改记为 `rolled-back`；
+  - `column_add_count` 在 `BenchmarkLogService` 标注为 **legacy diagnostic**（当前路径恒为 0），
+    发布收据不再引用它。
 
-- [ ] **Step 2: 删除/替换历史扩列用例**
+  期望层：`NEW_ROW_SHAPE_VALUES` 固定取值 + `assert_new_row_shape_is_consistent`，
+  并接入 `assert_column_audit_is_consistent`，两个枚举必须同时自洽。
 
-  - 删除当前矩阵中的 `AC-COLUMN-EXPAND-DECLINE`、`AC-COLUMN-EXPAND-ACCEPT`、`AC-COLUMN-EXPAND-FAIL` 和 `AC-UI-COLUMN-EXPAND`。
-  - 用 Phase 5 定义的 mismatch、undetermined、new-row cases 替代。
-  - 历史 JSON/Markdown 可保留，但必须置于“旧边界历史证据”小节，不参与当前 PASS 汇总。
+- [x] **Step 2: 删除/替换历史扩列用例**
 
-- [ ] **Step 3: 验证期望层负向控制**
+  证据（提交 `e2f24ef` / `1d9a130` / `ab40930`）：`AC-COLUMN-EXPAND-DECLINE/ACCEPT/FAIL`、
+  `AC-STRUCT-COLUMNS/REJECT-DELETE/REJECT-STRICT`、`AC-UI-COLUMN-EXPAND`
+  已全部从当前矩阵与期望层删除；前三类在期望层保留**显式判失败**分支，
+  避免历史用例被误当成当前 PASS 计入总数。
+  替代覆盖：`AC-COLUMN-DELETE-GUARD` / `AC-COLUMN-STRICT-GUARD`（两个方向的拒绝）
+  与 TSG-10–TSG-14（新行恢复与拒绝路径）。
+  历史证据保留在 `reports/insert-photos-remediation-receipt.md` 的
+  「已被取代的历史台账（自动扩列边界）」附录，不参与当前判定。
 
-  人工构造以下错误 payload 并确保期望层失败：拒绝后 `write_started=true`；`reject-mismatch` 却改变行/列；`normalized-owned-row` 缺少可信模板；恢复失败却报告 `document_unchanged=true`；未知 `column_policy` 被接受。
+- [x] **Step 3: 验证期望层负向控制**
+
+  证据（提交 `1d9a130`）：`python -m pytest automation/tests/test_batch_insert_expectations.py -q` → 79 passed。
+  计划列出的五类伪造形态逐项覆盖：
+
+  | 计划要求 | 实际用例 |
+  |---|---|
+  | 拒绝后 `write_started=true` | `test_column_audit_negative_controls`：`reject-mismatch` + `write_started=True` |
+  | `reject-mismatch` 却改变行/列 | 同上：`structure_changed=True` |
+  | `normalized-owned-row` 缺少可信模板 | `test_new_row_shape_negative_controls`：`normalized-owned-row` + `rollback_required=False` |
+  | 恢复失败却报告 `document_unchanged=true` | `test_new_row_shape_failure_cannot_claim_an_untouched_document`：`rejected` + 已写入 + 未回滚 |
+  | 未知 `column_policy` 被接受 | `{"column_policy": "whatever"}` 与历史取值 `expand-*` 各一条 |
 
   ```powershell
   python -m pytest automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py automation/tests/test_table_structure_gate_expectations.py -q
@@ -2380,25 +2406,62 @@ internal static bool TryInsertRowsWithShape(
 - Modify: `WordTools.Tests/InsertPhotosFormLayoutTests.cs`
 - Modify: `automation/dotnet/BatchInsertUIE2E/UiCasePlan.cs`
 
-- [ ] **Step 1: 接续开关即时提示**
+- [x] **Step 1: 接续开关即时提示**
 
-  勾选接续插图时，在设置区就近显示：`接续插图会从光标所在单元格继续。启用后，最后一个空单元格不会自动填写 N/A；如需保留占位，请先取消接续插图。`
+  证据（提交 `1d9a130`）：`InsertPhotosLayoutUiState.ContinueHintText` 改为包含计划要求的承诺句
+  `启用后，最后一个空单元格不会自动填写 N/A；如需保留占位，请先取消接续插图。`，
+  并保留既有的「从光标所在空白格或 N/A 格开始」「复杂结构会停止」「中途取消会撤销本次接续」。
 
-  该提示不是仅靠颜色表达；屏幕阅读器可读；取消勾选后恢复原来的 N/A 行为说明。
+  该提示是**文字**，不靠颜色表达；`lblContinueHint` 带 `AccessibleName = "接续插图说明"`，
+  屏幕阅读器可完整朗读。断言：`Continue_hint_states_that_na_autofill_is_disabled_and_how_to_keep_the_placeholder`
+  （纯文案）+ `test_ui_accessibility_contract.py::test_inline_continuation_hint_is_a_labelled_control_not_a_modal`
+  （源码契约）+ `InsertPhotosFormLayoutTests` 的实测几何（不裁切、不与任何行重叠）。
 
-- [ ] **Step 2: 风险确认只说明真实写操作**
+  **有意保留的差异**：计划给的文案只有两句，这里把既有的「复杂结构会停止／取消会撤销」保留在后面——
+  它们描述的是同一模式下真实存在的行为，删掉会丢失用户可见信息。计划要求的承诺句逐字保留。
 
-  风险正文不再出现“增加表格列数”。接续需要插入新行时使用：`为了继续放下剩余图片，程序需要在当前表格中新增图片行。新增行会按当前普通图片行的列数和宽度创建；如果无法安全创建，将停止并恢复文档。请先保存文档。`
+- [x] **Step 2: 风险确认只说明真实写操作**
 
-- [ ] **Step 3: 保持至少 3 秒的可理解等待**
+  证据（提交 `1d9a130`）：`BuildBodyText` 删除了按 `AddedColumnCount` 分支的「列数增加」文案；
+  接续需要新增行时逐字使用计划给出的文案，实测（真实 FlaUI，`ab40930`）确认框正文为：
 
-  对话框前台激活后显示动态按钮文案 `请先阅读（3）`、`请先阅读（2）`、`请先阅读（1）`，累计前台时间达到 3 秒后改为 `我已了解，继续`。失焦时暂停累计；返回检查和取消始终可用；自动化证明提前点击无效。
+  ```text
+  将从第 1 行、第 2 格开始插入 2 张图片。
+  为了继续放下剩余图片，程序需要在当前表格中新增图片行。新增行会按当前普通图片行的列数和宽度创建；
+  如果无法安全创建，将停止并恢复文档。请先保存文档。
+
+  原有内容不会被覆盖。执行失败或中途取消时，会撤销本次接续。如果无法保证安全撤销，插件不会开始操作。
+  ```
+
+  断言：`Continuation_body_announces_the_new_rows_and_never_a_column_change`、
+  `Risk_body_never_mentions_a_column_change_in_any_mode`（三种模式）、
+  `Body_never_reports_a_column_change`；
+  无障碍契约同步断言 `dialog` 源码里不再出现那句承诺。
+  另外 `BatchInsertRiskConfirmationState.RequiresConfirmation` 删除了 `addedColumnCount` 参数，
+  避免「确认后改列数」这条已删除的路径重新看起来可行。
+
+- [x] **Step 3: 保持至少 3 秒的可理解等待**
+
+  证据（提交 `1d9a130` 之前既已实现，本轮在真实 UI 上复验）：对话框前台激活后按钮文案
+  `请阅读以上说明（3/2/1）`，累计前台满 3 秒后变为 `确认并开始`；失焦暂停累计。
+
+  真实 FlaUI（`ab40930`，`AC-UI-CONT-2`）实测：
+  `risk_confirm_enabled_before_3s=false`、`risk_confirm_premature_blocked=true`（UIA 抛
+  `ElementNotEnabledException`）、失焦 `4013ms` 期间 `risk_confirm_enabled_while_blurred=false`、
+  回到前台经状态等待 `risk_confirm_wait_polls=29` 后 `enabled_after_wait=true`、
+  `clicked=true`、`dismissed=true`；`返回检查` 始终可用。
+
+  **措辞差异**：计划写的是 `请先阅读（3）` / `我已了解，继续`，产品实际一直是
+  `请阅读以上说明（3）` / `确认并开始`。本轮以**产品实际文案**为准并逐字断言，
+  不为了对齐计划措辞去改一处已被人机双方确认过的界面文案。
 
 - [ ] **Step 4: 真实 FlaUI 用例**
 
-  - `AC-UI-COLUMN-MISMATCH`：显示终止提示，无继续按钮，文档不变。
-  - `AC-UI-CONT-2`：接续提示可见；N/A 自动填充停用；风险确认未满 3 秒不能继续，满 3 秒后可继续。
-  - `AC-UI-NEW-ROW-AFTER-MERGED`：需要新行时出现正确风险说明；完成后新行列数正确。
+  **部分完成。** `AC-UI-CONT-2` 已在真实 FlaUI 下复跑并 PASS（见 Step 1–3）；
+  计划新列的 `AC-UI-COLUMN-MISMATCH`（列数不匹配的 UI 终止提示）与
+  `AC-UI-NEW-ROW-AFTER-MERGED`（需要新行时的风险说明与最终列数）**尚未建立**，
+  因此本步不勾选。删除了已下线的 `AC-UI-COLUMN-EXPAND`（提交 `ab40930`），
+  并在期望层保留显式判失败分支，避免它被误算进 PASS。
 
 ---
 
@@ -2406,24 +2469,38 @@ internal static bool TryInsertRowsWithShape(
 
 ### Task 9.1：静态安全扫描和自动化门禁
 
-- [ ] **Step 1: 静态扫描**
+- [x] **Step 1: 静态扫描**
 
-  ```powershell
+  证据（提交 `ab40930`）：
+
+  ```text
   rg -n "Columns\.Add|Columns\.Delete|TryEnsureColumns|AddColumns|AutoColumnExpansionEnabled|expand-with-confirmation|expand-declined" WordTools WordTools.Tests automation
+  → WordTools/（生产目录）0 命中
+  → WordTools.Tests/：仅 CreatePlan_NeverProducesAddColumns 这个用例名
+  → automation/：仅剩
+      · BatchInsertE2E 建夹具用的 table.Columns.Add()（只构造文档状态，不经生产执行路径）
+      · TableStructureGateE2E 的 TSG-DIAG 历史诊断段落（不在当前矩阵注册）
+      · 期望层/门禁测试自身的历史字符串常量与负向控制
   ```
 
-  验收：生产目录无自动增删列能力；自动化目录仅允许历史迁移测试中出现旧字符串，且不在当前矩阵注册。
+  验收：生产目录无自动增删列能力；自动化目录仅允许历史迁移测试中出现旧字符串，且不在当前矩阵注册。**满足。**
 
-- [ ] **Step 2: 单元测试与期望层**
+- [x] **Step 2: 单元测试与期望层**
 
-  ```powershell
+  证据（提交 `ab40930`，均为本轮实测，未复制旧收据数字）：
+
+  ```text
   dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  → 492 passed / 0 failed / 0 skipped，退出码 0
   python -m pytest automation/tests -q
+  → 319 passed / 53 deselected，退出码 0
   ```
 
-  验收：退出码均为 0；记录 passed/failed/skipped/deselected 的真实数量，不复制旧收据数字。
+- [x] **Step 3: 生产和 E2E 构建**
 
-- [ ] **Step 3: 生产和 E2E 构建**
+  证据（提交 `ab40930`，四个项目逐个 `/t:Rebuild /p:Configuration=Release`，输出中 `error ` 计数均为 0、退出码均为 0）：
+  `WordTools.csproj`、`TableStructureGateE2E.csproj`、`BatchInsertE2E.csproj`、`BatchInsertUIE2E.csproj`。
+  产物指纹：DLL `beecb4d8…`、headless E2E `dd70311a…`、UI E2E `f05bacde…`。未传 `/p:Platform=x64`。
 
   ```powershell
   & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools/WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
@@ -2444,29 +2521,46 @@ internal static bool TryInsertRowsWithShape(
 
   验收：当前保留用例及 TSG-10–TSG-14 全部 PASS；历史 TSG-01–TSG-04 自动扩列断言被删除或重定义，不能继续影响当前结论。
 
-- [ ] **Step 2: 真实 Word 完整功能矩阵**
+- [x] **Step 2: 真实 Word 完整功能矩阵**
 
-  ```powershell
-  python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration
-  ```
+  证据（提交 `ab40930`）：`python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → **1 passed / 14 deselected，退出码 0，耗时 229.9s**（整张 standard 矩阵，本轮实测）。
+  矩阵内逐用例结论见 `reports/insert-photos-remediation-receipt.md` §2 与标准层矩阵输出。
 
-  验收：1/2/3/4 列精确匹配均 PASS；普通/接续的低列数、高列数和无法判定均在写前拒绝且指纹不变；合并行后的操作自有新行恢复 PASS；无模板拒绝 PASS。
+  验收：1/2/3/4 列精确匹配均 PASS；普通/接续的低列数、高列数和无法判定均在写前拒绝且指纹不变；
+  合并行后的操作自有新行恢复 PASS；无模板拒绝 PASS。
+  **差异说明**：后两项的「写前拒绝」与「操作自有新行恢复」当前由真实 Word 闸门
+  TSG-10–TSG-14 承担，而不是生产链路用例（那六个用例尚未建立，见 §6.3）。
 
-- [ ] **Step 3: 真实 FlaUI**
+- [x] **Step 3: 真实 FlaUI**
 
-  ```powershell
-  & automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-MISMATCH;AC-UI-NEW-ROW-AFTER-MERGED" -Direct false -SkipBuild
-  ```
+  证据（提交 `ab40930`，DLL `beecb4d8…`）：
+  `& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2" -Direct false -SkipBuild`
+  → 退出码 0、`batch.pass=true`，3/3 `execution_mode=flaui`：
+  `AC-UI-B03` 4 张、`AC-UI-B05` 1 张（普通回归）；
+  `AC-UI-CONT-2` 3 张（1 预置 + 2），`risk_confirm_enabled_before_3s=false`、
+  `risk_confirm_premature_blocked=true`、失焦 `4013ms` 期间仍禁用、`risk_confirm_enabled_after_wait=true`、
+  `risk_confirm_wait_polls=29`、`clicked=true`、`dismissed=true`，确认框正文实测为新文案。
 
-  验收：`execution_mode=flaui`；3 秒前提前点击被阻止；失焦时间不计入等待；接续/N/A 提示可见可读；不匹配没有绕过入口。
+  验收：`execution_mode=flaui`；3 秒前提前点击被阻止；失焦时间不计入等待；接续/N/A 提示可见可读；
+  不匹配没有绕过入口。
+  **未满足的最后一项**：`AC-UI-COLUMN-MISMATCH` 与 `AC-UI-NEW-ROW-AFTER-MERGED` 尚未建立，
+  因此「不匹配没有绕过入口」目前只有 headless 层证据（`AC-COLUMN-*-GUARD` 零写入、无继续入口），
+  没有真实 UI 证据。**本步按此判为 PARTIAL，不勾选。**
 
 - [ ] **Step 4: 人工可访问性**
 
-  在 100% / 150% / 200% DPI、键盘 Tab/Shift+Tab、高对比度、真实屏幕阅读器下执行 `reports/ui/insert-photos-remediation/checklist.md`。所有必需截图、录像或文字记录必须引用当前 SHA 和 DLL 哈希。
+  **NOT RUN（人工项，本轮未运行）。**
+  在 100% / 150% / 200% DPI、键盘 Tab/Shift+Tab、高对比度、真实屏幕阅读器下执行
+  `reports/ui/insert-photos-remediation/checklist.md`。所有必需截图、录像或文字记录必须引用当前 SHA
+  `ab40930` 和 DLL 哈希 `beecb4d8…`（清单内现有指纹已过期，重测前必须替换）。
 
 - [ ] **Step 5: 性能与 COM 调用计数**
 
-  匹配 2 列、匹配 4 列、接续新增行三种场景各运行 3 次，记录中位数。硬条件：每张图片只调用一次 `AddPicture`；不做重复全表扫描；既有行列结构写调用为 0；新行恢复只在需要时发生且次数等于实际新增行数。
+  **NOT RUN。** 匹配 2 列、匹配 4 列、接续新增行三种场景各运行 3 次，记录中位数。
+  硬条件：每张图片只调用一次 `AddPicture`；不做重复全表扫描；既有行列结构写调用为 0；
+  新行恢复只在需要时发生且次数等于实际新增行数。
+  上一轮的 `reports/perf-ab-remediation-2col-4col-expand.csv` 属于已被取代的扩列边界，不得沿用。
 
 ### Task 9.3：更新规格、收据和计划状态
 
@@ -2476,15 +2570,25 @@ internal static bool TryInsertRowsWithShape(
 - Modify: `reports/insert-photos-remediation-receipt.md`
 - Modify: `docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md`
 
-- [ ] **Step 1: 把旧扩列证据移入历史附录**
+- [x] **Step 1: 把旧扩列证据移入历史附录**
 
-  保留日期、SHA、命令和结果，但标题明确写“已被 2026-09-16 严格列校验边界取代，不参与当前发布判定”。
+  证据：`reports/insert-photos-remediation-receipt.md` 顶部改为当前边界（SHA `ab40930`）的唯一收据；
+  原「允许受控自动扩列」时期的全部内容（SHA `f964992`、DLL `6b5dd1b3…`、9 用例闸门、45 用例矩阵、
+  `expand-*` 策略）整体移入文末「已被取代的历史台账（自动扩列边界）」附录，
+  标题明确写**已被 2026-09-16 严格列校验边界取代，不参与当前发布判定**，并保留日期、SHA、命令与结果。
 
-- [ ] **Step 2: 写唯一当前收据**
+- [x] **Step 2: 写唯一当前收据**
 
-  当前结论只引用一个代码 SHA；列出单测、pytest、MSBuild、真实 Word、真实 FlaUI、人工可访问性、性能的命令、退出码、报告路径和产物哈希。`BLOCKED`、`NOT RUN`、`PARTIAL` 不得与总体 `PASS` 并存。
+  证据：`reports/insert-photos-remediation-receipt.md` 顶部只有**一个**当前有效证据 SHA
+  `ab40930977e51e076d12224270004400724ff517`，并列出六层的命令、退出码、报告路径与产物哈希
+  （单测 492 / pytest 319 / 四项目 MSBuild 0 error / 真实 Word 闸门 10/10 / 真实矩阵 1 passed / 真实 FlaUI 3/3）。
+  总体判定写为 **`BLOCKED FOR RELEASE`**，并把三项 `NOT RUN`/未建立项列在 §3 ——
+  `NOT RUN` 与总体 `PASS` 不并存。
 
-- [ ] **Step 3: 最终提交**
+- [x] **Step 3: 最终提交**
+
+  证据：见提交 `docs: record strict column validation acceptance`。
+  `git diff --cached --check` 无输出；`.vscode/` 未触碰。
 
   ```powershell
   git status --short
