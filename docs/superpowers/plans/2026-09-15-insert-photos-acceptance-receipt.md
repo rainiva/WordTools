@@ -75,6 +75,39 @@
 2. `column_policy` 目前由 E2E 按用例契约写入、并与可观察事实（列数、指纹、写入计数）一致；
    Task 3.1 会把它改为由生产运行结果直接产出，避免「用例名称推断策略」。
 
+### 2.0a 发布阻断修复计划 Phase 1：计划化执行、确认与恢复（2026-09-16，提交 `8765067` + `1f6313a`）
+
+Phase 1 把普通模式从「边搜索边写」改成「先只读准备、再按计划写」，并统一了结构确认与恢复语义。
+
+| 提交 | 内容 | 证据 |
+|---|---|---|
+| `8765067` | Task 1.1 + 1.2：`BatchInsertPreparedRun` / `BatchInsertPlanPreparationService` / 只读来源端口；`IBatchInsertNormalPlanActions` / `BatchInsertNormalExecutor` / `WordBatchInsertNormalPlanActions`；删除旧 `BatchInsertExecutor`；列数策略改用快照真实列数 | 单测 431/431、标准层 39/39、pytest 252 passed，均退出码 0 |
+| `1f6313a` | Task 1.3：`BatchInsertCancellationPolicy`、`BatchInsertFailureKind` + 分类器、结构变更写前确认、结构计划使用唯一 Required 恢复会话（不再嵌套编号撤销记录）、生产扩列默认开启 | 单测 436/436、标准层 40/40、pytest 264 passed，均退出码 0 |
+
+同一 SHA（`1f6313a`，DLL SHA-256 `ad85c84d13a95e8991d2bc17a682f8b01bc5be8884772cb94cc8c2d66fb0806d`）的真实 Word 结果：
+
+| 用例 | 实测 |
+|---|---|
+| `AC-COLUMN-EXPAND-DECLINE`（2 列、`ImagesPerRow=4`、扩列能力开启、用户拒绝） | `column_policy=expand-declined`、`columns 2→2`、`structure_changed=false`、`document_unchanged=true`、`write_started=false`、`risk_confirmation_required=true`、`risk_confirmation_asked=true`、`risk_confirmation_accepted=false`；提示「未确认表格结构变更，已停止且未做任何修改。」 |
+| `AC-COLUMN-DELETE-GUARD` | `4→4`、指纹不变、零写入、未请求确认（删除列仍然一律拒绝） |
+| `AC-COLUMN-STRICT-GUARD` | `2→2`、指纹不变、零写入、未请求确认（能力显式关闭时 fail-closed） |
+| 16 个 2 列兼容用例（`AC-B01..B12`、`AC-F01/F02`、两个 PREFLIGHT） | 16/16 PASS，成功/失败/取消数量与改动前同组结果逐项一致 |
+
+**生产装配一致性**：扩列拒绝用例除注入「开启」策略外，还直接从被测 DLL 读取生产默认值，
+记录 `production_expansion_default=true`、`expansion_wiring_matches_production=true`，
+证明「注入路径通过」等同于「生产装配通过」。
+
+**本轮仍未完成（不据此判定可发布）**：Phase 2（候选扫描只读化、删除 `AdjustTableColumns`、
+接续缺失描述行的默认样式）、Phase 3（审计字段由生产产出、同 SHA 全量门禁含 FlaUI 与性能 A/B、
+**人工 DPI/键盘/高对比度/屏幕阅读器检查**）、Phase 4（旧计划与规格状态收敛）。
+其中人工无障碍检查与真实 FlaUI 扩列用例仍是发布阻断项。
+
+**两处需要在计划台账中保留的偏离**：
+1. Task 1.1 Step 5 与 Task 1.2 Step 7 合并为同一提交（`8765067`），因为两步共同修改
+   `BatchInsertRunCoordinator.cs`，拆分会产生无法编译的中间状态。
+2. 普通模式对「纯文本 N/A 占位格」按可覆盖内容处理（`allowNaPlaceholder: true` 仅对该类型放开），
+   否则上一轮奇数张图片留下的 N/A 会让同一行的下一次普通插入 fatal；受保护对象仍然全部拒绝。
+
 ### 2.1 单元测试（Task 4.1 Step 1）
 
 ```powershell

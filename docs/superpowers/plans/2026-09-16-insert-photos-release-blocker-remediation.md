@@ -700,7 +700,17 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
 - Produces: `BatchInsertCancellationPolicy.PreserveCompleted` 与 `RollbackEntireOperation`。
 - Consumes: `BatchInsertRecoveryMode.Required/NotRequired` 和已存在的模式化确认文案。
 
-- [ ] **Step 1: 写模式化完成语义测试**
+- [x] **Step 1: 写模式化完成语义测试**
+
+  证据（提交 `1f6313a`）：`WordTools.Tests/BatchInsertRecoverySessionTests.cs` 新增
+  `Required_normal_session_commits_when_user_cancels`（`PreserveCompleted` → Commit=1/Rollback=0）、
+  `Required_continuation_session_rolls_back_when_user_cancels`（`RollbackEntireOperation` → Commit=0/Rollback=1）、
+  `Preserve_completed_still_rolls_back_on_fatal_failure`（失败仍然整次回滚）、
+  `Default_cancellation_policy_keeps_the_strict_rollback_behavior`（缺省仍是严格回滚，接续路径不变）。
+  实现：`BatchInsertCancellationPolicy` 枚举 + `BatchInsertRecoverySession` 三参数构造函数；
+  `TryComplete` 只在 `failed` 或「取消且策略为整次回滚」时回滚。
+  命令 `dotnet test ... --filter "FullyQualifiedName~BatchInsertRecoverySessionTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"`
+  → 22 passed / 0 failed / exit 0。
 
 ```csharp
 [Fact]
@@ -734,7 +744,17 @@ public void Required_continuation_session_rolls_back_when_user_cancels()
 }
 ```
 
-- [ ] **Step 2: 固定普通模式故障分类**
+- [x] **Step 2: 固定普通模式故障分类**
+
+  证据（提交 `1f6313a`）：新增 `WordTools/Services/BatchInsert/BatchInsertFailureKind.cs`
+  （枚举 + 纯分类器 `BatchInsertFailureClassifier.Classify(executorFatal, failedFileCount)`；
+  fatal 恒为 `FatalStructureOrStateFailure`，否则按失败文件数给出 `RecoverableFileFailure`/`None`），
+  单元测试 `Failure_classifier_only_escalates_fatal_errors` 覆盖四种组合。
+  协调器按分类收尾：recoverable 继续正常完成流程；fatal 且有恢复会话时整次回滚、
+  `SuccessCount` 清零并提示检查文档；fatal 且无恢复会话（纯内容计划）只提示错误，
+  因为该路径按 Step 4 不创建操作级撤销记录，无法回滚。
+
+  **实现补充**：风险确认拒绝与恢复会话开始失败都在首次写入前返回，文档不变。
 
 ```csharp
 internal enum BatchInsertFailureKind
@@ -750,7 +770,14 @@ internal enum BatchInsertFailureKind
 - `FatalStructureOrStateFailure`：整次回滚；结果清零并提示检查文档。
 - 风险确认拒绝或恢复会话开始失败：首次写入前结束，文档不变。
 
-- [ ] **Step 3: 结构计划执行前确认**
+- [x] **Step 3: 结构计划执行前确认**
+
+  证据（提交 `1f6313a`）：`BatchInsertRunCoordinator` 在 `TryPrepare` 之后、`NumberingUndoSession`／
+  `RecoverySession`／任何写入之前，用 `BatchInsertRiskSummary.FromPlan(plan, startRow, target.ColumnIndex,
+  isContinuation: false, currentColumnCount: preparedRun.OriginalColumnCount)` 求摘要；
+  需要确认且确认服务缺失或返回 false 时，以 `benchmarkStatus="Rejected"`、
+  `benchmarkError="未确认表格结构变更"` 和提示「未确认表格结构变更，已停止且未做任何修改。」结束。
+  真实 Word 用例 `AC-COLUMN-EXPAND-DECLINE` 证明该路径零写入（见 Step 5/7 证据）。
 
 ```csharp
 var risk = BatchInsertRiskSummary.FromPlan(
@@ -772,33 +799,75 @@ if (risk.RequiresConfirmation
 
 确认必须发生在 RecoverySession 和所有 Word 写入之前。
 
-- [ ] **Step 4: 避免嵌套 UndoRecord**
+- [x] **Step 4: 避免嵌套 UndoRecord**
 
-计划包含结构动作时使用一个 Required `BatchInsertRecoverySession` 覆盖结构、图片、描述和编号；此路径不得再创建 `NumberingUndoSession`。列数匹配且没有结构动作的普通路径保持原编号撤销行为。
+  证据（提交 `1f6313a`）：协调器用 `needsOperationRecovery = plan.HasStructureMutation
+  || plan.MaxTargetRow > tbl.Rows.Count` 判定；成立时创建一个 Required
+  `BatchInsertRecoverySession(..., BatchInsertCancellationPolicy.PreserveCompleted)` 覆盖
+  结构、图片、描述与编号，并且 `NumberingUndoSession` 只在
+  `options.NeedAutoNumbering && !needsOperationRecovery` 时创建，因此同一次运行不会嵌套两条
+  撤销记录。新增 `BatchInsertPlan.HasStructureMutation` 与 `BatchInsertPlan.MaxTargetRow`
+  （由计划集合在构造时派生），执行期不再重复推算行号。
 
-- [ ] **Step 5: 增加扩列确认拒绝的生产链路用例**
+  计划包含结构动作时使用一个 Required `BatchInsertRecoverySession` 覆盖结构、图片、描述和编号；此路径不得再创建 `NumberingUndoSession`。列数匹配且没有结构动作的普通路径保持原编号撤销行为。
 
-增加 `AC-COLUMN-EXPAND-DECLINE`：创建 2 列表格，以启用扩列的 headless 策略执行 `ImagesPerRow=4`，让 `CapturingRiskConfirmationService` 返回 false。断言 `risk_confirmation_required=true`、`risk_confirmation_accepted=false`、列数 2→2、完整指纹不变且 `write_started=false`。在修改生产默认值前，先通过显式依赖注入验证完整确认链路；生产默认值启用后再运行同一用例，确认没有出现依赖装配差异。
+- [x] **Step 5: 增加扩列确认拒绝的生产链路用例**
 
-- [ ] **Step 6: 只在完整链路转绿后启用生产扩列能力**
+  证据（提交 `1f6313a`，DLL `ad85c84d…`、E2E exe `72d8f02e…`）：
+  `& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-EXPAND-DECLINE" -SkipBuild` → exit 0、`pass=true`：
+  `column_policy=expand-declined`、`columns 2→2`、`structure_changed=false`、`document_unchanged=true`、
+  `write_started=false`、`risk_confirmation_required=true`、`risk_confirmation_asked=true`、
+  `risk_confirmation_accepted=false`，提示为「未确认表格结构变更，已停止且未做任何修改。」。
+  同一命令重跑两个止血用例仍 PASS：`AC-COLUMN-DELETE-GUARD`（4→4、无需确认）、
+  `AC-COLUMN-STRICT-GUARD`（2→2、能力显式关闭、无需确认）。
 
-把 `InsertPhotosExecutionServices.CreateDefault()` 的生产策略从 `new BatchInsertExecutionPolicy(false)` 改为 `new BatchInsertExecutionPolicy(true)`。该改动必须与确认、Required 恢复和计划执行处于同一提交，不允许单独提前落地。
+  **生产装配一致性**：用例除注入「开启」策略外，还从被测 DLL 读取
+  `InsertPhotosExecutionServices.ExecutionPolicy.AutoColumnExpansionEnabled`，记录为
+  `production_expansion_default=true`、`expansion_wiring_matches_production=true`。
+  因此 Step 6 的默认值切换没有产生「注入路径通过、生产装配不同」的差异；
+  期望层对这两个字段各有一条负向控制。
 
-- [ ] **Step 7: 验证确认、恢复和拒绝零写入**
+- [x] **Step 6: 只在完整链路转绿后启用生产扩列能力**
+
+  证据（提交 `1f6313a`）：`WordTools/Services/InsertPhotosExecutionServices.cs` 的
+  `ExecutionPolicy` 默认值改为 `new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: true)`，
+  与确认（Step 3）、Required 恢复（Step 4）、计划执行器（Task 1.2）处于同一提交 `1f6313a`，
+  没有单独提前落地。扩列仍需三者同时成立；列数多于每行图片数仍然一律拒绝。
+  注：计划写的 `CreateDefault()` 在本仓库不存在，生产默认来自该属性初始化器，
+  另有 `InsertPhotosOrchestrator.CreateDefaultServices` 组装窗体适配器（不涉及该策略）。
+
+- [x] **Step 7: 验证确认、恢复和拒绝零写入**
+
+  证据（提交 `1f6313a`，DLL SHA-256 `ad85c84d13a95e8991d2bc17a682f8b01bc5be8884772cb94cc8c2d66fb0806d`）：
+  `dotnet test ... --filter "FullyQualifiedName~BatchInsertRecoverySessionTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"`
+  → 22 passed / 0 failed / exit 0；`dotnet test` 全量 → 436 passed / 0 failed / exit 0；
+  `Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-EXPAND-DECLINE" -SkipBuild` → exit 0、pass=true（字段见 Step 5）；
+  同 SHA 全量真实 Word 标准层 `python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 40 用例矩阵 1 passed（exit 0，已含新增扩列拒绝用例）；`python -m pytest -q` → 264 passed（exit 0）。
+  普通取消提交、接续取消回滚、fatal 回滚、单文件失败继续（AC-F01 3 成功/1 失败）、确认拒绝零写入全部成立；
+  没有出现「拒绝确认后仍写入」，因此生产策略保持 `true`，本阶段不标记 BLOCKED。
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertRecoverySessionTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"
 & automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-EXPAND-DECLINE" -SkipBuild
 ```
 
-Expected: 普通取消提交、接续取消回滚、fatal 回滚、单文件失败继续、确认拒绝零写入全部 PASS。若拒绝确认后仍发生任何写入，立即把生产策略恢复为 false，并将本阶段标记 `BLOCKED`。
+- [x] **Step 8: 提交恢复与扩列接线**
 
-- [ ] **Step 8: 提交恢复与扩列接线**
+  证据：提交 `1f6313a`（`fix: align batch recovery with normal and continuation semantics`）。
+  实际纳入范围＝计划清单减去未改动的文件，并新增一个文件：
+  `WordTools/Services/BatchInsert/BatchInsertFailureKind.cs`（Step 2 的分类枚举与纯分类器；
+  计划只给了枚举代码块，未指定文件，这里单独成文件以便进入纯策略测试工程）、
+  `WordTools/Services/BatchInsert/Planning/BatchInsertPlan.cs`（`MaxTargetRow`/`HasStructureMutation`）、
+  `WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs`（改用计划派生的行号）、
+  `automation/lib/e2e_tiers.py`（标准层加入新用例，39 → 40）。
+  未改动：`BatchInsertNormalExecutor.cs`（执行器本身无需变化）、
+  `BatchInsertRiskSummary.cs`（`FromPlan` 已具备所需数据）、
+  `BatchInsertRiskConfirmationDialogTextTests.cs`（文案未变）。
 
-```powershell
-git add WordTools/Services/BatchInsert/BatchInsertRecoverySession.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/BatchInsert/BatchInsertRiskSummary.cs WordTools/Services/InsertPhotosExecutionServices.cs WordTools.Tests/BatchInsertRecoverySessionTests.cs WordTools.Tests/BatchInsertRiskConfirmationDialogTextTests.cs automation/dotnet/BatchInsertE2E/Program.cs automation/lib/expectations.py automation/tests/test_batch_insert_expectations.py
-git commit -m "fix: align batch recovery with normal and continuation semantics"
-```
+  ```powershell
+  git commit -m "fix: align batch recovery with normal and continuation semantics"
+  ```
 
 ---
 
