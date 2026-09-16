@@ -15,7 +15,7 @@
 |---|---|
 | Git SHA | `8dea1a0db1545301b1bbcf93aba732d41d7e986e`（`perf: record owned-row recovery counts`） |
 | 分支 | `main` |
-| 工作树状态 | 证据代码提交干净；本验收文件与收据为其后的 Task 8 文档提交 |
+| 工作树状态 | 采集真实 Word / FlaUI / 性能证据时 HEAD 为 `8dea1a0`，另有一处**未提交**的自动化修复 `automation/lib/e2e_tiers.py`（把四个新用例补入 `BATCH_STANDARD`）；该修复与验收文档在 `8803516` 一并提交。两次提交的产品代码与 `WordTools.dll` 完全相同（`45a1b671…`），矩阵证据 JSON 中 `git_status_clean=false` 如实反映了这一点 |
 | Word 版本与位数 | `16.0.14334.20848`（`C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE`，x64） |
 | Windows 版本 | Windows 11 家庭版 中文版，build 26200，64 位 |
 | `WordTools.dll` SHA-256 | `45a1b671b63a7d768ed40a483850c4263cfb17b69099a041ec8f2a30a50549c6` |
@@ -29,6 +29,11 @@
 `WordTools.dll` `45a1b671…`。`WordTools.csproj` 开启了 `<Deterministic>true</Deterministic>`，
 产品 DLL 重建后 SHA-256 保持不变；三个 E2E 宿主 exe 每次重建都会因 PE 头时间戳而改变
 （G-04 记录了重建时刻值，G-06 矩阵运行时空闲重建导致 `BatchInsertE2E.exe` 变为上表值，属预期）。
+
+**时间线澄清（避免把文档提交当成产品变更）：** Task 8 期间发现 `automation/lib/e2e_tiers.py` 的
+`BATCH_STANDARD` 漏注册四个新用例，导致 `--e2e-tier standard` 静默跳过它们。该修复先在工作树完成，
+再以修复后的档位运行 G-06（43 例）；它不属于产品代码，`WordTools.dll` 哈希不变，
+提交 `8803516` 与验收文档同批落地。
 
 **pytest basetemp 注意：** 本机 `%TEMP%` 的 pytest 目录 ACL 损坏，且 `automation/ps/Matrix.Common.ps1`
 的 `Get-MatrixBuildPlan` 会过滤路径中含 `bin|obj|.git|.pytest_cache` 的源文件——把 basetemp 放在
