@@ -1015,7 +1015,20 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
 - Produces: `TableRowFormatSnapshot.CreateDefaultDescription(TableRowFormatSnapshot imageTemplate)`。
 - Consumes: 已有图片行格式模板、普通描述居中规则和 `PlannedRowKind.DescriptionRow`。
 
-- [ ] **Step 1: 把现有拒绝测试改成默认插行测试**
+- [x] **Step 1: 把现有拒绝测试改成默认插行测试**
+
+  证据（提交 `bab6dcf`）：`WordTools.Tests/BatchInsertPlannerTests.cs`
+  新增 `Continuation_with_description_inserts_default_description_row_when_missing`
+  （断言计划成功、存在 `DescriptionRow` 且 `BeforeRowIndex == 目标行 + 1`、不再出现
+  `TARGET_DESCRIPTION_ROW_MISSING`、目标行描述写进新描述行且不写到新图片行）；
+  原 `Continuation_rejects_when_the_row_after_the_target_is_an_image_row` 改为
+  `Continuation_inserts_default_description_row_when_the_next_row_is_an_image_row`
+  （候选行是图片行时同样新建默认描述行，描述只落在新描述行上）。
+
+  ```csharp
+  [Fact]
+  public void Continuation_with_description_inserts_default_description_row_when_missing()
+  ```
 
 ```csharp
 [Fact]
@@ -1077,32 +1090,59 @@ internal static TableRowFormatSnapshot CreateDefaultDescription(
 
 该快照只复用安全的边距/底纹；描述行固定自动高度和水平居中，不复制标题、文本、域或受保护对象。
 
-- [ ] **Step 4: 执行器选择模板**
+- [x] **Step 4: 执行器选择模板**
 
-```csharp
-descriptionRowTemplate = hasCompatibleDescriptionRow
-    ? TableRowFormatService.Capture(existingDescriptionRow)
-    : TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate);
-```
+  证据（提交 `bab6dcf`）：`BatchInsertContinuationExecutor` 用
+  `InsertsDefaultDescriptionRow(plan, targetRow)`（批次第一个动作是
+  `DescriptionRow` 且 `BeforeRowIndex == targetRow + 1`）区分两种情况：
+  复用既有描述行时仍 `TableRowFormatService.Capture(table.Rows[targetRow + 1])`，
+  新建默认描述行时改用 `TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate)`
+  并且**不读取**那一行（它是普通下游内容）。两种模板的 `Captured` 都为 false 时返回失败，
+  由协调器的恢复会话整次回滚。插入点也改为 `plan.RowInsertions[0].BeforeRowIndex`。
 
-模板捕获或应用失败必须触发接续整次回滚。
+  ```csharp
+  descriptionRowTemplate = hasCompatibleDescriptionRow
+      ? TableRowFormatService.Capture(existingDescriptionRow)
+      : TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate);
+  ```
 
-- [ ] **Step 5: 增加真实 Word 场景**
+  模板捕获或应用失败必须触发接续整次回滚。
 
-增加：标题紧邻图片行、下一行是普通下游文字、没有描述行但开启文件名描述。验证：新描述行插在正确位置、居中、自动高度；标题/下游内容/格式/相对顺序不变；失败注入后完整恢复。
+- [x] **Step 5: 增加真实 Word 场景**
 
-- [ ] **Step 6: 验证和提交**
+  证据（提交 `bab6dcf`，DLL `1c217215…`）：
+  `& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-CONT-DESC-DEFAULT;AC-CONT-DESC-DEFAULT-ROLLBACK" -SkipBuild`
+  → exit 0、`batch.pass=true`。
+
+  | 用例 | 夹具 | 实测 |
+  |---|---|---|
+  | `AC-CONT-DESC-DEFAULT` | 第 1 行是图片行，第 2 行是普通下游文字（`下游文字-A`/`下游文字-B`），第 3 行为 `下游文字-C`，无描述行，开启文件名描述 | `shapes=2`（1 既有 + 1 新）、`success=1`；新描述行文本 `01`、`centered=true`、`auto_height=true`；原下游文字整体下移到第 3 行且逐行一致（`cont_downstream_preserved=true`）；高风险确认已询问 |
+  | `AC-CONT-DESC-DEFAULT-ROLLBACK` | 同上，但第 2 个文件被独占锁挡住（执行期插入失败注入） | `shapes=1`（回到执行前）、`success=0`、`cont_rollback_verified=true`、`cont_rollback_notified=true`，提示「本次接续失败。文档已恢复到执行前的状态。」 |
+
+  **失败注入方式说明**：先尝试写入一个「扩展名为 .jpg 但不是图片」的文件，
+  结果 Word 仍会插入一个占位图形（用例变成成功路径）；因此改为对副本持有
+  `FileShare.None` 独占句柄，Word 无法读取该文件，插入必然失败。夹具在用例结束后释放。
+  该路径下 `InsertImageFast` 返回的错误文本是「插入异常: 未将对象引用设置到对象的实例。」
+  而不是更具体的共享冲突信息——属于诊断文案质量问题，记录但不阻断本任务。
+
+- [x] **Step 6: 验证和提交**
+
+  证据（提交 `bab6dcf`，DLL SHA-256 `1c2172158ae777731c3f444be7931a5661cb27d8188c6abf4ea60b5cf9f0b831`）：
+  `dotnet test ... --filter "FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~TableRowFormat"`
+  → 72 passed / 0 failed；全量 `dotnet test` → 437 passed / 0 failed；
+  同 SHA 标准层 `python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 43 用例矩阵 1 passed（exit 0，已含两个新用例）；`python -m pytest -q` → 275 passed（exit 0）。
+  与计划清单的差异：`PlannedRowInsertion.cs` 与 `TableRowFormatService.cs` 未改动
+  （插入点已由既有 `BeforeRowIndex` 表达，格式应用无需变化）；
+  `automation/lib/e2e_tiers.py`、`automation/lib/expectations.py` 需要同步登记新用例（已改）。
+
+  ```powershell
+  git commit -m "fix: insert a safe default continuation description row"
+  ```
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~TableRowFormat"
 & automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-CONT-DESC-DEFAULT;AC-CONT-DESC-DEFAULT-ROLLBACK" -SkipBuild
-```
-
-Expected: 两个真实 Word 用例 PASS，前后下游指纹符合预期。
-
-```powershell
-git add WordTools/Services/BatchInsert/Planning/BatchInsertPlanner.cs WordTools/Services/BatchInsert/Planning/PlannedRowInsertion.cs WordTools/Services/BatchInsert/BatchInsertContinuationExecutor.cs WordTools/Services/Tables/TableRowFormatSnapshot.cs WordTools/Services/Tables/TableRowFormatService.cs WordTools.Tests/BatchInsertPlannerTests.cs automation/dotnet/BatchInsertE2E/Program.cs
-git commit -m "fix: insert a safe default continuation description row"
 ```
 
 ---

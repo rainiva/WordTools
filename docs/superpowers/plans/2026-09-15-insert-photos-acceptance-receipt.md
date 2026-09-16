@@ -133,6 +133,30 @@ python -m pytest -q                                                        # 275
 `InsertDescriptionRow` / `InsertFileNameDescriptionRow` 不再自行调整列数，
 列数后置条件由计划里的 `AddColumns` 动作（经 `TableStructureService.TryEnsureColumns`）满足。
 
+### 2.0c 发布阻断修复计划 Phase 2 Task 2.2：缺少描述行的默认描述样式（2026-09-16，提交 `bab6dcf`）
+
+同一 SHA（DLL SHA-256 `1c2172158ae777731c3f444be7931a5661cb27d8188c6abf4ea60b5cf9f0b831`）：
+
+```powershell
+dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~TableRowFormat"  # 72 passed
+dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore                        # 437 passed / 0 failed
+& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-CONT-DESC-DEFAULT;AC-CONT-DESC-DEFAULT-ROLLBACK" -SkipBuild  # exit 0
+python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration             # 43 用例矩阵 1 passed
+python -m pytest -q                                                                              # 275 passed
+```
+
+| 用例 | 实测 |
+|---|---|
+| `AC-CONT-DESC-DEFAULT` | 图片行下方是普通下游文字且缺少描述行时，新建默认描述行：文本 `01`、水平居中、行高自动；原下游文字整体下移一行且逐行一致；不再出现 `TARGET_DESCRIPTION_ROW_MISSING` |
+| `AC-CONT-DESC-DEFAULT-ROLLBACK` | 执行期插入失败（独占锁夹具）后整次恢复：形状数/行数/下游内容全部回到执行前，提示「本次接续失败。文档已恢复到执行前的状态。」 |
+
+**行为变化**：接续模式此前在缺少描述行时直接拒绝整次操作；现在会新建一条默认描述行并让下游整体下移。
+判定规则不再使用「没有图片就算描述行」的宽松判断，而是：候选行含图片/合并/不可读/受保护对象，
+或本次将写入的列已有内容时 → 新建默认描述行；只有全空且前置列不会错位时才复用。
+
+**记录一处诊断文案问题（不阻断）**：该失败路径下 `InsertImageFast` 返回的错误文本是
+「插入异常: 未将对象引用设置到对象的实例。」，而不是更具体的文件读取失败信息。
+
 ### 2.1 单元测试（Task 4.1 Step 1）
 
 ```powershell
