@@ -115,6 +115,9 @@
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertPreparedRun.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertPlanPreparationService.cs" />
+    <Compile Include="Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertTarget.cs" />
@@ -128,12 +131,14 @@
     <Compile Include="Services\BatchInsert\Planning\BatchInsertPlanResult.cs" />
     <Compile Include="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
-    <Compile Include="Services\BatchInsert\BatchInsertExecutor.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContinuationExecutor.cs" />
+    <Compile Include="Services\BatchInsert\IBatchInsertNormalPlanActions.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertNormalExecutor.cs" />
+    <Compile Include="Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRiskSummary.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertStatusReporter.cs" />

@@ -1,0 +1,644 @@
+using System;
+using System.Diagnostics;
+using Microsoft.Office.Interop.Word;
+using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
+using WordTools.Services.BatchInsert.Planning;
+using WordTools.Services.Tables;
+
+namespace WordTools.Services
+{
+    /// <summary>
+    /// <see cref="IBatchInsertNormalPlanActions"/> 的唯一 COM 实现（发布阻断修复计划 Task 1.2）。
+    ///
+    /// 约束：
+    /// - 不搜索「下一个可覆盖行」：每个目标坐标都来自计划；
+    /// - 不自行决定列数：加列只能是计划里的 <see cref="PlannedTableMutationKind.AddColumns"/>；
+    /// - 行供给由「计划最大行号」推导，属于计划动作的延伸，不是执行期搜索；
+    /// - 单文件插图失败只记入失败列表并继续；结构/坐标/后置条件失败一律 fatal。
+    ///
+    /// 该类型依赖 Office interop 与表格服务，因此单独成文件，不进入纯策略测试工程。
+    /// </summary>
+    internal sealed class WordBatchInsertNormalPlanActions : IBatchInsertNormalPlanActions
+    {
+        private readonly IWordApplicationContext _appContext;
+        private readonly IProgressReporter _progressReporter;
+        private readonly EscapeKeyMonitor _escapeMonitor;
+        private readonly BatchInsertMemoryManager _memoryManager;
+        private readonly BatchInsertStatusReporter _statusReporter;
+
+        private int _statusBarUpdateInterval = 1;
+        private int _memoryCleanInterval = 50;
+        private InsertionPerformanceDiagnostics _activeDiagnostics;
+
+        /// <summary>计划内的图片写入失败数（不含文件预检失败），用于后置条件核对。</summary>
+        private int _plannedImageFailures;
+
+        internal WordBatchInsertNormalPlanActions(
+            IWordApplicationContext appContext,
+            IProgressReporter progressReporter,
+            EscapeKeyMonitor escapeMonitor)
+        {
+            _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
+            _progressReporter = progressReporter;
+            _escapeMonitor = escapeMonitor ?? throw new ArgumentNullException(nameof(escapeMonitor));
+            _memoryManager = new BatchInsertMemoryManager(_appContext);
+            _statusReporter = new BatchInsertStatusReporter(_progressReporter);
+        }
+
+        // ------------------------------------------------------------ 结构
+
+        public bool ExecuteStructure(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            Configure(context);
+            var table = context.Table;
+            var options = context.Request.Options;
+
+            for (var index = 0; index < plan.TableMutations.Count; index++)
+            {
+                var mutation = plan.TableMutations[index];
+                switch (mutation.Kind)
+                {
+                    case PlannedTableMutationKind.AddColumns:
+                    {
+                        TableStructureChangeResult result;
+                        if (!TableStructureService.TryEnsureColumns(
+                            table,
+                            plan.RequiredColumnCount,
+                            autoExpansionValidated: plan.RequiresColumnExpansion,
+                            complexStructure: false,
+                            out result))
+                        {
+                            error = result != null ? result.Message : "自动加列失败，已停止且未继续写入。";
+                            return false;
+                        }
+
+                        break;
+                    }
+
+                    case PlannedTableMutationKind.FixColumnWidth:
+                        TableService.SetTableFixedColumnWidth(table);
+                        if (!TableService.IsTableFixedColumnWidth(table))
+                        {
+                            error = "无法将表格切换为固定列宽，已停止以避免后续布局漂移。";
+                            return false;
+                        }
+
+                        break;
+
+                    case PlannedTableMutationKind.ClearNumbering:
+                        if (!TryClearNumbering(context, mutation.RowIndex))
+                        {
+                            // 与历史行为一致：撤销记录无法开始时只记录失败，不阻断整次插入。
+                            context.NumberingResult.RecordFailure("无法开始编号撤销记录，已跳过起始行编号清理。");
+                        }
+
+                        break;
+
+                    case PlannedTableMutationKind.PreAllocateRows:
+                    case PlannedTableMutationKind.CreateTitleRow:
+                        // 行供给与标题行写在 EnsurePlannedRows / WriteTitleRows 里统一完成，
+                        // 原因：行数必须一次算清（计划最大行号），标题行还要与请求分组配对。
+                        break;
+                }
+            }
+
+            if (!EnsurePlannedRows(table, plan, out error))
+            {
+                return false;
+            }
+
+            if (!WriteTitleRows(context, plan, out error))
+            {
+                return false;
+            }
+
+            context.BatchContext.ClearRowAvailability();
+            return true;
+        }
+
+        private static bool TryClearNumbering(BatchInsertContext context, int rowIndex)
+        {
+            var options = context.Request.Options;
+            if (options.NeedAutoNumbering && context.NumberingUndoSession != null)
+            {
+                string startError;
+                if (!context.NumberingUndoSession.BeforeNumberingWrite(out startError))
+                {
+                    return false;
+                }
+            }
+
+            TableNumberingService.ClearTableNumbering(context.Table, rowIndex);
+            return true;
+        }
+
+        /// <summary>
+        /// 行供给：把表格扩到「计划用到的最大行号」。
+        /// 这是普通模式下唯一允许的自动加行路径，行号来自计划坐标而不是执行期搜索；
+        /// 已存在的行不增不减，因此不会移动下游内容。
+        /// </summary>
+        private static bool EnsurePlannedRows(Table table, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            var required = MaxPlannedRow(plan);
+            if (required < 1)
+            {
+                return true;
+            }
+
+            int before;
+            try
+            {
+                before = table.Rows.Count;
+            }
+            catch (Exception ex)
+            {
+                error = "无法读取表格行数：" + ex.Message;
+                return false;
+            }
+
+            if (before >= required)
+            {
+                return true;
+            }
+
+            TableStructureChangeResult result;
+            if (!TableStructureService.TryInsertRowsBefore(table, before + 1, required - before, out result))
+            {
+                error = result != null ? result.Message : "无法按计划扩展表格行数。";
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 标题行：计划只携带坐标，标题文本按「请求中 CreateTitleRow 的分组顺序」配对，
+        /// 与计划器的生成顺序完全一致（两边都跳过没有文件的分组）。
+        /// </summary>
+        private static bool WriteTitleRows(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            var groups = context.Request.Groups;
+            var table = context.Table;
+            var groupCursor = 0;
+
+            for (var index = 0; index < plan.TableMutations.Count; index++)
+            {
+                var mutation = plan.TableMutations[index];
+                if (mutation.Kind != PlannedTableMutationKind.CreateTitleRow)
+                {
+                    continue;
+                }
+
+                string title = null;
+                while (groupCursor < groups.Count)
+                {
+                    var group = groups[groupCursor++];
+                    if (group == null || group.Files == null || group.Files.Length == 0 || !group.CreateTitleRow)
+                    {
+                        continue;
+                    }
+
+                    title = group.Title;
+                    break;
+                }
+
+                if (title == null)
+                {
+                    error = "计划中的标题行没有可配对的分组，已停止以避免写出错误标题。";
+                    return false;
+                }
+
+                var rowIndex = mutation.RowIndex;
+                TableService.CreateTitleRow(table, ref rowIndex, title, context.Request.Options.ImagesPerRow);
+
+                // 标题行必须正好落在计划坐标上：CreateTitleRow 在目标行非空时会自行挪行，
+                // 那意味着计划坐标已经失效，此时必须 fatal 而不是继续写。
+                if (rowIndex != mutation.RowIndex + 1)
+                {
+                    error = string.Format(
+                        "第 {0} 行标题行未落在计划坐标上（执行后指向第 {1} 行），已停止。",
+                        mutation.RowIndex,
+                        rowIndex);
+                    return false;
+                }
+
+                string written;
+                try
+                {
+                    written = TableService.CleanCellText(table.Cell(mutation.RowIndex, 1).Range.Text);
+                }
+                catch (Exception ex)
+                {
+                    error = string.Format("无法复核第 {0} 行标题行：{1}", mutation.RowIndex, ex.Message);
+                    return false;
+                }
+
+                if (!string.Equals(written, TableService.CleanCellText(title), StringComparison.Ordinal))
+                {
+                    error = string.Format(
+                        "第 {0} 行标题写入后置条件不满足：期望 [{1}]，实际 [{2}]。",
+                        mutation.RowIndex,
+                        title,
+                        written);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static int MaxPlannedRow(BatchInsertPlan plan)
+        {
+            var max = 0;
+            for (var index = 0; index < plan.Images.Count; index++)
+            {
+                max = Math.Max(max, plan.Images[index].RowIndex);
+            }
+
+            for (var index = 0; index < plan.Descriptions.Count; index++)
+            {
+                max = Math.Max(max, plan.Descriptions[index].RowIndex);
+            }
+
+            for (var index = 0; index < plan.Numberings.Count; index++)
+            {
+                max = Math.Max(max, plan.Numberings[index].RowIndex);
+            }
+
+            for (var index = 0; index < plan.NaWrites.Count; index++)
+            {
+                max = Math.Max(max, plan.NaWrites[index].RowIndex);
+            }
+
+            for (var index = 0; index < plan.TableMutations.Count; index++)
+            {
+                max = Math.Max(max, plan.TableMutations[index].RowIndex);
+            }
+
+            return max;
+        }
+
+        // ------------------------------------------------------------ 目标格准备
+
+        public bool PrepareTargets(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            Configure(context);
+            var table = context.Table;
+
+            for (var index = 0; index < plan.Images.Count; index++)
+            {
+                var placement = plan.Images[index];
+                var snapshot = TableCellInspector.InspectCell(table, placement.RowIndex, placement.ColumnIndex);
+                if (snapshot.IsProtectedObject)
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列在计划后变为受保护内容（{2}），已停止以避免覆盖用户内容。",
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        snapshot.Kind);
+                    return false;
+                }
+
+                Cell cell;
+                try
+                {
+                    cell = table.Cell(placement.RowIndex, placement.ColumnIndex);
+                }
+                catch (Exception ex)
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列无法访问：{2}", placement.RowIndex, placement.ColumnIndex, ex.Message);
+                    return false;
+                }
+
+                if (!TryPreparePlannedTargetCell(cell, snapshot))
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列无法按计划清理（当前为 {2}），已停止以避免覆盖内容。",
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        snapshot.Kind);
+                    return false;
+                }
+
+                if (snapshot.HasImage)
+                {
+                    BatchInsertExecutorHelpers.AddOverwriteWarning(
+                        context.OverwriteWarnings,
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        ImageCellAvailability.OverwriteImage);
+                }
+                else if (snapshot.Kind == TableCellContentKind.Text
+                    || snapshot.Kind == TableCellContentKind.Field
+                    || snapshot.IsPureNaPlaceholder)
+                {
+                    BatchInsertExecutorHelpers.AddOverwriteWarning(
+                        context.OverwriteWarnings,
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        ImageCellAvailability.OverwriteText);
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 普通模式的覆盖语义：允许覆盖已有文本、域与图片，但绝不放行受保护对象。
+        ///
+        /// 纯文本 N/A 占位在这里按「可覆盖内容」处理，而不是按接续模式的「专用占位清理」处理：
+        /// 上一轮奇数张图片会在行尾留下 N/A，用户在同一行再次插入时必须仍能覆盖它，
+        /// 否则普通插入会因为自己上一轮写下的占位而失败。
+        /// </summary>
+        private static bool TryPreparePlannedTargetCell(Cell cell, TableCellSnapshot snapshot)
+        {
+            return snapshot.IsPureNaPlaceholder
+                ? TableService.PrepareCellForReplacement(
+                    cell, snapshot, allowNaPlaceholder: true, allowLegacyOverwrite: true)
+                : TableService.PrepareCellForReplacement(
+                    cell, snapshot, allowNaPlaceholder: false, allowLegacyOverwrite: true);
+        }
+
+        // ------------------------------------------------------------ 图片
+
+        public void ExecuteImages(BatchInsertContext context, BatchInsertPlan plan)
+        {
+            Configure(context);
+            _plannedImageFailures = 0;
+
+            var table = context.Table;
+            var options = context.Request.Options;
+
+            for (var index = 0; index < plan.Images.Count; index++)
+            {
+                if (_escapeMonitor.ShouldCancel(_progressReporter))
+                {
+                    // 普通模式取消语义是 PreserveCompleted：已经写入的图片与结构变化全部保留。
+                    break;
+                }
+
+                var placement = plan.Images[index];
+                var fileName = FileService.GetFileName(placement.FilePath);
+
+                if (_statusBarUpdateInterval > 0
+                    && context.ProcessedCount % _statusBarUpdateInterval == 0)
+                {
+                    _statusReporter.Update(
+                        context.ProcessedCount, context.TotalFiles, fileName, context.StartTime, _activeDiagnostics);
+                    _appContext.DoEvents();
+                }
+
+                var inserted = false;
+                string insertError = null;
+                try
+                {
+                    inserted = ImageService.InsertImageFast(
+                        table.Cell(placement.RowIndex, placement.ColumnIndex),
+                        placement.FilePath,
+                        out insertError,
+                        options.MinHeight,
+                        context.BatchContext);
+                }
+                catch (Exception ex)
+                {
+                    insertError = InsertionErrorClassifier.Classify(ex);
+                }
+
+                if (inserted)
+                {
+                    context.BatchContext.ClearRowAvailability();
+                    context.SuccessCount++;
+                    context.RowIndex = placement.RowIndex;
+                }
+                else
+                {
+                    // RecoverableFileFailure：单文件失败不触发整批回滚，记录后继续下一张。
+                    _plannedImageFailures++;
+                    context.FailCount++;
+                    context.FailedFiles.Add((fileName, insertError ?? "未知错误"));
+                }
+
+                context.ProcessedCount++;
+                if (_memoryCleanInterval > 0 && context.ProcessedCount % _memoryCleanInterval == 0)
+                {
+                    _memoryManager.MaybeCollect(context.ProcessedCount);
+                }
+            }
+
+            context.RowIndex = Math.Max(context.RowIndex, MaxPlannedRow(plan));
+            context.BatchContext.ClearRowAvailability();
+        }
+
+        // ------------------------------------------------------------ 描述 / 编号 / N/A
+
+        public bool WriteDescriptions(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            Configure(context);
+            if (plan.Descriptions.Count == 0)
+            {
+                return true;
+            }
+
+            var table = context.Table;
+            var watch = Stopwatch.StartNew();
+            for (var index = 0; index < plan.Descriptions.Count; index++)
+            {
+                var write = plan.Descriptions[index];
+                try
+                {
+                    var cell = table.Cell(write.RowIndex, write.ColumnIndex);
+                    cell.Range.Text = write.Value;
+                    cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                    cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
+                }
+                catch (Exception ex)
+                {
+                    error = string.Format(
+                        "写入第 {0} 行第 {1} 列描述失败：{2}", write.RowIndex, write.ColumnIndex, ex.Message);
+                    return false;
+                }
+            }
+
+            watch.Stop();
+            context.Diagnostics.RecordDescriptionWrite(watch.ElapsedMilliseconds);
+            context.BatchContext.ClearRowAvailability();
+            return true;
+        }
+
+        public bool WriteNumbering(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            Configure(context);
+            if (plan.Numberings.Count == 0)
+            {
+                return true;
+            }
+
+            var table = context.Table;
+            var options = context.Request.Options;
+            Document document = null;
+            try
+            {
+                document = table.Range.Document;
+            }
+            catch (Exception ex)
+            {
+                BatchInsertExecutorHelpers.SafeIgnore(ex, "获取表格文档失败");
+            }
+
+            var undoSessionNeeded = options.NeedAutoNumbering && context.NumberingUndoSession != null;
+            var undoReady = false;
+            string undoStartError = null;
+            if (undoSessionNeeded)
+            {
+                undoReady = context.NumberingUndoSession.BeforeNumberingWrite(out undoStartError);
+            }
+
+            for (var index = 0; index < plan.Numberings.Count; index++)
+            {
+                var write = plan.Numberings[index];
+                if (undoSessionNeeded && !undoReady)
+                {
+                    context.NumberingResult.RecordFailure(string.Format(
+                        "第 {0} 行第 {1} 列：无法开始编号撤销记录：{2}",
+                        write.RowIndex,
+                        write.ColumnIndex,
+                        undoStartError ?? "未知错误"));
+                    context.CurrentNumber++;
+                    continue;
+                }
+
+                string numberingError;
+                if (!BatchInsertExecutorHelpers.ApplyCellNumbering(
+                    table,
+                    write.RowIndex,
+                    write.ColumnIndex,
+                    document,
+                    options.UseNativeNumbering,
+                    context.NumberAlignment,
+                    context.CurrentNumber,
+                    options.NumberPosition,
+                    out numberingError))
+                {
+                    context.NumberingResult.RecordFailure(string.Format(
+                        "第 {0} 行第 {1} 列：{2}",
+                        write.RowIndex,
+                        write.ColumnIndex,
+                        numberingError ?? "插入编号失败"));
+                }
+                else
+                {
+                    context.NumberingResult.RecordSuccess();
+                }
+
+                context.CurrentNumber++;
+            }
+
+            return true;
+        }
+
+        public bool WriteNaPlaceholders(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            Configure(context);
+            if (plan.NaWrites.Count == 0)
+            {
+                return true;
+            }
+
+            var table = context.Table;
+            for (var index = 0; index < plan.NaWrites.Count; index++)
+            {
+                var write = plan.NaWrites[index];
+                TableService.FillEmptyCellsWithNA(table, write.RowIndex, write.ColumnIndex, write.ColumnIndex);
+            }
+
+            // 后置条件：占位文本必须与计划一致，否则视为坐标或结构已经漂移。
+            for (var index = 0; index < plan.NaWrites.Count; index++)
+            {
+                var write = plan.NaWrites[index];
+                string actual;
+                try
+                {
+                    actual = TableService.CleanCellText(table.Cell(write.RowIndex, write.ColumnIndex).Range.Text);
+                }
+                catch (Exception ex)
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列 N/A 占位写入后无法复核：{2}", write.RowIndex, write.ColumnIndex, ex.Message);
+                    return false;
+                }
+
+                if (!string.Equals(actual, write.Value, StringComparison.Ordinal))
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列 N/A 占位后置条件不满足：期望 [{2}]，实际 [{3}]。",
+                        write.RowIndex,
+                        write.ColumnIndex,
+                        write.Value,
+                        actual);
+                    return false;
+                }
+            }
+
+            context.BatchContext.ClearRowAvailability();
+            return true;
+        }
+
+        // ------------------------------------------------------------ 后置条件
+
+        public bool VerifyPostconditions(BatchInsertContext context, BatchInsertPreparedRun prepared, out string error)
+        {
+            error = null;
+            var plan = prepared.Plan;
+
+            int columns;
+            try
+            {
+                columns = context.Table.Columns.Count;
+            }
+            catch (Exception ex)
+            {
+                error = "无法读取表格列数以完成后置条件校验：" + ex.Message;
+                return false;
+            }
+
+            if (columns != plan.RequiredColumnCount)
+            {
+                error = string.Format(
+                    "后置条件失败：期望 {0} 列，实际 {1} 列。", plan.RequiredColumnCount, columns);
+                return false;
+            }
+
+            // 取消属于 PreserveCompleted：已写内容全部保留，因此不核对覆盖率。
+            if (!_escapeMonitor.IsCancelled
+                && context.SuccessCount + _plannedImageFailures != plan.Images.Count)
+            {
+                error = string.Format(
+                    "后置条件失败：计划写入 {0} 张图片，实际成功 {1} 张、失败 {2} 张。",
+                    plan.Images.Count,
+                    context.SuccessCount,
+                    _plannedImageFailures);
+                return false;
+            }
+
+            return true;
+        }
+
+        private void Configure(BatchInsertContext context)
+        {
+            _statusBarUpdateInterval = context.StatusBarUpdateInterval;
+            _memoryCleanInterval = context.MemoryCleanInterval;
+            _activeDiagnostics = context.Diagnostics;
+            _memoryManager.MemoryCleanInterval = context.MemoryCleanInterval;
+            _memoryManager.FullGcInterval = context.FullGcInterval;
+        }
+    }
+}

@@ -35,6 +35,7 @@ namespace WordTools.Services.BatchInsert.Planning
             BatchInsertTargetIdentity target,
             IReadOnlyList<TableRowSnapshot> rows,
             IReadOnlyList<BatchInsertPlanningGroup> groups,
+            int tableColumnCount,
             bool tableUsesFixedColumnWidth,
             bool autoColumnExpansionValidated,
             bool isFolderMode = false)
@@ -43,6 +44,7 @@ namespace WordTools.Services.BatchInsert.Planning
             Target = target ?? throw new ArgumentNullException(nameof(target));
             Rows = rows ?? throw new ArgumentNullException(nameof(rows));
             Groups = groups ?? throw new ArgumentNullException(nameof(groups));
+            TableColumnCount = tableColumnCount;
             TableUsesFixedColumnWidth = tableUsesFixedColumnWidth;
             AutoColumnExpansionValidated = autoColumnExpansionValidated;
             IsFolderMode = isFolderMode;
@@ -59,6 +61,13 @@ namespace WordTools.Services.BatchInsert.Planning
         public IReadOnlyList<TableRowSnapshot> Rows { get; }
 
         public IReadOnlyList<BatchInsertPlanningGroup> Groups { get; }
+
+        /// <summary>
+        /// 目标表格的真实列数。
+        /// 不能从 <see cref="Rows"/> 推导：行快照按「每行图片数」截取，
+        /// 少了列的行会以 Unreadable 占位补齐，用它判断列数会把 2 列表误判成 4 列。
+        /// </summary>
+        public int TableColumnCount { get; }
 
         /// <summary>表格当前是否已是固定列宽策略（决定是否需要 FixColumnWidth 动作）。</summary>
         public bool TableUsesFixedColumnWidth { get; }
@@ -484,9 +493,12 @@ namespace WordTools.Services.BatchInsert.Planning
             requiresExpansion = false;
 
             int required = input.Options.ImagesPerRow;
-            int actual = input.Rows.Count > 0 && input.Rows[0] != null
-                ? input.Rows[0].ColumnCount
-                : required;
+            int actual = input.TableColumnCount;
+            if (actual < 1)
+            {
+                // 列数未知时不得猜测；按列数不匹配拒绝，绝不落入「加列」分支。
+                return BatchInsertPlanResult.Reject(BatchInsertRejectionCode.ColumnCountMismatch);
+            }
 
             if (actual > required)
             {

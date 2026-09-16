@@ -96,6 +96,7 @@ namespace WordTools.Tests
                 Target(2, 1),
                 rows,
                 groups,
+                tableColumnCount: columnCount,
                 tableUsesFixedColumnWidth: fixedColumnWidth,
                 autoColumnExpansionValidated: autoExpansion);
         }
@@ -144,6 +145,7 @@ namespace WordTools.Tests
                 Target(targetRow.RowIndex, startColumn),
                 rows,
                 groups,
+                tableColumnCount: columnCount,
                 tableUsesFixedColumnWidth: true,
                 autoColumnExpansionValidated: false);
         }
@@ -270,7 +272,7 @@ namespace WordTools.Tests
             var options = BatchInsertOptions.Create(
                 2, false, 30f, BatchDescriptionMode.FileName, removeFilenameNumberPrefix: true);
             var input = new BatchInsertPlanningInput(
-                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 2) }, groups, true, false);
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 2) }, groups, 2, true, false);
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
@@ -290,7 +292,7 @@ namespace WordTools.Tests
             var options = BatchInsertOptions.Create(
                 3, false, 30f, BatchDescriptionMode.FileName, needAutoNumbering: true);
             var input = new BatchInsertPlanningInput(
-                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 3) }, groups, true, false);
+                options, Target(2, 1), new List<TableRowSnapshot> { EmptyRow(2, 3) }, groups, 3, true, false);
 
             var result = BatchInsertPlanner.CreatePlan(input);
 
@@ -337,6 +339,7 @@ namespace WordTools.Tests
                 folderInput.Target,
                 folderInput.Rows,
                 folderInput.Groups,
+                folderInput.TableColumnCount,
                 folderInput.TableUsesFixedColumnWidth,
                 folderInput.AutoColumnExpansionValidated,
                 isFolderMode: true));
@@ -392,6 +395,55 @@ namespace WordTools.Tests
             var alreadyFixed = BatchInsertPlanner.CreatePlan(NormalInput(2, 2, 2, fixedColumnWidth: true));
             Assert.True(alreadyFixed.IsSuccess);
             Assert.False(alreadyFixed.Plan.HasMutation(PlannedTableMutationKind.FixColumnWidth));
+        }
+
+        [Fact]
+        public void Table_column_count_drives_policy_not_the_padded_row_snapshot()
+        {
+            // 真实 COM 来源按「每行图片数」截取行快照，表格缺列时该列会以 Unreadable 占位补齐，
+            // 因此快照宽度恒等于 ImagesPerRow。列数策略只能相信 TableColumnCount，
+            // 否则 2 列表 + ImagesPerRow=4 会被误判成「列数已匹配」而放弃加列。
+            var files = new List<string>
+            {
+                @"C:\images\01.jpg", @"C:\images\02.jpg", @"C:\images\03.jpg", @"C:\images\04.jpg",
+            };
+            var groups = new List<BatchInsertPlanningGroup>
+            {
+                new BatchInsertPlanningGroup("root", files, false),
+            };
+            var options = BatchInsertOptions.Create(4, false, 30f, BatchDescriptionMode.None);
+            var paddedRow = Row(
+                2,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Empty,
+                TableCellContentKind.Unreadable,
+                TableCellContentKind.Unreadable);
+
+            var input = new BatchInsertPlanningInput(
+                options,
+                Target(2, 1),
+                new List<TableRowSnapshot> { paddedRow },
+                groups,
+                tableColumnCount: 2,
+                tableUsesFixedColumnWidth: true,
+                autoColumnExpansionValidated: true);
+
+            var result = BatchInsertPlanner.CreatePlan(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.True(result.Plan.RequiresColumnExpansion);
+            Assert.Contains(
+                result.Plan.TableMutations,
+                x => x.Kind == PlannedTableMutationKind.AddColumns && x.Count == 2);
+        }
+
+        [Fact]
+        public void Unknown_table_column_count_is_rejected_instead_of_guessed()
+        {
+            var result = BatchInsertPlanner.CreatePlan(NormalInput(2, 2, columnCount: 0));
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal("COLUMN_COUNT_MISMATCH", result.RejectionCode);
         }
 
         // ------------------------------------------------------------ 无有效文件

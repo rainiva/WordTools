@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using WordTools.Services.Tables;
+
+namespace WordTools.Services.BatchInsert
+{
+    /// <summary>
+    /// <see cref="IBatchInsertPlanPreparationSource"/> 的唯一 COM 实现。
+    ///
+    /// 只读取计划判定需要的行（目标行，以及接续需要描述时的描述行），
+    /// 不遍历整表、不做任何写入；读取失败返回明确错误而不是猜测。
+    ///
+    /// 该类型依赖 Office interop 与表格服务，因此单独成文件，
+    /// 不进入纯策略测试工程（测试注入自己的只读替身）。
+    /// </summary>
+    internal sealed class WordBatchInsertPlanPreparationSource : IBatchInsertPlanPreparationSource
+    {
+        private readonly BatchInsertTarget _target;
+
+        internal WordBatchInsertPlanPreparationSource(BatchInsertTarget target)
+        {
+            _target = target ?? throw new ArgumentNullException(nameof(target));
+        }
+
+        public bool TryRead(
+            BatchInsertTargetIdentity target,
+            BatchInsertOptions options,
+            out BatchInsertPreparationSnapshot snapshot,
+            out string error)
+        {
+            snapshot = null;
+            error = null;
+
+            if (_target.Table == null)
+            {
+                error = "目标表格不可用，未做任何修改。";
+                return false;
+            }
+
+            try
+            {
+                var table = _target.Table;
+                var columnCount = table.Columns.Count;
+                var targetRowIndex = target != null ? target.RowIndex : _target.RowIndex;
+                var descriptionRowIndex = targetRowIndex + 1;
+                var lastRowIndex = options.ContinueFromCursor && options.NeedDescription
+                    ? descriptionRowIndex
+                    : targetRowIndex;
+
+                var rows = new List<TableRowSnapshot>(lastRowIndex);
+                for (var rowIndex = 1; rowIndex <= lastRowIndex; rowIndex++)
+                {
+                    var isTargetRow = rowIndex == targetRowIndex;
+                    var isDescriptionRow = options.ContinueFromCursor
+                        && options.NeedDescription
+                        && rowIndex == descriptionRowIndex;
+
+                    // 计划器按行号索引快照，因此未读取的行用 null 占位，而不是压缩数组。
+                    rows.Add(isTargetRow || isDescriptionRow
+                        ? TableCellInspector.Inspect(table, rowIndex, options.ImagesPerRow)
+                        : null);
+                }
+
+                snapshot = new BatchInsertPreparationSnapshot(
+                    rows,
+                    columnCount,
+                    TableService.IsTableFixedColumnWidth(table));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "无法读取目标行状态，已停止且未做任何修改：" + ex.Message;
+                return false;
+            }
+        }
+    }
+}

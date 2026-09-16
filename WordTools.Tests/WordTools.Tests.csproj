@@ -71,6 +71,10 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertGroup.cs" Link="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertOptions.cs" Link="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertExecutionPolicy.cs" Link="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreparedRun.cs" Link="Services\BatchInsert\BatchInsertPreparedRun.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPlanPreparationService.cs" Link="Services\BatchInsert\BatchInsertPlanPreparationService.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\IBatchInsertNormalPlanActions.cs" Link="Services\BatchInsert\IBatchInsertNormalPlanActions.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNormalExecutor.cs" Link="Services\BatchInsert\BatchInsertNormalExecutor.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRequest.cs" Link="Services\BatchInsert\BatchInsertRequest.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTarget.cs" Link="Services\BatchInsert\BatchInsertTarget.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedKinds.cs" Link="Services\BatchInsert\Planning\PlannedKinds.cs" />

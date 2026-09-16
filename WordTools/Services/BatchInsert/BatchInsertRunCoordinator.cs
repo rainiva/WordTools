@@ -23,7 +23,6 @@ namespace WordTools.Services
         private readonly EscapeKeyMonitor _escapeMonitor;
         private readonly HighPerformanceModeController _perfController;
         private readonly InsertionResultPresenter _resultPresenter;
-        private readonly BatchInsertExecutor _executor;
         private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
         private readonly BatchInsertExecutionPolicy _executionPolicy;
         private int _refreshInterval = 10;
@@ -49,7 +48,6 @@ namespace WordTools.Services
             _escapeMonitor = new EscapeKeyMonitor(appContext);
             _perfController = new HighPerformanceModeController(appContext);
             _resultPresenter = new InsertionResultPresenter(notificationService, failureDetailsPresenter, appContext);
-            _executor = new BatchInsertExecutor(_appContext, _progressReporter, _escapeMonitor);
         }
 
         /// <summary>
@@ -192,73 +190,34 @@ namespace WordTools.Services
                     return;
                 }
 
+                // 普通模式与接续模式共用准备服务（Task 1.2 Step 5）：
+                // 文件校验 → 只读快照 → 纯计划全部发生在首次写入之前。
+                // 结构动作（加列、固定列宽、编号清理、行预分配、标题行）此后只能作为
+                // 计划里的 PlannedTableMutation 被执行器消费，不再散落在协调器里。
+                var preparationService = new BatchInsertPlanPreparationService(
+                    new WordBatchInsertPlanPreparationSource(target));
+                BatchInsertPreparedRun preparedRun;
+                string prepareError;
+                if (!preparationService.TryPrepare(
+                    request, target.Identity, _executionPolicy, out preparedRun, out prepareError))
+                {
+                    benchmarkStatus = "Rejected";
+                    benchmarkError = prepareError;
+                    _notificationService?.ShowWarning(prepareError, "提示");
+                    return;
+                }
+
+                var plan = preparedRun.Plan;
+                t0 = sw.ElapsedMilliseconds;
+                // 编号清理已经进入计划（PlannedTableMutationKind.ClearNumbering），
+                // 因此「初始化」与「清理编号」之间不再有独立的协调器阶段。
+                t1 = t0;
+
                 if (options.NeedAutoNumbering)
                 {
                     numberingUndoSession = new NumberingUndoSession(
                         new WordUndoRecordContext(_appContext.Application));
                 }
-
-                if (folderMode)
-                {
-                    TableService.AdjustTableColumns(tbl, options.ImagesPerRow);
-                }
-
-                if (!TableService.IsTableFixedColumnWidth(tbl))
-                {
-                    TableService.SetTableFixedColumnWidth(tbl);
-                }
-
-                if (!folderMode)
-                {
-                    TableService.AdjustTableColumns(tbl, options.ImagesPerRow);
-                }
-
-                t0 = sw.ElapsedMilliseconds;
-
-                int currentRowCount = tbl.Rows.Count;
-                bool needClearNumbering = false;
-                if (startRow <= currentRowCount)
-                {
-                    try
-                    {
-                        Range checkRange = tbl.Cell(startRow, 1).Range;
-                        checkRange.SetRange(checkRange.Start, checkRange.End - 1);
-                        string text = (checkRange.Text ?? string.Empty)
-                            .Replace("\r", string.Empty)
-                            .Replace("\n", string.Empty)
-                            .Replace("\a", string.Empty)
-                            .Trim();
-                        bool hasContent = !string.IsNullOrEmpty(text);
-                        bool hasPictureMarker = text.IndexOf('\x01') >= 0;
-                        needClearNumbering = hasContent || hasPictureMarker;
-                    }
-                    catch (Exception ex)
-                    {
-                        SafeIgnore(ex, "检测起始行内容失败，保守清理编号");
-                        needClearNumbering = true;
-                    }
-                }
-
-                if (needClearNumbering)
-                {
-                    var canClearNumbering = true;
-                    if (options.NeedAutoNumbering && numberingUndoSession != null
-                        && !numberingUndoSession.BeforeNumberingWrite(out var numberingStartError))
-                    {
-                        numberingResult.RecordFailure("无法开始编号撤销记录：" + numberingStartError);
-                        canClearNumbering = false;
-                    }
-
-                    if (canClearNumbering)
-                    {
-                        TableNumberingService.ClearTableNumbering(tbl, startRow);
-                    }
-                }
-                else
-                {
-                    skippedClear = true;
-                }
-                t1 = sw.ElapsedMilliseconds;
 
                 _refreshInterval = _perfController.GetOptimizedRefreshInterval(totalFiles);
                 _statusBarUpdateInterval = _perfController.GetStatusBarUpdateInterval(totalFiles);
@@ -290,20 +249,8 @@ namespace WordTools.Services
                 t2 = sw.ElapsedMilliseconds;
                 int currentNumber = startNumber;
 
-                if (folderMode)
-                {
-                    ImageService.PreAllocateRows(
-                        tbl,
-                        totalFiles,
-                        options.ImagesPerRow,
-                        options.NeedDescription,
-                        _appContext.Application);
-                    t3 = sw.ElapsedMilliseconds;
-                }
-                else
-                {
-                    t3 = t2;
-                }
+                // 行预分配已经进入计划（PreAllocateRows）；这里不再单独预热表格。
+                t3 = t2;
 
                 executionContext = new BatchInsertContext(
                     request,
@@ -311,7 +258,7 @@ namespace WordTools.Services
                     target.Document,
                     runMode,
                     sourcePath,
-                    totalFiles,
+                    preparedRun.ValidFileCount,
                     startTime,
                     batchContext,
                     numberingUndoSession,
@@ -329,8 +276,28 @@ namespace WordTools.Services
                 executionContext.StatusBarUpdateInterval = _statusBarUpdateInterval;
                 executionContext.MemoryCleanInterval = _memoryCleanInterval;
                 executionContext.FullGcInterval = _fullGcInterval;
-                executionContext.SkippedClearNumbering = skippedClear;
-                _executor.Execute(executionContext);
+                executionContext.SkippedClearNumbering =
+                    !plan.HasMutation(PlannedTableMutationKind.ClearNumbering);
+                // 审计字段与真实执行一致：是否跳过清理只能由计划给出，不能再靠执行期的启发式。
+                skippedClear = executionContext.SkippedClearNumbering;
+                executionContext.FailCount = preparedRun.InvalidFiles.Count;
+                executionContext.FailedFiles.AddRange(preparedRun.InvalidFiles);
+
+                var normalExecutor = new BatchInsertNormalExecutor(
+                    new WordBatchInsertNormalPlanActions(_appContext, _progressReporter, _escapeMonitor));
+
+                bool normalSucceeded;
+                string normalFatalError;
+                try
+                {
+                    normalSucceeded = normalExecutor.Execute(executionContext, preparedRun, out normalFatalError);
+                }
+                catch (Exception ex)
+                {
+                    normalSucceeded = false;
+                    normalFatalError = InsertionErrorClassifier.Classify(ex);
+                }
+
                 currentNumber = executionContext.CurrentNumber;
                 t4 = sw.ElapsedMilliseconds;
 
@@ -338,6 +305,18 @@ namespace WordTools.Services
                     && !numberingUndoSession.TryDispose(out var numberingEndError))
                 {
                     numberingResult.RecordFailure("无法结束编号撤销记录：" + numberingEndError);
+                }
+
+                if (!normalSucceeded)
+                {
+                    benchmarkStatus = "Error";
+                    benchmarkError = normalFatalError;
+                    _progressReporter?.ShowCompletion(
+                        executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
+                    CloseProgressForm();
+                    _notificationService?.ShowError(
+                        string.Format("处理过程中发生错误: {0}", normalFatalError), "错误");
+                    return;
                 }
 
                 if (recoverySession != null)
@@ -545,66 +524,21 @@ namespace WordTools.Services
             var options = request.Options;
             var batchContext = new ImageInsertionBatchContext(new InsertionPerformanceDiagnostics());
 
-            // 1) 文件有效性必须在计划之前完成：没有有效图片时不得产生任何写入。
-            var failedFiles = new List<(string fileName, string errorReason)>();
-            var validFiles = new List<string>();
-            for (int g = 0; g < request.Groups.Count; g++)
-            {
-                var group = request.Groups[g];
-                if (group?.Files == null || group.Files.Length == 0)
-                {
-                    continue;
-                }
-
-                validFiles.AddRange(FileService.BatchValidateImageFiles(group.Files, failedFiles));
-            }
-
-            if (validFiles.Count == 0)
+            // 1)-3) 文件校验 → 只读快照 → 纯计划，统一走准备服务（Task 1.1）：
+            // 准备阶段没有任何写方法可用，因此「计划之前不改文档」由类型保证。
+            var preparationService = new BatchInsertPlanPreparationService(
+                new WordBatchInsertPlanPreparationSource(target));
+            BatchInsertPreparedRun preparedRun;
+            string prepareError;
+            if (!preparationService.TryPrepare(request, target.Identity, _executionPolicy, out preparedRun, out prepareError))
             {
                 benchmarkStatus = "Rejected";
-                _notificationService?.ShowWarning(
-                    "没有可用的图片文件，未做任何修改。", "提示");
+                benchmarkError = prepareError;
+                _notificationService?.ShowWarning(prepareError, "提示");
                 return;
             }
 
-            // 2) 目标行（以及描述行）的只读快照。
-            var rows = new List<TableRowSnapshot>();
-            try
-            {
-                rows.Add(TableCellInspector.Inspect(table, targetRow, options.ImagesPerRow));
-                if (options.NeedDescription)
-                {
-                    rows.Add(TableCellInspector.Inspect(table, targetRow + 1, options.ImagesPerRow));
-                }
-            }
-            catch (Exception ex)
-            {
-                benchmarkStatus = "Rejected";
-                benchmarkError = ex.Message;
-                _notificationService?.ShowWarning(
-                    "无法读取目标行状态，已停止且未做任何修改：" + ex.Message, "提示");
-                return;
-            }
-
-            // 3) 纯计划；失败即拒绝，文档保持原样。
-            var planningInput = new BatchInsertPlanningInput(
-                options,
-                target.Identity,
-                rows,
-                new[] { new BatchInsertPlanningGroup(string.Empty, validFiles, false) },
-                tableUsesFixedColumnWidth: true,
-                autoColumnExpansionValidated: false);
-
-            var planResult = BatchInsertPlanner.CreatePlan(planningInput);
-            if (!planResult.IsSuccess)
-            {
-                benchmarkStatus = "Rejected";
-                benchmarkError = planResult.RejectionCode;
-                _notificationService?.ShowWarning(planResult.Message, "提示");
-                return;
-            }
-
-            var plan = planResult.Plan;
+            var plan = preparedRun.Plan;
 
             // 4) 高风险结构变更必须经确认服务；服务缺失一律拒绝并保持文档不变。
             var riskSummary = BatchInsertRiskSummary.FromPlan(
@@ -654,7 +588,7 @@ namespace WordTools.Services
                 target.Document,
                 "SelectedFiles",
                 sourcePath,
-                validFiles.Count,
+                preparedRun.ValidFileCount,
                 DateTime.Now,
                 batchContext,
                 null,
@@ -669,9 +603,9 @@ namespace WordTools.Services
             executionContext.CurrentNumber = startNumber;
             executionContext.NumberAlignment = alignment;
 
-            int precheckFailed = failedFiles.Count;
+            int precheckFailed = preparedRun.InvalidFiles.Count;
             executionContext.FailCount = precheckFailed;
-            executionContext.FailedFiles.AddRange(failedFiles);
+            executionContext.FailedFiles.AddRange(preparedRun.InvalidFiles);
 
             var executor = new BatchInsertContinuationExecutor(
                 _appContext, _progressReporter, _escapeMonitor);
