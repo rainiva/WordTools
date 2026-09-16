@@ -362,7 +362,12 @@ git commit -m "fix: reject destructive batch column reduction"
 - Produces: `TryPrepare(BatchInsertRequest, BatchInsertTarget, BatchInsertExecutionPolicy, out BatchInsertPreparedRun, out string)`。
 - Consumes: `FileService.BatchValidateImageFiles`、`TableCellInspector`、`BatchInsertPlanner.CreatePlan`。
 
-- [ ] **Step 1: 定义不可变准备结果**
+- [x] **Step 1: 定义不可变准备结果**
+
+  证据（提交 `8765067`）：新增 `WordTools/Services/BatchInsert/BatchInsertPreparedRun.cs`，
+  按计划签名实现 `Plan/Groups/InvalidFiles/OriginalColumnCount/ColumnAction`，
+  并附带只读快照类型 `BatchInsertPreparationSnapshot` 与只读来源端口 `IBatchInsertPlanPreparationSource`
+  （接口里没有任何写方法，因此「准备阶段不改文档」由类型保证，而不是靠约定）。
 
 ```csharp
 internal sealed class BatchInsertPreparedRun
@@ -389,7 +394,13 @@ internal sealed class BatchInsertPreparedRun
 }
 ```
 
-- [ ] **Step 2: 写准备顺序测试**
+- [x] **Step 2: 写准备顺序测试**
+
+  证据（提交 `8765067`）：`WordTools.Tests/BatchInsertPlanPreparationServiceTests.cs` 7 个用例
+  （无有效文件不产生计划且 `ReadCount==0`、4→2 一次读取后拒绝、2→4 在能力开启时计划含 `AddColumns`、
+  能力关闭时拒绝、快照失败不调用 Planner、部分无效文件保留、空目标拒绝），
+  另在 `BatchInsertPlannerTests` 增加 2 个用例覆盖「列数只信 `TableColumnCount`」与「列数未知即拒绝」。
+  命令 `dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore`：431 passed / 0 failed。
 
 测试至少覆盖：无有效文件不产生计划；4→2 在快照后拒绝且无动作；2→4 在能力开启时计划含 `AddColumns`；能力关闭时返回 `COLUMN_COUNT_MISMATCH`；目标快照失败时不调用 Planner。
 
@@ -405,7 +416,13 @@ public void Prepare_2_to_4_emits_add_columns_without_writing()
 }
 ```
 
-- [ ] **Step 3: 实现准备服务**
+- [x] **Step 3: 实现准备服务**
+
+  证据（提交 `8765067`）：`WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs`
+  固定顺序为「校验全部图片文件 → 只读快照 → 构造 `BatchInsertPlanningGroup`/`BatchInsertPlanningInput`
+  → 调用纯计划器」，`autoColumnExpansionValidated` 只来自
+  `BatchInsertExecutionPolicy.AutoColumnExpansionEnabled`；COM 读取实现单独放在
+  `WordBatchInsertPlanPreparationSource.cs`，不进入纯策略测试工程。
 
 顺序固定为：校验全部图片文件 → 只读检查目标表和所需行 → 构造 `BatchInsertPlanningGroup` → 构造 `BatchInsertPlanningInput` → 调用 Planner。任何异常返回明确错误，不修改 Word。
 
@@ -420,11 +437,31 @@ internal bool TryPrepare(
 
 `autoColumnExpansionValidated` 必须来自 `executionPolicy.AutoColumnExpansionEnabled`，不能在调用点散落 `true/false` 字面量。
 
-- [ ] **Step 4: 普通与接续共用准备服务**
+- [x] **Step 4: 普通与接续共用准备服务**
+
+  证据（提交 `8765067`）：`BatchInsertRunCoordinator` 的接续分支删除了重复的文件校验、
+  快照与 `BatchInsertPlanningInput` 构造，改由 `BatchInsertPlanPreparationService.TryPrepare` 产生
+  `BatchInsertPreparedRun`；普通分支在列策略硬拒绝之后、任何写入之前调用同一个服务，
+  并只消费 `preparedRun.Plan`/`ValidFileCount`/`InvalidFiles`，模式差异只剩执行器选择与完成语义。
+  **合并提交说明**：Task 1.1 Step 5 与 Task 1.2 Step 7 计划为两个提交，但两步共同修改
+  `BatchInsertRunCoordinator.cs`，拆分会产生无法编译的中间状态，因此合并为提交 `8765067`。
 
 Coordinator 删除接续分支中重复的文件校验、快照和 PlanningInput 构造；两个模式都先拿到 `BatchInsertPreparedRun`。模式差异只留在执行器选择和完成语义中。
 
-- [ ] **Step 5: 验证纯度和提交**
+- [x] **Step 5: 验证纯度和提交**
+
+  证据（提交 `8765067`）：
+  `dotnet test ... --filter "FullyQualifiedName~BatchInsertPlanPreparationServiceTests|FullyQualifiedName~BatchInsertPlannerTests"`
+  → 78 passed / 0 failed / exit 0；
+  `rg -n "\.Text\s*=|Rows\.Add|Columns\.Add|Columns\[[^]]+\]\.Delete" WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs`
+  → 0 命中（exit 1）。
+  同一提交上的完整层：生产 MSBuild Rebuild Release AnyCPU → 0 error（DLL SHA-256 `88e40200…`）；
+  `dotnet test` 全量 → 431 passed / 0 failed；`pytest tests/test_batch_insert_e2e.py --e2e-tier standard`
+  → 39 用例矩阵 1 passed（exit 0）；`python -m pytest -q` → 252 passed（exit 0）。
+
+  **记录一次未复现的单测失败**：在本提交前的某一次全量 `dotnet test` 中曾出现 1 个失败用例，
+  未捕获到用例名，随后连续 9 次（含与 E2E 矩阵并发的一次）全部 431/431 通过，
+  因此按「未复现的抖动」记录，不据此判定通过；正式验收以提交后同一 SHA 的连跑结果为准。
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertPlanPreparationServiceTests|FullyQualifiedName~BatchInsertPlannerTests"
@@ -455,7 +492,14 @@ git commit -m "refactor: prepare every batch insert before Word writes"
 - Produces: `Execute(BatchInsertContext, BatchInsertPreparedRun, out string fatalError)` 和可替换的 `IBatchInsertNormalPlanActions` 动作边界。
 - Consumes: `BatchInsertPlan` 的 `TableMutations`、`RowInsertions`、`Images`、`Descriptions`、`Numberings`、`NaWrites`。
 
-- [ ] **Step 1: 用记录型动作替身写真实编排顺序测试**
+- [x] **Step 1: 用记录型动作替身写真实编排顺序测试**
+
+  证据（提交 `8765067`）：`WordTools.Tests/BatchInsertNormalExecutorTests.cs`
+  用例 `Execute_orders_structure_before_content` 断言动作顺序为
+  `structure → prepare-targets → images → descriptions → numbering → na-placeholders → postconditions`。
+  上下文夹具说明：`BatchInsertContext` 的公共构造函数在 net8 测试宿主里 JIT 需要 Office PIA
+  （`office.dll`，测试工程不引用），因此夹具只用
+  `RuntimeHelpers.GetUninitializedObject` 创建实例，执行器只把上下文原样转交给替身、不解引用成员。
 
 ```csharp
 [Fact]
@@ -500,7 +544,16 @@ internal interface IBatchInsertNormalPlanActions
 
 `WordBatchInsertNormalPlanActions` 是唯一 COM 实现；测试替身只记录调用并按用例注入成功或失败。这样测试验证的是执行器实际调用顺序和短路行为，而不是与生产代码无关的常量列表。
 
-- [ ] **Step 2: 实现普通执行器骨架**
+- [x] **Step 2: 实现普通执行器骨架**
+
+  证据（提交 `8765067`）：`WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs`
+  与计划骨架一致；短路行为由
+  `Execute_stops_at_the_first_fatal_action`（6 组 `[InlineData]`：structure/prepare-targets/
+  descriptions/numbering/na-placeholders/postconditions）与
+  `Execute_rejects_missing_context_or_plan`、`Executor_requires_an_action_boundary` 覆盖，
+  共 9 个用例全部 PASS。单文件插图失败在 `WordBatchInsertNormalPlanActions.ExecuteImages`
+  内部只记入 `FailedFiles` 并继续，`VerifyPostconditions` 再用
+  `SuccessCount + 计划内图片失败数 == plan.Images.Count` 核对覆盖率（取消时按 PreserveCompleted 跳过）。
 
 ```csharp
 internal sealed class BatchInsertNormalExecutor
@@ -531,7 +584,15 @@ internal sealed class BatchInsertNormalExecutor
 
 `WordBatchInsertNormalPlanActions.ExecuteImages` 只把单文件插图失败记入 `FailedFiles` 并继续；COM 结构异常、目标漂移、计划坐标失效和后置条件失败返回 `false`，由 Coordinator 按 fatal 处理。另写短路测试：任一 fatal 动作返回 false 后，后续动作调用数必须为 0。
 
-- [ ] **Step 3: 只按计划坐标执行**
+- [x] **Step 3: 只按计划坐标执行**
+
+  证据（提交 `8765067`）：
+  `rg -n "FindNextSuitableImageRow|AdjustTableColumns|PreAllocateRows|EnsureRowExists" WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs`
+  唯一命中是 `case PlannedTableMutationKind.PreAllocateRows:`（枚举分支，不是调用）；
+  行供给改为 `TableStructureService.TryInsertRowsBefore`，数量来自计划最大行号（`MaxPlannedRow`），
+  加列只经 `TableStructureService.TryEnsureColumns`，N/A 只按 `plan.NaWrites` 调用
+  `TableService.FillEmptyCellsWithNA`。旧的隐式搜索执行器 `BatchInsertExecutor.cs` 已在本提交删除，
+  因此生产目录不再存在第二条普通写入路径。
 
 普通执行器禁止调用：
 
@@ -544,7 +605,18 @@ FillEmptyCellsWithNA（未经 NaWrites）
 
 每张图片的目标只能来自 `plan.Images[i].RowIndex/ColumnIndex`；描述、编号和 N/A 同理。
 
-- [ ] **Step 4: 保留普通覆盖语义但拒绝受保护对象**
+- [x] **Step 4: 保留普通覆盖语义但拒绝受保护对象**
+
+  证据（提交 `8765067`）：`WordBatchInsertNormalPlanActions.PrepareTargets` 在写入任何图片之前，
+  逐个计划目标调用 `TableCellInspector.InspectCell` + `TableService.PrepareCellForReplacement`；
+  受保护对象（书签/内容控件/批注/修订/嵌套表/合并/Unreadable）一律 fatal 并中止整次写入。
+  覆盖既有图片或文本时按历史语义记录覆盖提示（AC-F02 断言 `第1行第1列已有图片，已覆盖插入新图片`）。
+
+  **有意偏离计划措辞**：纯文本 `N/A` 占位格按「可覆盖内容」处理，走
+  `PrepareCellForReplacement(allowNaPlaceholder: true, allowLegacyOverwrite: true)`，
+  而不是计划片段里的 `allowNaPlaceholder: false`。原因：上一轮奇数张图片会在行尾留下 N/A，
+  用户在同一行再次插入时，`false` 会让普通插入因为自己上一轮写下的占位而 fatal。
+  受保护对象仍然全部拒绝，且该分支只对 `IsPureNaPlaceholder` 的格子放开，不扩大到其它类型。
 
 写图片前重新 `TableCellInspector.Inspect`，然后仅对计划中的最终目标调用：
 
@@ -558,34 +630,57 @@ TableService.PrepareCellForReplacement(
 
 若计划后出现书签、内容控件、批注、修订、嵌套表、合并或 Unreadable，返回 fatal，不得继续覆盖。
 
-- [ ] **Step 5: 接入 Coordinator 并移除普通模式前置写入**
+- [x] **Step 5: 接入 Coordinator 并移除普通模式前置写入**
 
-从 Coordinator 普通路径删除首次计划之前的以下调用：
+  证据（提交 `8765067`）：`BatchInsertRunCoordinator` 普通路径已删除
+  `TableService.AdjustTableColumns`、`TableService.SetTableFixedColumnWidth`、
+  `TableNumberingService.ClearTableNumbering`、`ImageService.PreAllocateRows`
+  以及执行期的起始行内容启发式（`needClearNumbering`）；四类结构动作改为只作为
+  `PlannedTableMutation` 在 `WordBatchInsertNormalPlanActions.ExecuteStructure` 中执行。
+  `SkippedClearNumbering` 也改为由 `plan.HasMutation(ClearNumbering)` 给出，
+  不再依赖执行期判断（Task 3.1 的审计字段自洽提前生效）。
 
-```text
-TableService.AdjustTableColumns
-TableService.SetTableFixedColumnWidth
-TableNumberingService.ClearTableNumbering
-ImageService.PreAllocateRows
-```
+  从 Coordinator 普通路径删除首次计划之前的以下调用：
 
-它们只能作为 `PlannedTableMutation` 在普通执行器中出现。
+  ```text
+  TableService.AdjustTableColumns
+  TableService.SetTableFixedColumnWidth
+  TableNumberingService.ClearTableNumbering
+  ImageService.PreAllocateRows
+  ```
 
-- [ ] **Step 6: 执行 2 列兼容回归**
+  它们只能作为 `PlannedTableMutation` 在普通执行器中出现。
+
+- [x] **Step 6: 执行 2 列兼容回归**
+
+  证据（提交 `8765067`，DLL SHA-256 `88e402006013a33f9a93328c15aa429227daad9610cf8dafcfa15707c24974fc`）：
+  `dotnet test ... --no-restore` → 431 passed / 0 failed / exit 0；
+  `& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "<16 个用例>" -SkipBuild` → exit 0、`batch.pass=true`，
+  逐用例 `pass=true`：
+  B01 0/0、B02 0/0、B03 4/4、B04 5/5、B05 1/1、B06 1/1（cancelled=True）、B07 3/3、B08 2/2、
+  B09 4/4、B10 4/4、B11 5/5、B12 4/4、F01 3 成功/1 失败、F02 1 shape/2 success、
+  PREFLIGHT-EMPTY 与 PREFLIGHT-DECLINE 均 `document_unchanged=true`、`question_seen` 分别为 false/true。
+  与同 SHA 之前的同一组 16 用例原始结果（成功/失败/取消数量）逐项一致，未出现旧收据冲突。
+  同一 DLL 的全量标准层 `python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 1 passed（39 用例矩阵，exit 0），`python -m pytest -q` → 252 passed（exit 0）。
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
 & automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-B01;AC-B02;AC-B03;AC-B04;AC-B05;AC-B06;AC-B07;AC-B08;AC-B09;AC-B10;AC-B11;AC-B12;AC-F01;AC-F02;AC-PREFLIGHT-EMPTY;AC-PREFLIGHT-DECLINE" -SkipBuild
 ```
 
-Expected: 单测全绿；16 个既有真实 Word 用例全部 PASS，成功/失败/取消数量与执行前记录的同 SHA 基线一致；若旧收据与本次结果冲突，以本次原始结果为准并记录差异。
+- [x] **Step 7: 提交普通执行器**
 
-- [ ] **Step 7: 提交普通执行器**
+  证据：提交 `8765067`（`refactor: execute every batch insert from a read-only plan`）。
+  实际纳入范围＝Task 1.1 + Task 1.2（含删除 `WordTools/Services/BatchInsert/BatchInsertExecutor.cs`、
+  修改 `Planning/BatchInsertPlanner.cs` 的列数来源、两个 csproj、两个新测试文件）。
+  与计划清单的差异：`BatchInsertContext.cs` 未改动（最终不必放松构造约束），
+  `automation/dotnet/BatchInsertE2E/Program.cs` 本步未改动（用例夹具在 Phase 0 已就位）。
 
-```powershell
-git add WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/BatchInsert/IBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/Services/BatchInsert/BatchInsertContext.cs WordTools/WordTools.csproj WordTools.Tests/WordTools.Tests.csproj WordTools.Tests/BatchInsertNormalExecutorTests.cs automation/dotnet/BatchInsertE2E/Program.cs
-git commit -m "refactor: execute normal batch insertion from a complete plan"
-```
+  ```powershell
+  git add WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/BatchInsert/IBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/WordTools.csproj WordTools.Tests/WordTools.Tests.csproj WordTools.Tests/BatchInsertNormalExecutorTests.cs
+  git commit -m "refactor: execute every batch insert from a read-only plan"
+  ```
 
 ### Task 1.3：统一结构确认与恢复语义
 
