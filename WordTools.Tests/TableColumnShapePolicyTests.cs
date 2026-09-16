@@ -48,6 +48,87 @@ namespace WordTools.Tests
             Assert.Equal(4, tooMany.ActualColumnCount);
         }
 
+        // ------------------------------------------------------------ 单格拓扑
+
+        /// <summary>
+        /// 1 个物理格既可能是真单列，也可能是整行合并格；只有整表网格列数能区分两者。
+        /// 网格不可读（null）时必须按不可判定处理，绝不退化成「看起来像 1 列」。
+        /// </summary>
+        [Theory]
+        [InlineData(1, 1, false)]
+        [InlineData(1, 4, true)]
+        [InlineData(1, null, true)]
+        [InlineData(2, null, false)]
+        public void Single_cell_topology_is_ambiguous_unless_the_grid_proves_one_column(
+            int visibleCellCount, int? tableGridColumnCount, bool expected)
+        {
+            Assert.Equal(
+                expected,
+                TableColumnShapePolicy.IsSingleCellTopologyAmbiguous(visibleCellCount, tableGridColumnCount));
+        }
+
+        /// <summary>
+        /// TSG-15 的单元格形态：合并标题行只剩 1 个物理格，坐标与宽度都可读，
+        /// 但整表网格是 4 列——必须 Undetermined，绝不允许 ExactMatch 放行写入。
+        /// </summary>
+        [Fact]
+        public void Single_cell_row_on_a_wider_grid_is_undetermined()
+        {
+            var snapshot = Classify(
+                new TableColumnShapeRowSignals(
+                    1, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true,
+                    cellWidths: Widths(1), tableGridColumnCount: 4),
+                requestedColumns: 1);
+
+            Assert.Equal(TableColumnShapeStatus.Undetermined, snapshot.Status);
+            Assert.Equal(TableColumnShapePolicy.ReasonSingleCellTopologyAmbiguous, snapshot.ReasonCode);
+            Assert.False(snapshot.HasTrustedTemplate);
+        }
+
+        /// <summary>网格列数读不出来时失败关闭：单格行一律不可判定。</summary>
+        [Fact]
+        public void Single_cell_row_with_an_unreadable_grid_is_undetermined()
+        {
+            var snapshot = Classify(
+                new TableColumnShapeRowSignals(
+                    1, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true,
+                    cellWidths: Widths(1), tableGridColumnCount: null),
+                requestedColumns: 1);
+
+            Assert.Equal(TableColumnShapeStatus.Undetermined, snapshot.Status);
+            Assert.Equal(TableColumnShapePolicy.ReasonSingleCellTopologyAmbiguous, snapshot.ReasonCode);
+        }
+
+        /// <summary>
+        /// TSG-16 的绿色对照：整表网格证实就是 1 列时，单格行仍然是可信模板行。
+        /// </summary>
+        [Fact]
+        public void Single_cell_row_on_a_proven_single_column_grid_is_an_exact_match()
+        {
+            var snapshot = Classify(
+                new TableColumnShapeRowSignals(
+                    1, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true,
+                    cellWidths: Widths(1), tableGridColumnCount: 1),
+                requestedColumns: 1);
+
+            Assert.Equal(TableColumnShapeStatus.ExactMatch, snapshot.Status);
+            Assert.Equal(1, snapshot.ActualColumnCount);
+            Assert.Equal(string.Empty, snapshot.ReasonCode);
+        }
+
+        /// <summary>多格行不需要网格信号：既有逐格坐标/合并/宽度信号已经够用。</summary>
+        [Fact]
+        public void Multi_cell_row_stays_trusted_even_without_a_grid_count()
+        {
+            var snapshot = Classify(
+                new TableColumnShapeRowSignals(
+                    2, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true,
+                    cellWidths: Widths(2), tableGridColumnCount: null),
+                requestedColumns: 2);
+
+            Assert.Equal(TableColumnShapeStatus.ExactMatch, snapshot.Status);
+        }
+
         // ------------------------------------------------------------ 无法判定
 
         [Fact]
@@ -169,8 +250,11 @@ namespace WordTools.Tests
 
         private static TableColumnShapeRowSignals Row(int cellCount)
         {
+            // 夹具描述「整表网格与该行格数一致」的普通均匀表；
+            // 单格 + 更宽网格的歧义场景由上面的专项用例显式构造。
             return new TableColumnShapeRowSignals(
-                cellCount, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true, cellWidths: Widths(cellCount));
+                cellCount, hasMergeSignal: false, hasUnreadableSignal: false, widthsReadable: true,
+                cellWidths: Widths(cellCount), tableGridColumnCount: cellCount);
         }
 
         private static List<float> Widths(int count)

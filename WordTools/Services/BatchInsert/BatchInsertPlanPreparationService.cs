@@ -97,6 +97,8 @@ namespace WordTools.Services.BatchInsert
             string readError;
             if (!_source.TryRead(target, options, out snapshot, out readError) || snapshot == null)
             {
+                // 失败读取的审计绝不能默认成 Keep：拒绝路径必须写出真实的列策略结论。
+                columnAction = BatchInsertColumnAction.RejectUndetermined;
                 error = string.IsNullOrWhiteSpace(readError)
                     ? "无法读取目标行状态，已停止且未做任何修改。"
                     : readError;

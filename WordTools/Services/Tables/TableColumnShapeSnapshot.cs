@@ -16,13 +16,15 @@ namespace WordTools.Services.Tables
             bool hasMergeSignal,
             bool hasUnreadableSignal,
             bool widthsReadable,
-            IReadOnlyList<float> cellWidths)
+            IReadOnlyList<float> cellWidths,
+            int? tableGridColumnCount = null)
         {
             CellCount = cellCount;
             HasMergeSignal = hasMergeSignal;
             HasUnreadableSignal = hasUnreadableSignal;
             WidthsReadable = widthsReadable;
             CellWidths = cellWidths ?? new float[0];
+            TableGridColumnCount = tableGridColumnCount;
         }
 
         /// <summary>该行物理单元格数（<c>Row.Cells.Count</c>），不是整表 <c>Columns.Count</c>。</summary>
@@ -38,6 +40,13 @@ namespace WordTools.Services.Tables
         internal bool WidthsReadable { get; }
 
         internal IReadOnlyList<float> CellWidths { get; }
+
+        /// <summary>
+        /// 整表网格列数（<c>Table.Columns.Count</c>）。只在 <see cref="CellCount"/> 为 1 时读取：
+        /// 它存在的唯一意义是区分「真单列」与「整行合并格」，绝不替代目标行自身的列判断；
+        /// null 表示 COM 侧无法安全读取（混合宽度表会抛异常），判定层必须失败关闭。
+        /// </summary>
+        internal int? TableGridColumnCount { get; }
     }
 
     /// <summary>
@@ -45,7 +54,9 @@ namespace WordTools.Services.Tables
     ///
     /// 设计约束：
     /// - 只描述「本次可信普通图片行」的列形，不描述整表；
-    ///   整表 <c>Table.Columns.Count</c> 在混合宽度表里不可靠，只允许作为诊断字段出现。
+    ///   整表 <c>Table.Columns.Count</c> 在混合宽度表里不可靠，唯一允许的用途是
+    ///   在行只剩 1 个物理格时充当「是否存在更宽网格」的只读证据
+    ///   （<see cref="TableColumnShapePolicy.IsSingleCellTopologyAmbiguous"/>）。
     /// - 不可变：一旦捕获，后续新行恢复与后置条件都以它为准。
     /// - <see cref="CellWidths"/> 是新行恢复时唯一允许继承的宽度来源；
     ///   没有它就只能拒绝，不得按整表平均宽度猜测。
@@ -130,7 +141,8 @@ namespace WordTools.Services.Tables
     /// 列形判定规则（纯函数）。唯一允许的输入是 <see cref="TableColumnShapeRowSignals"/>。
     ///
     /// 可信模板行的条件（发布阻断修复计划 Task 6.2 Step 1，必须同时满足）：
-    /// 行可读、<c>Cells.Count</c> 为 1–4、无横向/纵向合并信号、每格宽度可读。
+    /// 行可读、<c>Cells.Count</c> 为 1–4、无横向/纵向合并信号、每格宽度可读；
+    /// 行只剩 1 个物理格时，还要求整表网格列数证实为 1（否则无法与整行合并格区分）。
     /// 任一条件不成立即 <see cref="TableColumnShapeStatus.Undetermined"/>，不得猜测，
     /// 也不得去整表扫描「看起来差不多」的替代模板行。
     /// </summary>
@@ -144,6 +156,23 @@ namespace WordTools.Services.Tables
         internal const string ReasonMerged = "MERGED";
         internal const string ReasonCellCountOutOfRange = "CELL_COUNT_OUT_OF_RANGE";
         internal const string ReasonWidthUnreadable = "WIDTH_UNREADABLE";
+        internal const string ReasonSingleCellTopologyAmbiguous = "SINGLE_CELL_TOPOLOGY_AMBIGUOUS";
+
+        /// <summary>
+        /// 单格拓扑歧义：行只剩 1 个物理格时，它既可能是真单列，也可能是整行合并格，
+        /// 行级信号（坐标、可读性、宽度）无法区分两者。只有整表网格列数证实为 1 才可放行；
+        /// null（COM 读不出网格列数）一律按歧义处理，失败关闭。
+        /// 多格行不存在这种歧义，永远返回 false。
+        /// </summary>
+        internal static bool IsSingleCellTopologyAmbiguous(int visibleCellCount, int? tableGridColumnCount)
+        {
+            if (visibleCellCount != 1)
+            {
+                return false;
+            }
+
+            return tableGridColumnCount != 1;
+        }
 
         internal static TableColumnShapeSnapshot Classify(
             TableColumnShapeRowSignals signals,
@@ -169,6 +198,13 @@ namespace WordTools.Services.Tables
             if (signals.CellCount < 1 || signals.CellCount > MaxTrustedColumnCount)
             {
                 return TableColumnShapeSnapshot.Undetermined(ReasonCellCountOutOfRange);
+            }
+
+            if (IsSingleCellTopologyAmbiguous(signals.CellCount, signals.TableGridColumnCount))
+            {
+                // 单格 + 更宽/不可读网格：合并标题行恰好也会读出 1 格、坐标正常、宽度可读，
+                // 放行就会在「精确匹配」的伪装下开始写入（TSG-15），必须失败关闭。
+                return TableColumnShapeSnapshot.Undetermined(ReasonSingleCellTopologyAmbiguous);
             }
 
             if (!signals.WidthsReadable || signals.CellWidths.Count != signals.CellCount)

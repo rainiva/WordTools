@@ -71,7 +71,7 @@ namespace WordTools.Tests
                 new BatchInsertExecutionPolicy().ResolveColumnAction(shape.Status));
         }
 
-        /// <summary>可信、宽度可读、无合并的普通行信号。</summary>
+        /// <summary>可信、宽度可读、无合并的普通行信号；网格列数与格数一致，即普通均匀表。</summary>
         private static TableColumnShapeRowSignals ReadableRow(int cellCount)
         {
             var widths = new List<float>(cellCount);
@@ -85,7 +85,8 @@ namespace WordTools.Tests
                 hasMergeSignal: false,
                 hasUnreadableSignal: false,
                 widthsReadable: true,
-                cellWidths: widths);
+                cellWidths: widths,
+                tableGridColumnCount: cellCount);
         }
     }
 }

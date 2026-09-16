@@ -265,6 +265,66 @@ namespace WordTools.Tests
             Assert.Contains("普通、未合并的图片行", error);
         }
 
+        /// <summary>
+        /// 真实源的新契约（单格拓扑修复）：读取成功但列形 Undetermined 时
+        /// TryRead=true 且快照保留 Undetermined 结论，准备服务必须统一判成
+        /// RejectUndetermined 并在 Planner 之前终止。
+        /// </summary>
+        [Fact]
+        public void Prepare_AmbiguousSingleCellTopology_RejectsUndeterminedBeforePlanning()
+        {
+            var source = new RecordingPreparationSource(columns: 0)
+            {
+                UndeterminedReason = TableColumnShapePolicy.ReasonSingleCellTopologyAmbiguous,
+            };
+            var service = new BatchInsertPlanPreparationService(source);
+
+            BatchInsertPreparedRun prepared;
+            string error;
+            BatchInsertColumnAction columnAction;
+            var success = service.TryPrepare(
+                Request(imagesPerRow: 1, CreateTempImage("a.jpg")),
+                Identity(),
+                new BatchInsertExecutionPolicy(),
+                out prepared,
+                out error,
+                out columnAction);
+
+            Assert.False(success);
+            Assert.Null(prepared);
+            Assert.Equal(BatchInsertColumnAction.RejectUndetermined, columnAction);
+            Assert.Equal(1, source.ReadCount);
+            Assert.Contains("无法安全确认", error);
+            Assert.Contains("没有插入图片", error);
+        }
+
+        /// <summary>
+        /// 读取失败与「读取成功但不可判定」都必须审计为 RejectUndetermined：
+        /// Keep 绝不允许成为失败读取的默认审计结论，否则收据会把拒绝伪装成精确匹配。
+        /// </summary>
+        [Fact]
+        public void Prepare_failed_read_is_audited_as_reject_undetermined_never_keep()
+        {
+            var source = new RecordingPreparationSource(columns: 2) { FailRead = true };
+            var service = new BatchInsertPlanPreparationService(source);
+
+            BatchInsertPreparedRun prepared;
+            string error;
+            BatchInsertColumnAction columnAction;
+            var success = service.TryPrepare(
+                Request(imagesPerRow: 2, CreateTempImage("a.jpg")),
+                Identity(),
+                new BatchInsertExecutionPolicy(),
+                out prepared,
+                out error,
+                out columnAction);
+
+            Assert.False(success);
+            Assert.Null(prepared);
+            Assert.Equal(BatchInsertColumnAction.RejectUndetermined, columnAction);
+            Assert.Equal(1, source.ReadCount);
+        }
+
         private BatchInsertRequest Request(int imagesPerRow, params string[] files)
         {
             return Request(imagesPerRow, continueFromCursor: false, files);
@@ -328,6 +388,9 @@ namespace WordTools.Tests
 
             internal bool FailRead { get; set; }
 
+            /// <summary>注入的 Undetermined 原因码；不设置时沿用 MERGED。</summary>
+            internal string UndeterminedReason { get; set; }
+
             public bool TryRead(
                 BatchInsertTargetIdentity target,
                 BatchInsertOptions options,
@@ -356,14 +419,15 @@ namespace WordTools.Tests
 
                 // columns <= 0 表示列形读不出来：必须落进 Undetermined，而不是被当成「0 列」。
                 var columnShape = _columns < 1
-                    ? TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonMerged)
+                    ? TableColumnShapeSnapshot.Undetermined(UndeterminedReason ?? TableColumnShapePolicy.ReasonMerged)
                     : TableColumnShapePolicy.Classify(
                         new TableColumnShapeRowSignals(
                             _columns,
                             hasMergeSignal: false,
                             hasUnreadableSignal: false,
                             widthsReadable: true,
-                            cellWidths: Widths(_columns)),
+                            cellWidths: Widths(_columns),
+                            tableGridColumnCount: _columns),
                         templateRowIndex: 1,
                         requestedColumns: options.ImagesPerRow);
 

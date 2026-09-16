@@ -6,6 +6,22 @@ using Microsoft.Office.Interop.Word;
 namespace WordTools.Services.Tables
 {
     /// <summary>
+    /// 行形捕获的三态结果：把「读取失败」与「读取成功但列形不可确定」分开，
+    /// 让调用方能给后者保留 Undetermined 快照交给策略层，而不是混成同一条错误。
+    /// </summary>
+    internal enum TableRowShapeCapture
+    {
+        /// <summary>行本身没读出来（表不可用、行越界、单元格数不可读）：没有任何可信快照内容。</summary>
+        ReadFailed,
+
+        /// <summary>行读出来了，但列形无法可靠判定：快照是带原因码的 Undetermined。</summary>
+        Undetermined,
+
+        /// <summary>捕获到可信普通行（ExactMatch 或 Mismatch）。</summary>
+        Trusted,
+    }
+
+    /// <summary>
     /// <see cref="TableColumnShapeSnapshot"/> 的唯一 COM 读取实现（发布阻断修复计划 Task 6.2）。
     ///
     /// 硬性约束：
@@ -33,13 +49,31 @@ namespace WordTools.Services.Tables
             out TableColumnShapeSnapshot snapshot,
             out string error)
         {
+            return CaptureRowShape(table, rowIndex, requestedColumns, out snapshot, out error)
+                == TableRowShapeCapture.Trusted;
+        }
+
+        /// <summary>
+        /// 与 <see cref="TryCaptureTrustedRow"/> 相同的只读捕获，但返回三态结果，
+        /// 把「读取失败」（<see cref="TableRowShapeCapture.ReadFailed"/>）与
+        /// 「读取成功但列形不可确定」（<see cref="TableRowShapeCapture.Undetermined"/>）分开：
+        /// 后者的 <paramref name="snapshot"/> 是带原因码的 Undetermined 结论，
+        /// 调用方应把它交给策略层统一判成拒绝，而不是当作读取错误。
+        /// </summary>
+        internal static TableRowShapeCapture CaptureRowShape(
+            Table table,
+            int rowIndex,
+            int requestedColumns,
+            out TableColumnShapeSnapshot snapshot,
+            out string error)
+        {
             snapshot = TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonRowNotCaptured);
             error = null;
 
             if (table == null)
             {
                 error = "目标表格不可用，未做任何修改。";
-                return false;
+                return TableRowShapeCapture.ReadFailed;
             }
 
             int cellCount;
@@ -48,7 +82,7 @@ namespace WordTools.Services.Tables
                 if (rowIndex < 1 || rowIndex > table.Rows.Count)
                 {
                     error = "目标行不在表格范围内，未做任何修改。";
-                    return false;
+                    return TableRowShapeCapture.ReadFailed;
                 }
 
                 cellCount = table.Rows[rowIndex].Cells.Count;
@@ -58,7 +92,24 @@ namespace WordTools.Services.Tables
                 Debug.WriteLine("[TableColumnShapeService] 读取行单元格数失败: " + ex.Message);
                 snapshot = TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonRowUnreadable);
                 error = "无法读取目标行的单元格数量，已停止且未做任何修改。";
-                return false;
+                return TableRowShapeCapture.ReadFailed;
+            }
+
+            // 单格拓扑歧义的唯一解：整表网格列数。只在行只剩 1 个物理格时读取，
+            // 作为「是否存在更宽网格」的只读证据；读不出（混合宽度表会抛）传 null，
+            // 由判定层失败关闭。cellCount > 1 的行有逐格坐标/合并/宽度信号，不需要它。
+            int? tableGridColumnCount = null;
+            if (cellCount == 1)
+            {
+                try
+                {
+                    tableGridColumnCount = table.Columns.Count;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[TableColumnShapeService] 读取整表网格列数失败: " + ex.Message);
+                    tableGridColumnCount = null;
+                }
             }
 
             bool hasMerge = false;
@@ -97,17 +148,18 @@ namespace WordTools.Services.Tables
             }
 
             snapshot = TableColumnShapePolicy.Classify(
-                new TableColumnShapeRowSignals(cellCount, hasMerge, hasUnreadable, widthsReadable, widths),
+                new TableColumnShapeRowSignals(
+                    cellCount, hasMerge, hasUnreadable, widthsReadable, widths, tableGridColumnCount),
                 rowIndex,
                 requestedColumns);
 
             if (!snapshot.HasTrustedTemplate)
             {
                 error = "无法安全确认目标行有几列，已停止且未做任何修改。";
-                return false;
+                return TableRowShapeCapture.Undetermined;
             }
 
-            return true;
+            return TableRowShapeCapture.Trusted;
         }
     }
 }

@@ -48,10 +48,16 @@ namespace WordTools.Services.BatchInsert
 
                 // 列形判定：模板行就是本次的起始图片行。
                 // 接续时它是光标所在图片行，普通模式时它是计划起始图片行——两者都是 targetRowIndex。
+                //
+                // 「读取失败」与「读取成功但列形不可确定」必须分开：前者 TryRead=false；
+                // 后者保留 Undetermined 快照并继续构造准备快照（TryRead=true），
+                // 由策略层 ResolveColumnAction 统一判成 RejectUndetermined——
+                // 拒绝路径的审计结论才能写出真实原因，而不是退化成读取错误。
                 TableColumnShapeSnapshot columnShape;
                 string shapeError;
-                if (!TableColumnShapeService.TryCaptureTrustedRow(
-                    table, targetRowIndex, options.ImagesPerRow, out columnShape, out shapeError))
+                var capture = TableColumnShapeService.CaptureRowShape(
+                    table, targetRowIndex, options.ImagesPerRow, out columnShape, out shapeError);
+                if (capture == TableRowShapeCapture.ReadFailed)
                 {
                     error = shapeError;
                     return false;
