@@ -200,7 +200,7 @@ namespace BatchInsertUIE2E
                 ["completion_seen"] = false,
             };
             plan.WritePlanMetadata(payload);
-            if (minTableRowCount.HasValue)
+            if (minTableRowCount.HasValue && !plan.IgnoreManifestRowCount)
             {
                 payload["min_table_row_count"] = minTableRowCount.Value;
             }
@@ -363,7 +363,7 @@ namespace BatchInsertUIE2E
                 ["completion_seen"] = false,
             };
             plan.WritePlanMetadata(payload);
-            if (minTableRowCount.HasValue)
+            if (minTableRowCount.HasValue && !plan.IgnoreManifestRowCount)
             {
                 payload["min_table_row_count"] = minTableRowCount.Value;
             }
@@ -448,7 +448,7 @@ namespace BatchInsertUIE2E
                 ["completion_seen"] = false,
             };
             plan.WritePlanMetadata(payload);
-            if (minTableRowCount.HasValue)
+            if (minTableRowCount.HasValue && !plan.IgnoreManifestRowCount)
             {
                 payload["min_table_row_count"] = minTableRowCount.Value;
             }
@@ -512,7 +512,7 @@ namespace BatchInsertUIE2E
                 ["completion_seen"] = false,
             };
             plan.WritePlanMetadata(payload);
-            if (minTableRowCount.HasValue)
+            if (minTableRowCount.HasValue && !plan.IgnoreManifestRowCount)
             {
                 payload["min_table_row_count"] = minTableRowCount.Value;
             }
@@ -524,6 +524,10 @@ namespace BatchInsertUIE2E
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
                 payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
                 payload["table_column_count_before"] = GetTableColumnCount(doc);
+                if (plan.ExpectColumnMismatchPrompt)
+                {
+                    payload["document_fingerprint_before"] = ComputeDocumentFingerprint(doc);
+                }
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
@@ -545,7 +549,7 @@ namespace BatchInsertUIE2E
                 WaitForUiPipelineCompletion(payload, flaUiThread, doc, plan);
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
-                if (plan.HandleRiskConfirmation)
+                if (plan.HandleRiskConfirmation || plan.ExpectColumnMismatchPrompt)
                 {
                     CaptureFormStateEcho(word, payload);
                 }
@@ -868,6 +872,7 @@ namespace BatchInsertUIE2E
                     {
                         actionButton.AsButton().Invoke();
                         payload["form_clicked"] = true;
+                        payload["form_clicked_tick"] = Environment.TickCount;
                         return true;
                     }
                 }
@@ -891,6 +896,19 @@ namespace BatchInsertUIE2E
                 {
                     actionButton.AsButton().Invoke();
                     payload["form_clicked"] = true;
+                    payload["form_clicked_tick"] = Environment.TickCount;
+                }
+            }
+
+            if (plan.ExpectColumnMismatchPrompt)
+            {
+                // 列数不匹配是写前终止：整个过程中绝不能出现高风险确认框，
+                // 那是唯一可能携带倒计时与继续入口的对话框。
+                var unexpectedRisk = desktop.FindFirstDescendant(cf =>
+                    cf.ByControlType(ControlType.Window).And(cf.ByName("请确认表格调整")));
+                if (unexpectedRisk != null)
+                {
+                    payload["mismatch_risk_dialog_seen"] = true;
                 }
             }
 
@@ -925,6 +943,11 @@ namespace BatchInsertUIE2E
             if (warning != null)
             {
                 CaptureWarningDialogText(payload, warning);
+                if (plan.ExpectColumnMismatchPrompt)
+                {
+                    CaptureMismatchPromptDetails(payload, warning);
+                }
+
                 var okWarning = warning.FindFirstDescendant(cf =>
                     cf.ByControlType(ControlType.Button).And(cf.ByName("确定")));
                 okWarning?.AsButton().Invoke();
@@ -1052,6 +1075,59 @@ namespace BatchInsertUIE2E
             }
         }
 
+        /// <summary>
+        /// 列数不匹配终止提示的结构化证据：出现耗时（证明没有强制 3 秒等待）、
+        /// 原文（人话提示内容）、按钮清单（证明没有继续入口）。
+        /// </summary>
+        private static void CaptureMismatchPromptDetails(Dictionary<string, object> payload, AutomationElement warning)
+        {
+            if (!IsTrue(payload, "mismatch_prompt_seen"))
+            {
+                payload["mismatch_prompt_seen"] = true;
+                if (payload.TryGetValue("form_clicked_tick", out var tickObj) && tickObj is int clickedTick)
+                {
+                    payload["mismatch_prompt_wait_ms"] = Environment.TickCount - clickedTick;
+                }
+            }
+
+            var text = payload.TryGetValue("warning_dialog_text", out var textObj)
+                ? textObj as string ?? string.Empty
+                : string.Empty;
+            payload["mismatch_prompt_text"] = text;
+            // 与生产 DescribeColumnAction 文案对齐；「每行图片数」带引号，只锚定无引号片段。
+            payload["mismatch_reason_seen"] =
+                text.IndexOf("当前图片行有 2 列", StringComparison.Ordinal) >= 0
+                && text.IndexOf("程序不会自动修改表格列数", StringComparison.Ordinal) >= 0
+                && text.IndexOf("文档未被修改", StringComparison.Ordinal) >= 0;
+            payload["mismatch_next_step_seen"] =
+                text.IndexOf("请先调整表格或修改", StringComparison.Ordinal) >= 0
+                && text.IndexOf("然后重试", StringComparison.Ordinal) >= 0;
+
+            var buttonNames = new List<string>();
+            foreach (var element in warning.FindAllDescendants(cf => cf.ByControlType(ControlType.Button)))
+            {
+                if (!string.IsNullOrWhiteSpace(element.Name))
+                {
+                    buttonNames.Add(element.Name);
+                }
+            }
+
+            // UIA 会把标题栏的「关闭」(X) 也报成 Button：那是窗口铬件不是操作按钮，
+            // 「没有继续入口」只看正文区的操作按钮。原始清单仍完整记录，便于核对。
+            var actionButtonNames = new List<string>();
+            foreach (var name in buttonNames)
+            {
+                if (!string.Equals(name, "关闭", StringComparison.Ordinal))
+                {
+                    actionButtonNames.Add(name);
+                }
+            }
+
+            payload["mismatch_prompt_button_names"] = buttonNames;
+            payload["mismatch_prompt_action_button_names"] = actionButtonNames;
+            payload["mismatch_single_ok_button"] = actionButtonNames.Count == 1 && actionButtonNames[0] == "确定";
+        }
+
         private static void PrepareSelection(Document doc, string caseId, string assetsRoot)
         {
             if (doc.Tables.Count == 0)
@@ -1076,10 +1152,47 @@ namespace BatchInsertUIE2E
                         Path.Combine(assetsRoot, "images", "single", "01.jpg"));
                     table.Cell(1, 2).Range.Select();
                     return;
+                case "AC-UI-COLUMN-MISMATCH":
+                    // 2 列模板表第 1 行第 1 格：普通模式 + 每行 4 张 → 列数不匹配写前终止。
+                    table.Cell(1, 1).Range.Select();
+                    return;
+                case "AC-UI-NEW-ROW-AFTER-MERGED":
+                    BuildNewRowAfterMergedFixture(table, assetsRoot);
+                    return;
                 default:
                     table.Cell(1, 1).Range.Select();
                     return;
             }
+        }
+
+        /// <summary>
+        /// AC-UI-NEW-ROW-AFTER-MERGED 夹具（与 headless AC-NEW-ROW-AFTER-MERGED 同一形状）：
+        /// 普通 4 列图片模板行（第 1 格预置 1 张图片）+ 横向合并尾行，光标停在第 1 行第 2 格。
+        /// 列数调整与行裁剪只发生在用例侧，生产路径只看到最终的文档状态。
+        /// </summary>
+        private static void BuildNewRowAfterMergedFixture(Table table, string assetsRoot)
+        {
+            while (table.Columns.Count < 4)
+            {
+                table.Columns.Add();
+            }
+
+            while (table.Rows.Count > 2)
+            {
+                table.Rows[table.Rows.Count].Delete();
+            }
+
+            table.Cell(1, 1).Range.InlineShapes.AddPicture(
+                Path.Combine(assetsRoot, "images", "single", "01.jpg"));
+
+            var mergedRowCells = table.Rows[2].Cells.Count;
+            if (mergedRowCells > 1)
+            {
+                table.Cell(2, 1).Merge(table.Cell(2, mergedRowCells));
+            }
+
+            table.Cell(2, 1).Range.Text = "合并尾行";
+            table.Cell(1, 2).Range.Select();
         }
 
         private static void FinalizeUiPayload(Dictionary<string, object> payload, Document doc, UiCasePlan plan)
@@ -1108,6 +1221,43 @@ namespace BatchInsertUIE2E
                 && !(bool)payload["ribbon_clicked"])
             {
                 payload["pass"] = false;
+                return;
+            }
+
+            if (plan.ExpectColumnMismatchPrompt)
+            {
+                // 列数不匹配：写前终止。人话提示 + 无继续入口 + 无风险确认框 + 文档零修改。
+                payload["document_fingerprint_after"] = ComputeDocumentFingerprint(doc);
+                var fingerprintBefore = payload.TryGetValue("document_fingerprint_before", out var beforeObj)
+                    ? beforeObj as string
+                    : null;
+                payload["document_unchanged"] = !string.IsNullOrEmpty(fingerprintBefore)
+                    && string.Equals(
+                        fingerprintBefore,
+                        payload["document_fingerprint_after"] as string,
+                        StringComparison.Ordinal);
+                payload["pass"] = (bool)payload["form_clicked"]
+                    && IsTrue(payload, "mismatch_prompt_seen")
+                    && IsTrue(payload, "mismatch_reason_seen")
+                    && IsTrue(payload, "mismatch_next_step_seen")
+                    && IsTrue(payload, "mismatch_single_ok_button")
+                    && !IsTrue(payload, "mismatch_risk_dialog_seen")
+                    && (bool)payload["document_unchanged"]
+                    && shapeCount == 0
+                    && payload.TryGetValue("table_row_count_before", out var rowsBeforeObj)
+                    && rowsBeforeObj is int rowsBefore
+                    && (int)payload["table_row_count"] == rowsBefore;
+                return;
+            }
+
+            if (plan.ExpectNewRowShape)
+            {
+                // 合并尾行后的新增行：逐行核对新增行列形与既有行保留。
+                ObserveNewRowShapes(doc, payload, plan);
+                payload["pass"] = (bool)payload["form_clicked"]
+                    && (bool)payload["progress_seen"]
+                    && shapeCount == plan.ExpectedImageCount
+                    && IsTrue(payload, "new_row_shapes_ok");
                 return;
             }
 
@@ -1192,6 +1342,111 @@ namespace BatchInsertUIE2E
             {
                 return -1;
             }
+        }
+
+        /// <summary>
+        /// AC-UI-NEW-ROW-AFTER-MERGED 的收尾观察：新增行是第 2 行起到合并尾行之前的连续区间，
+        /// 逐行核对物理格数（必须都是模板行的 4 格）；模板图片行与合并尾行必须原样保留。
+        /// </summary>
+        private static void ObserveNewRowShapes(Document doc, Dictionary<string, object> payload, UiCasePlan plan)
+        {
+            var cellCounts = new List<int>();
+            var mergedPreserved = false;
+            var templatePreserved = false;
+            var rowsAfter = 0;
+
+            try
+            {
+                var table = doc.Tables[1];
+                rowsAfter = table.Rows.Count;
+                var expectedFinalRows = plan.ExpectedFinalRowCount ?? rowsAfter;
+                for (var row = 2; row < rowsAfter; row++)
+                {
+                    cellCounts.Add(CountRowPhysicalCells(table, row));
+                }
+
+                templatePreserved = CountRowPhysicalCells(table, 1) == 4
+                    && table.Cell(1, 1).Range.InlineShapes.Count > 0;
+                mergedPreserved = CountRowPhysicalCells(table, rowsAfter) == 1
+                    && table.Cell(rowsAfter, 1).Range.Text.IndexOf("合并尾行", StringComparison.Ordinal) >= 0;
+
+                payload["new_row_shapes_ok"] = rowsAfter == expectedFinalRows
+                    && cellCounts.Count == expectedFinalRows - 2
+                    && cellCounts.TrueForAll(count => count == 4)
+                    && templatePreserved
+                    && mergedPreserved;
+            }
+            catch (Exception ex)
+            {
+                payload["new_row_shapes_ok"] = false;
+                payload["new_row_shapes_error"] = ex.Message;
+            }
+
+            payload["new_row_cell_counts"] = cellCounts;
+            payload["template_row_preserved"] = templatePreserved;
+            payload["merged_row_preserved"] = mergedPreserved;
+        }
+
+        /// <summary>逐行物理格数（Row.Cells.Count），合并行会如实读出更少的格数。</summary>
+        private static int CountRowPhysicalCells(Table table, int rowIndex)
+        {
+            var count = 0;
+            foreach (var item in table.Rows[rowIndex].Cells)
+            {
+                _ = (Cell)item;
+                count++;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 轻量语义指纹：表数、图片数、第 1 张表的行列数、逐行物理格数、逐格宽度与文本。
+        /// 用于列数不匹配用例证明「写前终止、文档未被修改」。
+        /// </summary>
+        private static string ComputeDocumentFingerprint(Document doc)
+        {
+            var builder = new System.Text.StringBuilder();
+            builder.Append("tables=").Append(doc.Tables.Count).Append(';');
+            builder.Append("shapes=").Append(doc.InlineShapes.Count).Append(';');
+            if (doc.Tables.Count > 0)
+            {
+                var table = doc.Tables[1];
+                builder.Append("rows=").Append(table.Rows.Count).Append(';');
+                builder.Append("cols=").Append(table.Columns.Count).Append(';');
+                for (var row = 1; row <= table.Rows.Count; row++)
+                {
+                    var cells = CountRowPhysicalCells(table, row);
+                    builder.Append('r').Append(row).Append("cells=").Append(cells).Append(';');
+                    for (var col = 1; col <= cells; col++)
+                    {
+                        var cell = table.Cell(row, col);
+                        builder.Append('w')
+                            .Append(cell.Width.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            .Append(':')
+                            .Append(NormalizeFingerprintText(cell.Range.Text))
+                            .Append('|');
+                    }
+                }
+            }
+
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(builder.ToString());
+                return BitConverter.ToString(sha.ComputeHash(bytes))
+                    .Replace("-", string.Empty)
+                    .ToLowerInvariant();
+            }
+        }
+
+        private static string NormalizeFingerprintText(string text)
+        {
+            return (text ?? string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\a", string.Empty)
+                .Replace("\x01", string.Empty)
+                .Trim();
         }
 
         private static void MaybeSaveOutputDocument(Document doc, string caseId, Dictionary<string, object> payload)

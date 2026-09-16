@@ -61,6 +61,21 @@ namespace BatchInsertUIE2E
         /// <summary>确认框需要失焦保持的时长；Zero 表示不做失焦验证。</summary>
         public TimeSpan RiskBlurDuration { get; private set; }
 
+        /// <summary>
+        /// 列数不匹配终止提示用例：点击执行后只应出现不可继续的人话提示，
+        /// 没有继续按钮、没有风险确认框、没有强制 3 秒等待，文档指纹不变。
+        /// </summary>
+        public bool ExpectColumnMismatchPrompt { get; private set; }
+
+        /// <summary>合并尾行后的新增行用例：收尾时逐行核对新增行列形与既有行保留。</summary>
+        public bool ExpectNewRowShape { get; private set; }
+
+        /// <summary>期望的最终行数；设置后跳过模板清单的最小行数检查。</summary>
+        public int? ExpectedFinalRowCount { get; private set; }
+
+        /// <summary>夹具会重建表格（行列数与模板清单无关）时跳过清单最小行数检查。</summary>
+        public bool IgnoreManifestRowCount { get; private set; }
+
         public string[] SubfolderTitleHints { get; private set; } = Array.Empty<string>();
 
 
@@ -304,8 +319,40 @@ namespace BatchInsertUIE2E
 
 
                 // AC-UI-COLUMN-EXPAND 于 2026-09-16 删除：它验证的是「确认后自动扩列」，
-                // 而该能力已整体移除。列数校验的 UI 终止提示用例（AC-UI-COLUMN-MISMATCH）
-                // 尚未建立，见修复计划 §6.3。
+                // 而该能力已整体移除。列数校验的 UI 终止提示由 AC-UI-COLUMN-MISMATCH 覆盖。
+                case "AC-UI-COLUMN-MISMATCH":
+                    if (images.Length < 1)
+                    {
+                        throw new InvalidOperationException("AC-UI-COLUMN-MISMATCH requires at least 1 image.");
+                    }
+
+                    // 2 列模板表 + 每行 4 张（生产预设）：写前终止，只弹人话提示。
+                    // 零图片是期望结果；终止提示的断言在 FinalizeUiPayload 的专属分支。
+                    return BuildSelected(
+                        caseId,
+                        new[] { images[0] },
+                        0,
+                        TimeSpan.FromMinutes(2),
+                        expectZeroImages: true,
+                        expectColumnMismatchPrompt: true);
+
+                case "AC-UI-NEW-ROW-AFTER-MERGED":
+                    if (images.Length < 5)
+                    {
+                        throw new InvalidOperationException("AC-UI-NEW-ROW-AFTER-MERGED requires at least 5 images.");
+                    }
+
+                    // 普通 4 列模板行（第 1 格预置 1 张）+ 合并尾行，接续放 5 张：
+                    // 首行余 3 格，余 2 张触发新增图片行与描述行，必弹高风险确认。
+                    return BuildSelected(
+                        caseId,
+                        images.Take(5).ToArray(),
+                        6, // 预置 1 张 + 本次插入 5 张
+                        TimeSpan.FromMinutes(6),
+                        handleRiskConfirmation: true,
+                        riskBlurDuration: TimeSpan.FromSeconds(4),
+                        expectNewRowShape: true,
+                        expectedFinalRowCount: 5);
 
                 default:
 
@@ -325,7 +372,10 @@ namespace BatchInsertUIE2E
             bool expectZeroImages = false,
             bool clickProgressCancel = false,
             bool handleRiskConfirmation = false,
-            TimeSpan? riskBlurDuration = null)
+            TimeSpan? riskBlurDuration = null,
+            bool expectColumnMismatchPrompt = false,
+            bool expectNewRowShape = false,
+            int? expectedFinalRowCount = null)
 
         {
 
@@ -348,6 +398,14 @@ namespace BatchInsertUIE2E
                 HandleRiskConfirmation = handleRiskConfirmation,
 
                 RiskBlurDuration = riskBlurDuration ?? TimeSpan.Zero,
+
+                ExpectColumnMismatchPrompt = expectColumnMismatchPrompt,
+
+                ExpectNewRowShape = expectNewRowShape,
+
+                ExpectedFinalRowCount = expectedFinalRowCount,
+
+                IgnoreManifestRowCount = expectedFinalRowCount.HasValue,
 
                 _selectedFiles = selectedFiles,
 
@@ -548,6 +606,18 @@ namespace BatchInsertUIE2E
             payload["handle_risk_confirmation"] = HandleRiskConfirmation;
 
             payload["risk_blur_ms_requested"] = (int)RiskBlurDuration.TotalMilliseconds;
+
+            payload["expect_column_mismatch_prompt"] = ExpectColumnMismatchPrompt;
+
+            payload["expect_new_row_shape"] = ExpectNewRowShape;
+
+            if (ExpectedFinalRowCount.HasValue)
+
+            {
+
+                payload["expected_final_row_count"] = ExpectedFinalRowCount.Value;
+
+            }
 
         }
 
