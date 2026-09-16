@@ -192,7 +192,7 @@ def test_evaluate_ac_ui_cancel_fails_when_not_cancelled():
 
 
 def test_evaluate_ac_ui_cancel_accepts_a_partial_batch():
-    # 24 张的批次：取消后写入任意「部分完成」数量都算通过（不再固定 1..3）。
+    # 24 张的批次：取消后写入任意「未完成」数量都算通过（不再固定 1..3）。
     result = evaluate_batch_insert_ui_case(
         "AC-UI-CANCEL",
         _ui_payload(
@@ -202,6 +202,23 @@ def test_evaluate_ac_ui_cancel_accepts_a_partial_batch():
             cancelled=True,
             success_count=9,
             warnings=["操作已取消。已插入 9 张图片"],
+        ),
+    )
+    assert result["pass"] is True
+
+
+def test_evaluate_ac_ui_cancel_accepts_cancelling_before_the_first_image():
+    # direct 路径的取消注入点可能早于第一张图片完成：0 张也算合法取消
+    # （PreserveCompleted 语义下没有已完成项需要保留）。
+    result = evaluate_batch_insert_ui_case(
+        "AC-UI-CANCEL",
+        _ui_payload(
+            inline_shape_count=0,
+            expected_image_count=24,
+            progress_seen=True,
+            cancelled=True,
+            success_count=0,
+            warnings=["操作已取消。已插入 0 张图片"],
         ),
     )
     assert result["pass"] is True

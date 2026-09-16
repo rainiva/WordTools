@@ -955,12 +955,14 @@ def _eval_ui_cancel(result: dict[str, Any], ui_flow_ok: bool, inline_shape_count
         success_count = inline_shape_count
     success_count = int(success_count)
 
-    # 取消语义 = 「部分完成」：至少写入 1 张，且少于计划总数。
-    # 计划总数由用例计划给出（AC-UI-CANCEL 现为 24 张，保证进度窗口在 FlaUI 轮询期间可见）。
+    # 取消语义 = 「未完成」：写入张数必须少于计划总数（允许 0——
+    # direct 路径的取消注入点可能早于第一张图片完成，此时没有已完成项需要保留）。
     expected_total = _as_int(result.get("expected_image_count"))
-    if success_count < 1:
+    if success_count < 0:
         return False
-    if expected_total > 0 and success_count >= expected_total:
+    if expected_total <= 0:
+        return False
+    if success_count >= expected_total:
         return False
 
     warnings = [str(item) for item in (result.get("warnings") or [])]
