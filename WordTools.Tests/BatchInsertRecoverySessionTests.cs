@@ -1,6 +1,7 @@
 using System;
 using WordTools.Services;
 using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 using Xunit;
 
 namespace WordTools.Tests
@@ -204,6 +205,83 @@ namespace WordTools.Tests
         public void Record_name_is_the_fixed_product_name()
         {
             Assert.Equal("WordTools 批量插图", BatchInsertRecoverySession.RecordName);
+        }
+
+        // ------------------------------------------------------------ Task 1.3 Step 1：模式化完成语义
+
+        [Fact]
+        public void Required_normal_session_commits_when_user_cancels()
+        {
+            var fake = new FakeRecoveryContext();
+            var session = new BatchInsertRecoverySession(
+                fake,
+                BatchInsertRecoveryMode.Required,
+                BatchInsertCancellationPolicy.PreserveCompleted);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+            Assert.True(session.TryComplete(cancelled: true, failed: false, out _));
+            Assert.Equal(1, fake.CommitCount);
+            Assert.Equal(0, fake.RollbackCount);
+            Assert.False(fake.Recording);
+        }
+
+        [Fact]
+        public void Required_continuation_session_rolls_back_when_user_cancels()
+        {
+            var fake = new FakeRecoveryContext();
+            var session = new BatchInsertRecoverySession(
+                fake,
+                BatchInsertRecoveryMode.Required,
+                BatchInsertCancellationPolicy.RollbackEntireOperation);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+            Assert.True(session.TryComplete(cancelled: true, failed: false, out _));
+            Assert.Equal(0, fake.CommitCount);
+            Assert.Equal(1, fake.RollbackCount);
+        }
+
+        [Fact]
+        public void Preserve_completed_still_rolls_back_on_fatal_failure()
+        {
+            // 取消语义只影响「用户取消」，结构性/状态性失败仍然整次回滚。
+            var fake = new FakeRecoveryContext();
+            var session = new BatchInsertRecoverySession(
+                fake,
+                BatchInsertRecoveryMode.Required,
+                BatchInsertCancellationPolicy.PreserveCompleted);
+            Assert.True(session.TryBegin(out _));
+            session.RecordWrite();
+
+            Assert.True(session.TryComplete(cancelled: false, failed: true, out _));
+            Assert.Equal(0, fake.CommitCount);
+            Assert.Equal(1, fake.RollbackCount);
+        }
+
+        [Fact]
+        public void Default_cancellation_policy_keeps_the_strict_rollback_behavior()
+        {
+            var session = new BatchInsertRecoverySession(
+                new FakeRecoveryContext(), BatchInsertRecoveryMode.Required);
+            Assert.Equal(BatchInsertCancellationPolicy.RollbackEntireOperation, session.CancellationPolicy);
+        }
+
+        // ------------------------------------------------------------ Task 1.3 Step 2：故障分类
+
+        [Fact]
+        public void Failure_classifier_only_escalates_fatal_errors()
+        {
+            Assert.Equal(
+                BatchInsertFailureKind.None,
+                BatchInsertFailureClassifier.Classify(executorFatal: false, failedFileCount: 0));
+            Assert.Equal(
+                BatchInsertFailureKind.RecoverableFileFailure,
+                BatchInsertFailureClassifier.Classify(executorFatal: false, failedFileCount: 3));
+            Assert.Equal(
+                BatchInsertFailureKind.FatalStructureOrStateFailure,
+                BatchInsertFailureClassifier.Classify(executorFatal: true, failedFileCount: 0));
+            Assert.Equal(
+                BatchInsertFailureKind.FatalStructureOrStateFailure,
+                BatchInsertFailureClassifier.Classify(executorFatal: true, failedFileCount: 3));
         }
     }
 }

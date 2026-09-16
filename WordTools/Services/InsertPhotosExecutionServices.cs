@@ -20,11 +20,15 @@ namespace WordTools.Services
         public IBatchInsertRiskConfirmationService RiskConfirmationService { get; set; }
 
         /// <summary>
-        /// 执行能力策略（内部能力，不暴露给 UI）。默认关闭自动扩列：
-        /// 只有完整计划、确认与 Required 恢复全部接通后才允许在生产的同一次提交中改为开启。
+        /// 执行能力策略（内部能力，不暴露给 UI）。
+        ///
+        /// Task 1.3 Step 6：完整计划、结构确认与 Required 恢复已经全部接通，因此在同一次提交里
+        /// 把生产默认值从关闭改为开启。开启后，列数不足只会在「计划包含加列动作 + 用户确认 +
+        /// 操作级恢复会话」三者同时成立时执行；列数多于每行图片数仍然一律拒绝。
+        /// 该值不是用户设置，不允许通过 UI 或注册表绕过。
         /// </summary>
         internal BatchInsertExecutionPolicy ExecutionPolicy { get; set; } =
-            new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: false);
+            new BatchInsertExecutionPolicy(autoColumnExpansionEnabled: true);
 
         public static InsertPhotosExecutionServices CreateHeadless(
             int totalFiles,

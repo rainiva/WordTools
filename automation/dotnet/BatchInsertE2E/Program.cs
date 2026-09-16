@@ -112,6 +112,12 @@ namespace BatchInsertE2E
                             // 并记录是否真的被询问过，而不是让替身默默接受。
                             AttachRiskConfirmationStub(wordToolsAssembly, services, accept: true);
                         }
+                        else if (string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // 扩列确认拒绝（Task 1.3 Step 5）：注入「拒绝」结果，
+                            // 断言确认确实发生过、被拒绝后列数与完整指纹不变。
+                            AttachRiskConfirmationStub(wordToolsAssembly, services, accept: false);
+                        }
                         if (string.Equals(caseId, "AC-PREFLIGHT-DECLINE", StringComparison.OrdinalIgnoreCase))
                         {
                             SetQuestionResult(services, DialogResult.Cancel);
@@ -348,6 +354,28 @@ namespace BatchInsertE2E
             _riskConfirmationStub = stub;
         }
 
+        /// <summary>
+        /// 读取生产默认装配里的自动扩列能力开关。
+        ///
+        /// 扩列确认用例同时注入「开启」策略，因此必须再核对被测 DLL 的生产默认值也是开启，
+        /// 否则「用例通过」只证明注入路径通过，不能代表生产链路通过（Task 1.3 Step 5/6）。
+        /// </summary>
+        private static bool? ReadProductionExpansionDefault(Assembly wordToolsAssembly)
+        {
+            var servicesType = wordToolsAssembly.GetType(
+                "WordTools.Services.InsertPhotosExecutionServices", throwOnError: false);
+            var instance = servicesType == null ? null : Activator.CreateInstance(servicesType);
+            var policyProperty = instance?.GetType().GetProperty(
+                "ExecutionPolicy",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var policy = policyProperty?.GetValue(instance, null);
+            var enabledProperty = policy?.GetType().GetProperty(
+                "AutoColumnExpansionEnabled",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var value = enabledProperty?.GetValue(policy, null);
+            return value is bool enabled ? enabled : (bool?)null;
+        }
+
         private static bool RiskConfirmationWasAsked()
         {
             if (_riskConfirmationStub == null)
@@ -356,6 +384,21 @@ namespace BatchInsertE2E
             }
 
             var value = _riskConfirmationStub.GetType().GetProperty("WasAsked")?.GetValue(_riskConfirmationStub, null);
+            return value is bool && (bool)value;
+        }
+
+        /// <summary>
+        /// 用户是否「确实接受了」高风险结构变更。
+        /// 只有真的被询问过才谈得上接受，因此未询问时恒为 false。
+        /// </summary>
+        private static bool RiskConfirmationWasAccepted()
+        {
+            if (!RiskConfirmationWasAsked())
+            {
+                return false;
+            }
+
+            var value = _riskConfirmationStub.GetType().GetProperty("Result")?.GetValue(_riskConfirmationStub, null);
             return value is bool && (bool)value;
         }
 
@@ -576,18 +619,24 @@ namespace BatchInsertE2E
             var cancelAfter = caseId == "AC-B06"
                 ? 1
                 : (string.Equals(caseId, "AC-CONT-CANCEL", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
-            // 执行能力策略：只有显式列出的用例才开启自动扩列（Phase 0 全关，与生产默认一致）。
-            // AC-COLUMN-STRICT-GUARD 依赖「能力关闭」这一前提，因此在生产默认改为开启后
-            // 仍会显式关闭，长期作为 fail-closed 回归。
+            // 执行能力策略：只有显式列出的用例才开启自动扩列。
+            // Phase 1 之后生产默认开启；AC-COLUMN-STRICT-GUARD 仍显式关闭，
+            // 长期覆盖「能力关闭时必须 fail-closed」。
             var autoColumnExpansionEnabled = IsExpansionCapabilityCase(caseId);
 
             return createHeadless.Invoke(null, new object[] { 10, cancelAfter, autoColumnExpansionEnabled });
         }
 
-        /// <summary>需要显式开启自动扩列能力的用例（Phase 0 为空集合：生产默认关闭）。</summary>
+        /// <summary>
+        /// 需要显式开启自动扩列能力的用例。
+        ///
+        /// Phase 1 之后生产默认已开启扩列，但 headless 替身仍按用例显式注入：
+        /// - AC-COLUMN-EXPAND-DECLINE 必须与生产装配一致（开启），用于验证完整确认链路；
+        /// - AC-COLUMN-STRICT-GUARD 故意保持关闭，长期作为「能力被关闭时必须 fail-closed」的回归。
+        /// </summary>
         private static bool IsExpansionCapabilityCase(string caseId)
         {
-            return false;
+            return string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase);
         }
 
         private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot)
@@ -614,7 +663,9 @@ namespace BatchInsertE2E
                     break;
                 case "AC-COLUMN-DELETE-GUARD":
                 case "AC-COLUMN-STRICT-GUARD":
-                    // 发布阻断复现（Task 0.1）：普通模式，参数最简，只关心列策略与是否写入。
+                case "AC-COLUMN-EXPAND-DECLINE":
+                    // 发布阻断复现（Task 0.1）与扩列确认拒绝（Task 1.3 Step 5）：
+                    // 普通模式，参数最简，只关心列策略、确认链路与是否写入。
                     ConfigureSelectedRequest(request, requestType, selectedMode, assetsRoot, caseId);
                     break;
                 default:
@@ -777,7 +828,9 @@ namespace BatchInsertE2E
                     break;
 
                 case "AC-COLUMN-STRICT-GUARD":
-                    // 2 列表 + 每行 4 张：能力关闭时必须写前拒绝，而不是隐式加列。
+                case "AC-COLUMN-EXPAND-DECLINE":
+                    // 2 列表 + 每行 4 张：能力关闭时写前拒绝；能力开启时必须先弹出扩列确认，
+                    // 用户拒绝后同样零修改。
                     Set("MinHeight", 30f);
                     Set("NeedDescription", false);
                     Set("UseFileNameAsDescription", false);
@@ -2199,7 +2252,8 @@ namespace BatchInsertE2E
         private static bool IsColumnGuardCase(string caseId)
         {
             return string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(caseId, "AC-COLUMN-STRICT-GUARD", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(caseId, "AC-COLUMN-STRICT-GUARD", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void RunColumnGuardCase(
@@ -2212,6 +2266,7 @@ namespace BatchInsertE2E
             Dictionary<string, object> payload)
         {
             var isDeleteGuard = string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase);
+            var isExpandDecline = string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase);
             var table = doc.Tables[1];
 
             if (isDeleteGuard)
@@ -2239,9 +2294,12 @@ namespace BatchInsertE2E
             var notificationService = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
             var warnings = GetNotificationMessages(notificationService, "Warnings");
 
-            payload["column_policy"] = isDeleteGuard ? "reject-no-delete" : "reject-strict-mismatch";
+            payload["column_policy"] = isDeleteGuard
+                ? "reject-no-delete"
+                : (isExpandDecline ? "expand-declined" : "reject-strict-mismatch");
             payload["columns_before"] = columnsBefore;
             payload["columns_after"] = columnsAfter;
+            payload["structure_changed"] = columnsAfter != columnsBefore;
             payload["inline_shapes_before"] = shapesBefore;
             payload["inline_shapes_after"] = shapesAfter;
             payload["guard_success_count_before"] = successBefore;
@@ -2253,8 +2311,18 @@ namespace BatchInsertE2E
                 StringComparison.Ordinal);
             // write_started 由可观察事实推导：零成功写入且图片总数未变，才算「从未开始写入」。
             payload["write_started"] = !(successAfter == successBefore && shapesAfter == shapesBefore);
-            payload["risk_confirmation_required"] = false;
+            // 扩列确认拒绝必须证明「确认确实发生过且被拒绝」；
+            // 两个 reject-* 用例则必须证明根本没有弹出扩列确认。
+            payload["risk_confirmation_required"] = RiskConfirmationWasAsked();
             payload["risk_confirmation_asked"] = RiskConfirmationWasAsked();
+            payload["risk_confirmation_accepted"] = RiskConfirmationWasAccepted();
+            if (isExpandDecline)
+            {
+                // 注入的策略是「开启」，因此这里同时核对生产默认装配也是「开启」。
+                var productionDefault = ReadProductionExpansionDefault(wordToolsAssembly);
+                payload["production_expansion_default"] = productionDefault;
+                payload["expansion_wiring_matches_production"] = productionDefault == true;
+            }
         }
 
         /// <summary>在第 3、4 列写入唯一标记（含文本与图片计数），用于证明列内容未被删除。</summary>
@@ -2289,6 +2357,7 @@ namespace BatchInsertE2E
         {
             var caseId = Convert.ToString(payload["case_id"]);
             var isDeleteGuard = string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase);
+            var isExpandDecline = string.Equals(caseId, "AC-COLUMN-EXPAND-DECLINE", StringComparison.OrdinalIgnoreCase);
             var columnsBefore = ReadInt(payload, "columns_before");
             var columnsAfter = ReadInt(payload, "columns_after");
             var unchanged = GetBoolProperty(payload, "document_unchanged");
@@ -2297,6 +2366,7 @@ namespace BatchInsertE2E
                 ? warningValue as string[] ?? Array.Empty<string>()
                 : Array.Empty<string>();
             var askedConfirmation = GetBoolProperty(payload, "risk_confirmation_asked");
+            var acceptedConfirmation = GetBoolProperty(payload, "risk_confirmation_accepted");
 
             var expectedColumns = isDeleteGuard ? 4 : 2;
             var hasGuardWarning = false;
@@ -2311,8 +2381,19 @@ namespace BatchInsertE2E
             var ok = columnsBefore == expectedColumns
                 && columnsAfter == expectedColumns
                 && unchanged
-                && !writeStarted
-                && !askedConfirmation;
+                && !writeStarted;
+            if (isExpandDecline)
+            {
+                ok = ok
+                    && askedConfirmation
+                    && !acceptedConfirmation
+                    && GetBoolProperty(payload, "expansion_wiring_matches_production");
+            }
+            else
+            {
+                ok = ok && !askedConfirmation;
+            }
+
             if (isDeleteGuard)
             {
                 ok = ok && hasGuardWarning;

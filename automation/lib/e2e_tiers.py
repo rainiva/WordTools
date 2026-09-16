@@ -89,6 +89,7 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-NUM-MERGED",
         "AC-COLUMN-DELETE-GUARD",
         "AC-COLUMN-STRICT-GUARD",
+        "AC-COLUMN-EXPAND-DECLINE",
         "AC-TARGET-DRIFT",
     }
 )

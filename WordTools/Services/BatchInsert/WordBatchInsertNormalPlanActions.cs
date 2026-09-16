@@ -142,7 +142,7 @@ namespace WordTools.Services
         private static bool EnsurePlannedRows(Table table, BatchInsertPlan plan, out string error)
         {
             error = null;
-            var required = MaxPlannedRow(plan);
+            var required = plan.MaxTargetRow;
             if (required < 1)
             {
                 return true;
@@ -249,37 +249,6 @@ namespace WordTools.Services
             }
 
             return true;
-        }
-
-        private static int MaxPlannedRow(BatchInsertPlan plan)
-        {
-            var max = 0;
-            for (var index = 0; index < plan.Images.Count; index++)
-            {
-                max = Math.Max(max, plan.Images[index].RowIndex);
-            }
-
-            for (var index = 0; index < plan.Descriptions.Count; index++)
-            {
-                max = Math.Max(max, plan.Descriptions[index].RowIndex);
-            }
-
-            for (var index = 0; index < plan.Numberings.Count; index++)
-            {
-                max = Math.Max(max, plan.Numberings[index].RowIndex);
-            }
-
-            for (var index = 0; index < plan.NaWrites.Count; index++)
-            {
-                max = Math.Max(max, plan.NaWrites[index].RowIndex);
-            }
-
-            for (var index = 0; index < plan.TableMutations.Count; index++)
-            {
-                max = Math.Max(max, plan.TableMutations[index].RowIndex);
-            }
-
-            return max;
         }
 
         // ------------------------------------------------------------ 目标格准备
@@ -431,7 +400,7 @@ namespace WordTools.Services
                 }
             }
 
-            context.RowIndex = Math.Max(context.RowIndex, MaxPlannedRow(plan));
+            context.RowIndex = Math.Max(context.RowIndex, plan.MaxTargetRow);
             context.BatchContext.ClearRowAvailability();
         }
 

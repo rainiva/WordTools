@@ -243,11 +243,18 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
         base["pass"] = ok
         return base
 
-    if case_id in {"AC-COLUMN-DELETE-GUARD", "AC-COLUMN-STRICT-GUARD"}:
-        # 发布阻断复现（修复计划 Task 0.1/0.2）：列数不一致必须在写前拒绝，
-        # 且文档完整语义指纹不变、没有开始写入、不弹「允许扩列」的确认框。
+    if case_id in {"AC-COLUMN-DELETE-GUARD", "AC-COLUMN-STRICT-GUARD", "AC-COLUMN-EXPAND-DECLINE"}:
+        # 发布阻断复现（修复计划 Task 0.1/0.2）与扩列确认拒绝（Task 1.3 Step 5）：
+        # 列数不一致必须在写前拒绝，且文档完整语义指纹不变、没有开始写入。
+        # 区别只在「是否需要弹扩列确认」：只有 AC-COLUMN-EXPAND-DECLINE 会请求确认，
+        # 并且用户拒绝后同样必须零修改。
         expected_columns = 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2
-        expected_policy = "reject-no-delete" if case_id == "AC-COLUMN-DELETE-GUARD" else "reject-strict-mismatch"
+        if case_id == "AC-COLUMN-DELETE-GUARD":
+            expected_policy = "reject-no-delete"
+        elif case_id == "AC-COLUMN-EXPAND-DECLINE":
+            expected_policy = "expand-declined"
+        else:
+            expected_policy = "reject-strict-mismatch"
         guard_ok = (
             result.get("guard_ok") is True
             and result.get("column_policy") == expected_policy
@@ -256,23 +263,40 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             and result.get("columns_after") == expected_columns
             and result.get("document_unchanged") is True
             and result.get("write_started") is False
-            and result.get("risk_confirmation_required") is False
-            and result.get("risk_confirmation_asked") is False
         )
+        if case_id == "AC-COLUMN-EXPAND-DECLINE":
+            guard_ok = (
+                guard_ok
+                and result.get("risk_confirmation_required") is True
+                and result.get("risk_confirmation_asked") is True
+                and result.get("risk_confirmation_accepted") is False
+                and result.get("structure_changed") is False
+                # 注入策略与生产默认装配必须一致，否则用例通过不代表生产链路通过。
+                and result.get("production_expansion_default") is True
+                and result.get("expansion_wiring_matches_production") is True
+            )
+        else:
+            guard_ok = (
+                guard_ok
+                and result.get("risk_confirmation_required") is False
+                and result.get("risk_confirmation_asked") is False
+            )
         if case_id == "AC-COLUMN-DELETE-GUARD":
             guard_ok = guard_ok and result.get("guard_warning_seen") is True
         base["pass"] = guard_ok
         if not guard_ok:
             base["details"].append(
                 "expected a write-before column guard rejection for {0}: policy={1} columns={2}->{3} "
-                "unchanged={4} writeStarted={5} warningSeen={6}".format(
+                "unchanged={4} writeStarted={5} warningSeen={6} asked={7} accepted={8}".format(
                     case_id,
                     result.get("column_policy"),
                     result.get("columns_before"),
                     result.get("columns_after"),
                     result.get("document_unchanged"),
                     result.get("write_started"),
-                    result.get("guard_warning_seen")))
+                    result.get("guard_warning_seen"),
+                    result.get("risk_confirmation_asked"),
+                    result.get("risk_confirmation_accepted")))
         return base
 
     if case_id.startswith("AC-NUM-"):

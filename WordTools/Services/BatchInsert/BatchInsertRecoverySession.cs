@@ -17,10 +17,24 @@ namespace WordTools.Services
     }
 
     /// <summary>
+    /// 用户取消时的完成语义。两种模式不能共用一种语义：
+    /// 普通模式的历史行为是「保留已完成的图片」，接续模式则要求整次可恢复。
+    /// </summary>
+    internal enum BatchInsertCancellationPolicy
+    {
+        /// <summary>普通模式：提交已成功的图片与必要的结构变化。</summary>
+        PreserveCompleted,
+
+        /// <summary>接续模式：取消即整次回滚到执行前。</summary>
+        RollbackEntireOperation
+    }
+
+    /// <summary>
     /// 一次批量插图的操作级恢复会话（纯状态机）。
     ///
     /// 顺序固定为：TryBegin → 写入（RecordWrite）→ TryComplete。
-    /// 取消或异常时整次回滚；成功时提交记录，用户仍可用一次 Ctrl+Z 撤销整次操作。
+    /// 失败时整次回滚；取消按 <see cref="BatchInsertCancellationPolicy"/> 决定提交或回滚；
+    /// 成功时提交记录，用户仍可用一次 Ctrl+Z 撤销整次操作。
     /// </summary>
     internal sealed class BatchInsertRecoverySession : IDisposable
     {
@@ -29,18 +43,31 @@ namespace WordTools.Services
 
         private readonly IOperationRecoveryContext _context;
         private readonly BatchInsertRecoveryMode _mode;
+        private readonly BatchInsertCancellationPolicy _cancellationPolicy;
         private bool _started;
         private bool _finished;
         private bool _hasWrites;
         private bool _disposed;
 
         internal BatchInsertRecoverySession(IOperationRecoveryContext context, BatchInsertRecoveryMode mode)
+            : this(context, mode, BatchInsertCancellationPolicy.RollbackEntireOperation)
+        {
+        }
+
+        internal BatchInsertRecoverySession(
+            IOperationRecoveryContext context,
+            BatchInsertRecoveryMode mode,
+            BatchInsertCancellationPolicy cancellationPolicy)
         {
             _context = context;
             _mode = mode;
+            _cancellationPolicy = cancellationPolicy;
         }
 
         internal BatchInsertRecoveryMode Mode => _mode;
+
+        internal BatchInsertCancellationPolicy CancellationPolicy => _cancellationPolicy;
+
 
         /// <summary>自定义撤销记录是否已成功开始。</summary>
         internal bool Started => _started;
@@ -90,11 +117,19 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 结束本次会话。取消与异常一律整次回滚；其余情况提交。
+        /// 结束本次会话。
+        /// 失败（结构性/状态性）一律整次回滚；
+        /// 用户取消按本会话的取消语义决定（普通模式保留已完成，接续模式整次回滚）；
+        /// 其余情况提交。
         /// </summary>
         internal bool TryComplete(bool cancelled, bool failed, out string error)
         {
-            if (cancelled || failed)
+            if (failed)
+            {
+                return TryRollback(out error);
+            }
+
+            if (cancelled && _cancellationPolicy == BatchInsertCancellationPolicy.RollbackEntireOperation)
             {
                 return TryRollback(out error);
             }

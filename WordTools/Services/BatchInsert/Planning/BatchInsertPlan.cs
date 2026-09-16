@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace WordTools.Services.BatchInsert.Planning
@@ -31,6 +32,7 @@ namespace WordTools.Services.BatchInsert.Planning
             TableMutations = Copy(tableMutations, EmptyMutations);
             RequiredColumnCount = requiredColumnCount;
             RequiresColumnExpansion = requiresColumnExpansion;
+            MaxTargetRow = ComputeMaxTargetRow();
         }
 
         public IReadOnlyList<PlannedRowInsertion> RowInsertions { get; }
@@ -48,6 +50,22 @@ namespace WordTools.Services.BatchInsert.Planning
         public int RequiredColumnCount { get; }
 
         public bool RequiresColumnExpansion { get; }
+
+        /// <summary>
+        /// 计划用到的最大行号（1 基，0 表示计划不触碰任何行）。
+        /// 行供给、恢复边界判定都以此为唯一依据，执行期不得再搜索行。
+        /// </summary>
+        public int MaxTargetRow { get; }
+
+        /// <summary>
+        /// 计划是否包含会改变表格结构的动作（加列、行预分配、标题行）。
+        /// 这类计划必须由操作级恢复会话统一覆盖，不能再嵌套编号撤销记录。
+        /// </summary>
+        public bool HasStructureMutation =>
+            HasMutation(PlannedTableMutationKind.AddColumns)
+            || HasMutation(PlannedTableMutationKind.PreAllocateRows)
+            || HasMutation(PlannedTableMutationKind.CreateTitleRow);
+
 
         /// <summary>插入的图片行数量（不含描述行）。</summary>
         public int InsertedImageRowCount => CountRows(PlannedRowKind.ImageRow);
@@ -76,6 +94,42 @@ namespace WordTools.Services.BatchInsert.Planning
             }
 
             return false;
+        }
+
+        private int ComputeMaxTargetRow()
+        {
+            var max = 0;
+            for (var index = 0; index < Images.Count; index++)
+            {
+                max = Math.Max(max, Images[index].RowIndex);
+            }
+
+            for (var index = 0; index < Descriptions.Count; index++)
+            {
+                max = Math.Max(max, Descriptions[index].RowIndex);
+            }
+
+            for (var index = 0; index < Numberings.Count; index++)
+            {
+                max = Math.Max(max, Numberings[index].RowIndex);
+            }
+
+            for (var index = 0; index < NaWrites.Count; index++)
+            {
+                max = Math.Max(max, NaWrites[index].RowIndex);
+            }
+
+            for (var index = 0; index < RowInsertions.Count; index++)
+            {
+                max = Math.Max(max, RowInsertions[index].BeforeRowIndex);
+            }
+
+            for (var index = 0; index < TableMutations.Count; index++)
+            {
+                max = Math.Max(max, TableMutations[index].RowIndex);
+            }
+
+            return max;
         }
 
         private int CountRows(PlannedRowKind kind)

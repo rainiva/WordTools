@@ -115,6 +115,7 @@
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertFailureKind.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPreparedRun.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPlanPreparationService.cs" />
     <Compile Include="Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" />

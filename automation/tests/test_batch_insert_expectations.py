@@ -289,19 +289,29 @@ def test_evaluate_ac_f02_fails_without_overwrite_warning():
 
 
 def _column_guard_payload(case_id, **overrides):
+    is_delete = case_id == "AC-COLUMN-DELETE-GUARD"
+    is_expand_decline = case_id == "AC-COLUMN-EXPAND-DECLINE"
     payload = {
         "case_id": case_id,
         "pass": True,
         "guard_ok": True,
-        "column_policy": "reject-no-delete" if case_id == "AC-COLUMN-DELETE-GUARD" else "reject-strict-mismatch",
-        "guard_expected_columns": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
-        "columns_before": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
-        "columns_after": 4 if case_id == "AC-COLUMN-DELETE-GUARD" else 2,
+        "column_policy": (
+            "reject-no-delete"
+            if is_delete
+            else ("expand-declined" if is_expand_decline else "reject-strict-mismatch")
+        ),
+        "guard_expected_columns": 4 if is_delete else 2,
+        "columns_before": 4 if is_delete else 2,
+        "columns_after": 4 if is_delete else 2,
         "document_unchanged": True,
         "write_started": False,
-        "risk_confirmation_required": False,
-        "risk_confirmation_asked": False,
-        "guard_warning_seen": case_id == "AC-COLUMN-DELETE-GUARD",
+        "structure_changed": False,
+        "risk_confirmation_required": is_expand_decline,
+        "risk_confirmation_asked": is_expand_decline,
+        "risk_confirmation_accepted": False,
+        "production_expansion_default": is_expand_decline,
+        "expansion_wiring_matches_production": is_expand_decline,
+        "guard_warning_seen": is_delete,
     }
     payload.update(overrides)
     return payload
@@ -317,26 +327,47 @@ def test_strict_column_guard_is_noop():
     assert result["pass"] is True, result
 
 
+def test_expand_decline_is_confirmed_then_noop():
+    # Task 1.3 Step 5：能力开启时 2→4 必须先弹扩列确认；用户拒绝后列数与完整指纹不变。
+    result = evaluate_batch_insert_case(
+        "AC-COLUMN-EXPAND-DECLINE", _column_guard_payload("AC-COLUMN-EXPAND-DECLINE")
+    )
+    assert result["pass"] is True, result
+
+
 @pytest.mark.parametrize(
     ("case_id", "field", "value"),
     [
         # 列被删/被加：必须判失败。
         ("AC-COLUMN-DELETE-GUARD", "columns_after", 2),
         ("AC-COLUMN-STRICT-GUARD", "columns_after", 4),
+        ("AC-COLUMN-EXPAND-DECLINE", "columns_after", 4),
         # 文档被修改或已开始写入。
         ("AC-COLUMN-DELETE-GUARD", "document_unchanged", False),
         ("AC-COLUMN-DELETE-GUARD", "write_started", True),
         ("AC-COLUMN-STRICT-GUARD", "write_started", True),
+        ("AC-COLUMN-EXPAND-DECLINE", "document_unchanged", False),
+        ("AC-COLUMN-EXPAND-DECLINE", "write_started", True),
         # 策略字段被伪造。
         ("AC-COLUMN-DELETE-GUARD", "column_policy", "strict-match"),
         ("AC-COLUMN-STRICT-GUARD", "column_policy", "exact-match"),
+        ("AC-COLUMN-EXPAND-DECLINE", "column_policy", "reject-strict-mismatch"),
         # 不该出现扩列确认。
         ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_required", True),
         ("AC-COLUMN-STRICT-GUARD", "risk_confirmation_asked", True),
+        # 扩列确认链路必须真的被走通：没问过、被接受、或结构变了都判失败。
+        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_required", False),
+        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_asked", False),
+        ("AC-COLUMN-EXPAND-DECLINE", "risk_confirmation_accepted", True),
+        ("AC-COLUMN-EXPAND-DECLINE", "structure_changed", True),
+        # 生产装配必须真的把扩列默认打开，否则注入路径通过不算数。
+        ("AC-COLUMN-EXPAND-DECLINE", "production_expansion_default", False),
+        ("AC-COLUMN-EXPAND-DECLINE", "expansion_wiring_matches_production", False),
         # 4→2 必须给出可执行提示。
         ("AC-COLUMN-DELETE-GUARD", "guard_warning_seen", False),
         # 宿主的自身判定也必须为真。
         ("AC-COLUMN-DELETE-GUARD", "guard_ok", False),
+        ("AC-COLUMN-EXPAND-DECLINE", "guard_ok", False),
     ],
 )
 def test_column_guard_negative_controls(case_id, field, value):

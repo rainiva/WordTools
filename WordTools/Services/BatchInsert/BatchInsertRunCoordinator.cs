@@ -208,12 +208,56 @@ namespace WordTools.Services
                 }
 
                 var plan = preparedRun.Plan;
+
+                // 结构计划执行前确认（Task 1.3 Step 3）：必须发生在恢复会话和任何写入之前。
+                // 加列与插行都会改变用户文档结构，因此只有明确确认过才允许继续。
+                var riskSummary = BatchInsertRiskSummary.FromPlan(
+                    plan,
+                    startRow,
+                    target.ColumnIndex,
+                    isContinuation: false,
+                    currentColumnCount: preparedRun.OriginalColumnCount);
+                if (riskSummary.RequiresConfirmation)
+                {
+                    var confirmation = _riskConfirmationService;
+                    if (confirmation == null || !confirmation.Confirm(riskSummary))
+                    {
+                        benchmarkStatus = "Rejected";
+                        benchmarkError = "未确认表格结构变更";
+                        _notificationService?.ShowWarning(
+                            "未确认表格结构变更，已停止且未做任何修改。", "提示");
+                        return;
+                    }
+                }
+
+                // 避免嵌套 UndoRecord（Task 1.3 Step 4）：
+                // 只要计划包含结构动作或必须新增行，就由一个 Required 恢复会话统一覆盖
+                // 结构、图片、描述与编号，这条路径不再创建编号撤销会话。
+                var needsOperationRecovery = plan.HasStructureMutation
+                    || plan.MaxTargetRow > tbl.Rows.Count;
+                if (needsOperationRecovery)
+                {
+                    recoverySession = new BatchInsertRecoverySession(
+                        new WordOperationRecoveryContext(_appContext.Application),
+                        BatchInsertRecoveryMode.Required,
+                        BatchInsertCancellationPolicy.PreserveCompleted);
+                    string recoveryStartError;
+                    if (!recoverySession.TryBegin(out recoveryStartError))
+                    {
+                        benchmarkStatus = "Rejected";
+                        benchmarkError = recoveryStartError;
+                        _notificationService?.ShowWarning(
+                            "无法开始撤销记录，已停止且未做任何修改：" + recoveryStartError, "提示");
+                        return;
+                    }
+                }
+
                 t0 = sw.ElapsedMilliseconds;
                 // 编号清理已经进入计划（PlannedTableMutationKind.ClearNumbering），
                 // 因此「初始化」与「清理编号」之间不再有独立的协调器阶段。
                 t1 = t0;
 
-                if (options.NeedAutoNumbering)
+                if (options.NeedAutoNumbering && !needsOperationRecovery)
                 {
                     numberingUndoSession = new NumberingUndoSession(
                         new WordUndoRecordContext(_appContext.Application));
@@ -286,6 +330,10 @@ namespace WordTools.Services
                 var normalExecutor = new BatchInsertNormalExecutor(
                     new WordBatchInsertNormalPlanActions(_appContext, _progressReporter, _escapeMonitor));
 
+                // 计划必然包含至少一张图片写入，因此在执行前把恢复会话标记为「已写入」，
+                // 这样失败时才能整次 Undo（未标记时 TryRollback 只会结束记录）。
+                recoverySession?.RecordWrite();
+
                 bool normalSucceeded;
                 string normalFatalError;
                 try
@@ -307,32 +355,53 @@ namespace WordTools.Services
                     numberingResult.RecordFailure("无法结束编号撤销记录：" + numberingEndError);
                 }
 
-                if (!normalSucceeded)
-                {
-                    benchmarkStatus = "Error";
-                    benchmarkError = normalFatalError;
-                    _progressReporter?.ShowCompletion(
-                        executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
-                    CloseProgressForm();
-                    _notificationService?.ShowError(
-                        string.Format("处理过程中发生错误: {0}", normalFatalError), "错误");
-                    return;
-                }
+                // 故障分类决定收尾语义（Task 1.3 Step 2）：单文件失败只是 recoverable，
+                // 只有结构性/状态性失败才升级为整次回滚。
+                var failureKind = BatchInsertFailureClassifier.Classify(
+                    !normalSucceeded, executionContext.FailCount);
+                bool fatalFailure = failureKind == BatchInsertFailureKind.FatalStructureOrStateFailure;
 
                 if (recoverySession != null)
                 {
                     string recoveryEndError;
                     if (!recoverySession.TryComplete(
                         cancelled: _escapeMonitor.IsCancelled,
-                        failed: false,
+                        failed: fatalFailure,
                         out recoveryEndError))
                     {
                         benchmarkStatus = "RollbackFailed";
                         benchmarkError = recoveryEndError;
+                        _progressReporter?.ShowCompletion(
+                            executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
+                        CloseProgressForm();
                         _notificationService?.ShowError(
                             "本次操作未能恢复到执行前状态，请手工检查文档：\n" + recoveryEndError, "错误");
                         return;
                     }
+                }
+
+                if (fatalFailure)
+                {
+                    // 有恢复会话时文档已整次回滚，结果必须清零，
+                    // 否则收据会把「回滚前写入过」误读成「保留成功项」。
+                    benchmarkStatus = recoverySession != null ? "Rollbacked" : "Error";
+                    benchmarkError = normalFatalError;
+                    if (recoverySession != null)
+                    {
+                        executionContext.SuccessCount = 0;
+                        executionContext.FailCount = preparedRun.InvalidFiles.Count;
+                    }
+
+                    _progressReporter?.ShowCompletion(
+                        executionContext.SuccessCount, executionContext.FailCount, sw.Elapsed.TotalSeconds);
+                    CloseProgressForm();
+                    _notificationService?.ShowError(
+                        (recoverySession != null
+                            ? "本次操作未能完成，文档已恢复到执行前的状态。\n原因："
+                            : "处理过程中发生错误: ")
+                        + (normalFatalError ?? "未知错误"),
+                        "错误");
+                    return;
                 }
 
                 stopwatch.Stop();
