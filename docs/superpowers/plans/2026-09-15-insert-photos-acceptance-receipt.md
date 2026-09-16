@@ -108,6 +108,31 @@ Phase 1 把普通模式从「边搜索边写」改成「先只读准备、再按
 2. 普通模式对「纯文本 N/A 占位格」按可覆盖内容处理（`allowNaPlaceholder: true` 仅对该类型放开），
    否则上一轮奇数张图片留下的 N/A 会让同一行的下一次普通插入 fatal；受保护对象仍然全部拒绝。
 
+### 2.0b 发布阻断修复计划 Phase 2 Task 2.1：候选扫描只读化（2026-09-16，提交 `47f3bd5`）
+
+同一 SHA（DLL SHA-256 `2c643a6cdfe1529e70ba010b3a2e4e574cf72d1936b4cbe57dca4edfbb6f2a69`）：
+
+```powershell
+python -m pytest automation/tests/test_no_destructive_table_calls.py -q   # 4 passed, exit 0
+rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools                  # 0 命中, exit 1
+rg -n "AdjustTableColumns" WordTools WordTools.Tests automation             # 仅门禁测试自身字符串
+dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore  # 436 passed / 0 failed
+python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration  # 41 用例矩阵 1 passed
+python -m pytest -q                                                        # 275 passed
+```
+
+| 结论 | 证据 |
+|---|---|
+| 扫描期间不再改写文档 | `AC-SCAN-READONLY` exit 0、`pass=true`：12 次只读判定返回 `OverwriteText,OverwriteText,Available,Available`（含编号格状态稳定），两行候选逐格指纹不变，`non_target_cell_write_count=0`、`scan_document_unchanged=true` |
+| 用例不是空实现造成的假通过 | 负向控制 `PrepareCellForReplacement(..., allowLegacyOverwrite: true)` 返回 true 且确实清除了编号文本（`scan_negative_control_write_ok=true`） |
+| 生产已无删列能力 | `TableService.AdjustTableColumns` 整体删除，`Columns.Delete` 与 `Columns[...].Delete(` 在生产目录 0 命中，并有静态门禁长期守护 |
+
+**本任务新增/变更的方法边界（供后续任务引用）**：
+`GetCellAvailability` 现在是纯读判定（含编号 → `OverwriteText`，空白 → `Available`）；
+`PrepareCellForReplacement` 是唯一清理入口；`EnsureRowExists` / `CreateTitleRow` /
+`InsertDescriptionRow` / `InsertFileNameDescriptionRow` 不再自行调整列数，
+列数后置条件由计划里的 `AddColumns` 动作（经 `TableStructureService.TryEnsureColumns`）满足。
+
 ### 2.1 单元测试（Task 4.1 Step 1）
 
 ```powershell

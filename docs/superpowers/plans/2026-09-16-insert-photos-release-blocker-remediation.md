@@ -887,33 +887,69 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --fil
 - Produces: 只读兼容门面 `GetCellAvailability`；唯一准备入口 `PrepareCellForReplacement`。
 - Consumes: `TableCellInspector` 和 N 列快照缓存。
 
-- [ ] **Step 1: 写扫描无副作用的真实 Word 用例**
+- [x] **Step 1: 写扫描无副作用的真实 Word 用例**
 
-创建两个候选行：第一行含编号但最终不选中，第二行是最终目标。扫描前后第一行完整指纹必须一致。
+  证据（提交 `47f3bd5`，DLL `2c643a6c…`）：
+  `& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-SCAN-READONLY" -SkipBuild` → exit 0、`pass=true`。
+  用例建两行候选（第 1 行含「1. 已有编号 / 2. 另一列编号」，第 2 行空白目标），
+  连续 3 轮直接调用生产 `TableService.GetCellAvailability(Cell, ImageInsertionBatchContext)`：
+  12 次返回 `OverwriteText,OverwriteText,Available,Available`（状态稳定，含编号格从未变 Available），
+  `scan_first_candidate_before == scan_first_candidate_after`、
+  `scan_second_candidate_before == scan_second_candidate_after`、
+  `scan_document_unchanged=true`、`non_target_cell_write_count=0`。
 
-```csharp
-Assert.Equal(beforeFirstCandidate, afterFirstCandidate);
-Assert.Equal(0, result.NonTargetCellWriteCount);
-```
+  **负向控制**：`PrepareCellForReplacement(..., allowLegacyOverwrite: true)` 对同一格返回 true 且
+  文本确实被清除（`scan_negative_control_write_ok=true`），证明「无副作用」不是空实现造成的假通过。
 
-- [ ] **Step 2: 改写兼容门面**
+  创建两个候选行：第一行含编号但最终不选中，第二行是最终目标。扫描前后第一行完整指纹必须一致。
 
-`GetCellAvailability(Cell, context)` 只读取并分类；删除其中对 `ClearNumberingContent` 的调用。含编号的格子返回稳定状态，不在查询期间变成 Available。
+  ```csharp
+  Assert.Equal(beforeFirstCandidate, afterFirstCandidate);
+  Assert.Equal(0, result.NonTargetCellWriteCount);
+  ```
 
-```csharp
-if (HasNumbering(targetCell))
-{
-    return ImageCellAvailability.OverwriteText;
-}
-```
+- [x] **Step 2: 改写兼容门面**
 
-只有普通执行器确认该格在最终计划中、且允许历史覆盖时，才通过 `PrepareCellForReplacement(...allowLegacyOverwrite:true)` 清理。
+  证据（提交 `47f3bd5`）：`TableService.GetCellAvailability(Cell, ImageInsertionBatchContext)`
+  删除 `ClearNumberingContent` 调用与 `targetCell.Range.Text = ""` 分支；含编号（SEQ 域或
+  「数字.」文本）一律返回 `OverwriteText`，有文本也返回 `OverwriteText`，
+  只有真正空白才返回 `Available`。方法注释写明「查询不得修改文档」，
+  并由 `automation/tests/test_no_destructive_table_calls.py::test_get_cell_availability_is_read_only`
+  扫描方法体（禁止 `.Text =`、`.Delete(`、`Unlink(`、`ClearNumberingContent`）。
 
-- [ ] **Step 3: 删除危险列调整实现**
+  `GetCellAvailability(Cell, context)` 只读取并分类；删除其中对 `ClearNumberingContent` 的调用。含编号的格子返回稳定状态，不在查询期间变成 Available。
 
-在所有调用迁移完成后删除 `TableService.AdjustTableColumns`，并把 `EnsureRowExists`、`CreateTitleRow`、`InsertDescriptionRow` 等内部结构动作改为接受已满足列后置条件的表格，不得自行调整列数。
+  ```csharp
+  if (HasNumbering(targetCell))
+  {
+      return ImageCellAvailability.OverwriteText;
+  }
+  ```
 
-- [ ] **Step 4: 增加全生产目录破坏性调用门禁**
+  只有普通执行器确认该格在最终计划中、且允许历史覆盖时，才通过 `PrepareCellForReplacement(...allowLegacyOverwrite:true)` 清理。
+
+- [x] **Step 3: 删除危险列调整实现**
+
+  证据（提交 `47f3bd5`）：`TableService.AdjustTableColumns` 已整体删除
+  （含 `tbl.Columns[i].Delete()` 分支）；四处调用点全部移除并改为「要求调用方事先满足列数后置条件」：
+  `EnsureRowExists(tbl, rowIndex, imagesPerRow)`（`imagesPerRow` 只保留兼容签名）、
+  `CreateTitleRow(...)`（两处）、`InsertDescriptionRow`、`InsertFileNameDescriptionRow`。
+  计划清单里的 `BatchInsertExecutor.cs` 已在提交 `8765067` 删除（普通模式唯一写入路径是计划执行器）；
+  `BatchInsertNormalExecutor.cs` 无需改动（它从不调用列调整）。
+  扫描：`rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools` → 0 命中；
+  `rg -n "AdjustTableColumns" WordTools WordTools.Tests automation` → 仅剩门禁测试自身的字符串常量，
+  生产与测试工程 0 命中。
+
+- [x] **Step 4: 增加全生产目录破坏性调用门禁**
+
+  证据（提交 `47f3bd5`）：新增 `automation/tests/test_no_destructive_table_calls.py`，
+  四个门禁：生产源码禁止 `.Columns.Delete` 与 `.Columns[...].Delete(`、
+  禁止 `AdjustTableColumns` 残留、`GetCellAvailability` 方法体只读、
+  清理入口必须收敛到 `PrepareCellForReplacement`。
+  `python -m pytest automation/tests/test_no_destructive_table_calls.py -q` → 4 passed。
+
+  说明：真实 Word 扫描用例落在 `automation/dotnet/BatchInsertE2E/Program.cs`
+  （计划清单未列出该文件，属于必要补充，已在收据中记录）。
 
 ```python
 from pathlib import Path
@@ -931,7 +967,15 @@ def test_production_contains_no_column_delete_calls():
 
 再增加扫描，确保 `GetCellAvailability` 方法体内没有 `.Delete()`、`.Text =` 或 `Unlink()`。
 
-- [ ] **Step 5: 验证**
+- [x] **Step 5: 验证**
+
+  证据（提交 `47f3bd5`，DLL SHA-256 `2c643a6cdfe1529e70ba010b3a2e4e574cf72d1936b4cbe57dca4edfbb6f2a69`）：
+  `python -m pytest automation/tests/test_no_destructive_table_calls.py -q` → 4 passed / exit 0；
+  `rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools` → 0 命中（exit 1）；
+  `rg -n "AdjustTableColumns" WordTools WordTools.Tests automation` → 仅门禁测试内部字符串，无生产引用；
+  `dotnet test ... --no-restore` → 436 passed / 0 failed / exit 0；
+  同 SHA 标准层 `python -m pytest tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 41 用例矩阵 1 passed（exit 0，已含 `AC-SCAN-READONLY`）；`python -m pytest -q` → 275 passed（exit 0）。
 
 ```powershell
 python -m pytest automation/tests/test_no_destructive_table_calls.py -q
@@ -940,14 +984,21 @@ rg -n "AdjustTableColumns" WordTools WordTools.Tests automation
 dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
 ```
 
-Expected: 删除列扫描 0 命中；旧方法引用 0 命中；403 基线及新增测试全部 PASS。
+- [x] **Step 6: 提交只读迁移**
 
-- [ ] **Step 6: 提交只读迁移**
+  证据：提交 `47f3bd5`（`fix: make batch table inspection side effect free`）。
+  实际纳入范围：`WordTools/Services/TableService.cs`、
+  `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`（陈旧注释修正）、
+  `automation/dotnet/BatchInsertE2E/Program.cs`、`automation/lib/expectations.py`、
+  `automation/lib/e2e_tiers.py`、`automation/tests/test_batch_insert_expectations.py`、
+  `automation/tests/test_no_destructive_table_calls.py`。
+  未改动：`BatchInsertExecutor.cs`（已在 `8765067` 删除）、`BatchInsertNormalExecutor.cs`、
+  `ImageInsertionBatchContext.cs`（只读判定不再改文档，行可用性缓存的失效语义无需变化）、
+  `WordTools.Tests/TableCellClassifierTests.cs`（覆盖改为真实 Word 用例，见 Step 1）。
 
-```powershell
-git add WordTools/Services/TableService.cs WordTools/Services/BatchInsert/BatchInsertExecutor.cs WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/ImageInsertionBatchContext.cs WordTools.Tests/TableCellClassifierTests.cs automation/tests/test_no_destructive_table_calls.py
-git commit -m "fix: make batch table inspection side effect free"
-```
+  ```powershell
+  git commit -m "fix: make batch table inspection side effect free"
+  ```
 
 ### Task 2.2：实现缺少描述行时的默认描述样式
 
