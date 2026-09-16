@@ -1,0 +1,1315 @@
+# 批量插图发布阻断修复实施计划
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 消除普通模式可能自动删除表格列和扫描候选格时修改文档的发布级风险，让普通 1–4 列与接续模式都经过“只读快照 → 完整计划 → 风险确认 → 必要恢复 → 按计划写入”的生产链路，并在同一 Git SHA 上重新闭合验收。
+
+**Architecture:** 保留已经验证的 `BatchInsertOptions`、稳定目标、N 列快照、纯 `BatchInsertPlanner`、`TableStructureService`、恢复会话和风险确认对话框；不再继续扩张旧 `TableService.AdjustTableColumns` 与普通模式隐式行搜索。新增一个计划准备边界和一个普通模式计划执行器，Coordinator 只负责编排。任何列数减少都拒绝，列数增加只能通过已验证的结构服务、用户确认和操作恢复执行。
+
+**Tech Stack:** C# / .NET Framework 4.8 / Microsoft Office Interop Word / WinForms / xUnit（`net8.0-windows`）/ pytest / PowerShell / FlaUI / Visual Studio MSBuild。
+
+## Global Constraints
+
+- 所有源码和中文文档修改只允许使用精确补丁；禁止整文件回写。
+- 当前工作树必须保持可归因；执行前记录 `HEAD` 和 `git status --short`，不得 stash、reset 或覆盖未知修改。
+- 生产代码中禁止任何 `Columns.Delete` 调用；现有列数大于 `ImagesPerRow` 时必须在首次写入前拒绝。
+- 现有列数小于 `ImagesPerRow` 时，只有构建策略允许、完整计划已生成、风险确认已接受且 Required 恢复会话已开始后，才允许调用 `TableStructureService.TryEnsureColumns`。
+- `column_policy` 必须记录真实执行策略，不允许实际增列却报告 `strict-match`。
+- 候选行和候选格扫描必须只读；只有最终计划中的目标格可以调用 `PrepareCellForReplacement`。
+- 普通模式继续允许既有图片/文字覆盖，但不得覆盖受保护对象；接续模式只允许 Empty 或大小写严格为 `N/A` 的纯文本占位。
+- 普通模式取消在文件边界停止并保留已成功项目；接续取消整次回滚。
+- 普通模式出现已处理的单文件失败时继续；结构失败或未处理致命异常时整次回滚。
+- 接续需要描述而不存在兼容描述行时，插入新的描述行并使用普通默认描述样式；不得继续返回 `TARGET_DESCRIPTION_ROW_MISSING`。
+- 接续不得改变现有列宽、AutoFit 或整表宽度策略。
+- 单元测试、生产 MSBuild、真实 Word、真实 `-Direct false` FlaUI、人工可访问性检查必须分层报告；任一必需层未运行不得标为可发布。
+- 原实施计划的复选框只能凭当前提交对应的证据更新，不能按“代码看起来存在”批量勾选。
+
+---
+
+## 0. 已确认基线与修复边界
+
+### 0.1 当前已确认事实
+
+1. `BatchInsertRunCoordinator` 的普通模式在计划、风险确认和恢复会话之前调用 `TableService.AdjustTableColumns`。
+2. `TableService.AdjustTableColumns` 在现有列数大于目标值时执行 `tbl.Columns[i].Delete()`，异常只写 Debug 日志。
+3. 原计划的删除列扫描路径写成 `WordTools/Services/Table`，没有覆盖实际文件 `WordTools/Services/TableService.cs`。
+4. 普通模式仍依赖会清除编号的 `GetCellAvailability`；接续模式已经使用只读 `TableCellInspector` 和最终目标准备动作。
+5. `BatchInsertPlanner`、`TableStructureService`、风险确认、恢复会话和接续计划执行器均已存在，可复用而不是重新设计。
+6. 结构闸门与生产服务级复验已经证明“受控加列、插行和 Document.Undo 恢复”在当前 Word 环境可行，但普通用户路径尚未接线。
+7. 现有验收收据存在旧段落与新段落并存、顶部提交与当前 HEAD 不一致、Phase 1 同时写 PARTIAL/PASS 等可追溯性问题。
+
+### 0.2 本计划不做的事项
+
+- 不全量拆分 `TableService`、`ImageService`、`ConfigService` 或编号流水线。
+- 不允许自动删列，也不增加“确认后删列”选项。
+- 不把普通模式改成所有文件任一失败就整批回滚。
+- 不改变接续复选框“不持久化”的决定。
+- 不以补写文档替代真实 Word 或真实 FlaUI 证据。
+
+### 0.3 目标生产链路
+
+```text
+UI request
+  → stable target resolve/revalidate
+  → validate all image files
+  → read-only table snapshot
+  → BatchInsertPlanner.CreatePlan
+  → reject / risk confirmation
+  → choose recovery policy
+  → execute planned structure mutations
+  → execute planned cell/image writes
+  → postcondition + audit fields
+  → commit or rollback
+```
+
+---
+
+## Phase 0 — 先锁住数据安全缺陷
+
+### Task 0.1：建立当前基线和可复现失败证据
+
+**Files:**
+- Inspect: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+- Inspect: `WordTools/Services/TableService.cs`
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+- Modify: `automation/lib/expectations.py`
+- Modify: `automation/tests/test_batch_insert_expectations.py`
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`
+
+**Interfaces:**
+- Produces: `AC-COLUMN-DELETE-GUARD` 和 `AC-COLUMN-STRICT-GUARD` 两个先失败的生产链路用例。
+- Consumes: 当前 `InsertPhotosExecutionServices.CreateHeadless`、表格语义指纹和现有结果 JSON。
+
+- [x] **Step 1: 记录执行基线**
+
+  证据：`git status --short`（仅未跟踪的 `.vscode/` 与本计划文档，跟踪文件干净，均未改动）、
+  `git rev-parse HEAD` = `345a2567aaf6b174bebab954e35395e29b8c187e`。判定：工作区可归因，继续执行。
+
+```powershell
+git status --short
+git rev-parse HEAD
+git log -1 --oneline
+```
+
+Expected: 工作区干净，保存当前 SHA；若工作区不干净，状态写 `BLOCKED` 并停止，不自动处理修改。
+
+- [x] **Step 2: 增加四列降为两列的负向 E2E**
+
+  证据（提交 `64c4fdd`）：`& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild`
+  —— 修复前退出码 1，修复后退出码 0。`AC-COLUMN-DELETE-GUARD` 修复前 `columns 4→2`、`document_unchanged=false`、
+  `guard_warnings=[]`；修复后 `4→4`、`document_unchanged=true`、`write_started=false`、`guard_warning_seen=true`。
+  用例实现：`automation/dotnet/BatchInsertE2E/Program.cs`（夹具 + `RunColumnGuardCase` + `ApplyColumnGuardAssertions`）。
+  实现说明：夹具用 `BuildColumnFixture/WriteFixtureImages` 构造 4 列表（只构造文档状态，不经生产执行路径）。
+
+在 `BatchInsertE2E/Program.cs` 中增加 `AC-COLUMN-DELETE-GUARD`：创建 4 列表格，在第 3、4 列写入唯一标记和图片，使用普通模式 `ImagesPerRow=2` 发起请求。结果必须包含：
+
+```csharp
+payload["column_policy"] = "reject-no-delete";
+payload["columns_before"] = 4;
+payload["columns_after"] = table.Columns.Count;
+payload["document_unchanged"] = beforeFingerprint == afterFingerprint;
+payload["write_started"] = false;
+```
+
+期望条件：
+
+```csharp
+pass = table.Columns.Count == 4
+    && beforeFingerprint == afterFingerprint
+    && warningContains("不会自动删除表格列")
+    && successCount == 0;
+```
+
+- [x] **Step 3: 增加止血阶段二列请求四列的负向 E2E**
+
+  证据（提交 `64c4fdd`）：同一命令中 `AC-COLUMN-STRICT-GUARD` 修复前 `columns 2→4`、`write_started=true`（隐式扩列），
+  修复后 `2→2`、`document_unchanged=true`、`write_started=false`、`risk_confirmation_asked=false`，退出码 0。
+  能力开关通过 `InsertPhotosExecutionServices.CreateHeadless(..., autoColumnExpansionEnabled:false)` 显式注入
+  （见 `BuildServices` 与 `IsExpansionCapabilityCase`）。
+
+通过 `InsertPhotosExecutionServices.CreateHeadless` 显式注入 `new BatchInsertExecutionPolicy(false)`，执行普通模式 `ImagesPerRow=4`。Phase 0 中它与生产默认值一致；Phase 1 启用生产扩列后，此用例仍作为“能力被关闭时必须 fail-closed”的长期回归：
+
+```csharp
+payload["case_id"] = "AC-COLUMN-STRICT-GUARD";
+payload["column_policy"] = "reject-strict-mismatch";
+payload["risk_confirmation_required"] = false;
+payload["columns_before"] = 2;
+payload["columns_after"] = table.Columns.Count;
+payload["document_unchanged"] = beforeFingerprint == afterFingerprint;
+payload["write_started"] = false;
+```
+
+Expected: 2 列保持 2 列、指纹不变、零图片写入，且不会错误弹出“允许扩列”的确认框。真正的扩列拒绝确认用例在 Task 1.3 接线完成后加入。
+
+- [x] **Step 4: 写期望层测试并证明当前代码失败**
+
+  证据（提交 `64c4fdd`）：期望层分支见 `automation/lib/expectations.py`（`AC-COLUMN-*-GUARD`），
+  单测见 `automation/tests/test_batch_insert_expectations.py`（`test_column_delete_guard_rejects_without_change`、
+  `test_strict_column_guard_is_noop` 与 11 条负向控制）。
+  `python -m pytest automation/tests/test_batch_insert_expectations.py -q` → 33 passed（退出码 0）。
+  真实红灯由上面 Step 2/3 的命令证明（修复前退出码 1），期望值未按现状修改。
+  注意：本仓库的期望层测试是纯 payload 断言，真正的「当前代码失败」由真实 Word 用例承担。
+
+```python
+def test_column_delete_guard_rejects_without_change(result):
+    assert result["case_id"] == "AC-COLUMN-DELETE-GUARD"
+    assert result["columns_before"] == 4
+    assert result["columns_after"] == 4
+    assert result["document_unchanged"] is True
+    assert result["write_started"] is False
+
+
+def test_strict_column_guard_is_noop(result):
+    assert result["case_id"] == "AC-COLUMN-STRICT-GUARD"
+    assert result["column_policy"] == "reject-strict-mismatch"
+    assert result["risk_confirmation_required"] is False
+    assert result["columns_before"] == result["columns_after"] == 2
+    assert result["document_unchanged"] is True
+    assert result["write_started"] is False
+```
+
+Run:
+
+```powershell
+python -m pytest automation/tests/test_batch_insert_expectations.py -q
+& automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild
+```
+
+Expected before fix: `AC-COLUMN-DELETE-GUARD` FAIL，并明确显示列数或指纹改变；不得修改期望来迁就现状。
+
+- [x] **Step 5: 把失败证据写入收据**
+
+  证据（提交 `64c4fdd`）：`docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md` §2.0
+  「发布阻断复现与止血（2026-09-16，修复计划 Phase 0）」，含基线 SHA `345a256`、命令、修复前后退出码、
+  前后列数、指纹结论与 `BLOCKED FOR RELEASE` 判定。
+
+收据新增“发布阻断复现”小节，记录 Git SHA、命令、退出码、前后列数、首个指纹差异和 `BLOCKED` 结论。
+
+- [x] **Step 6: 保留红灯并进入止血修复**
+
+  证据：红灯只存在于实现过程的工作区；同一提交 `64c4fdd` 同时包含失败用例转绿与生产修复，
+  仓库历史中没有已知失败的提交（`git log -1 --oneline` = `64c4fdd fix: reject destructive batch column reduction`）。
+
+本任务只建立可复现红灯，不单独提交一个已知失败的仓库状态。保持本任务的 E2E、期望层和收据修改在工作区中，立即执行 Task 0.2；Task 0.2 转绿后把失败测试和生产修复放入同一提交。
+
+### Task 0.2：建立不可绕过的列策略和安全能力开关
+
+**Files:**
+- Create: `WordTools/Services/BatchInsert/BatchInsertExecutionPolicy.cs`
+- Modify: `WordTools/Services/InsertPhotosExecutionServices.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+- Modify: `WordTools/WordTools.csproj`
+- Modify: `WordTools.Tests/WordTools.Tests.csproj`
+- Test: `WordTools.Tests/BatchInsertExecutionPolicyTests.cs`
+
+**Interfaces:**
+- Produces: `BatchInsertExecutionPolicy.AutoColumnExpansionEnabled` 和 `ResolveColumnAction(int actual, int requested)`。
+- Consumes: 已验证的 `TableStructurePolicy` 语义。
+
+- [x] **Step 1: 写列策略失败测试**
+
+  证据（提交 `64c4fdd`）：`WordTools.Tests/BatchInsertExecutionPolicyTests.cs`
+  （8 条 `InlineData` 的 `ResolveColumnAction_is_fail_closed` + 2 条补充断言）。
+  `dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter FullyQualifiedName~BatchInsertExecutionPolicyTests`
+  → 10 passed（退出码 0）。
+  适配说明：生产策略枚举是内部类型，public 测试方法签名不能暴露它，因此 `InlineData` 传 `(int)` 期望值并在断言处转换；
+  测试内容与计划给出的用例等价。
+
+```csharp
+[Theory]
+[InlineData(4, 2, true, BatchInsertColumnAction.RejectWouldDelete)]
+[InlineData(2, 4, false, BatchInsertColumnAction.RejectStrictMismatch)]
+[InlineData(2, 4, true, BatchInsertColumnAction.Expand)]
+[InlineData(3, 3, true, BatchInsertColumnAction.Keep)]
+public void ResolveColumnAction_is_fail_closed(
+    int actual, int requested, bool expansionEnabled, BatchInsertColumnAction expected)
+{
+    var policy = new BatchInsertExecutionPolicy(expansionEnabled);
+    Assert.Equal(expected, policy.ResolveColumnAction(actual, requested));
+}
+```
+
+Run:
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter FullyQualifiedName~BatchInsertExecutionPolicyTests
+```
+
+Expected: FAIL，因为类型尚不存在。
+
+- [x] **Step 2: 实现只读策略对象**
+
+  证据（提交 `64c4fdd`）：`WordTools/Services/BatchInsert/BatchInsertExecutionPolicy.cs`
+  （内部 `BatchInsertColumnAction` + 内部 `BatchInsertExecutionPolicy`，语义与计划片段一致）。
+  生产默认值：`InsertPhotosExecutionServices.ExecutionPolicy` 与
+  `BatchInsertRunCoordinator` 的缺省策略都是 `autoColumnExpansionEnabled:false`；
+  该值不进入 UI、不写入注册表。
+  说明：`CreateHeadless` 用 `bool autoColumnExpansionEnabled` 显式注入能力，而不是把内部类型放进 public 签名
+  （`InsertPhotosExecutionServices.CreateHeadless` 是 public，内部类型作参数会触发 CS0051）。
+
+```csharp
+internal enum BatchInsertColumnAction
+{
+    Keep,
+    Expand,
+    RejectWouldDelete,
+    RejectStrictMismatch
+}
+
+internal sealed class BatchInsertExecutionPolicy
+{
+    internal BatchInsertExecutionPolicy(bool autoColumnExpansionEnabled)
+    {
+        AutoColumnExpansionEnabled = autoColumnExpansionEnabled;
+    }
+
+    internal bool AutoColumnExpansionEnabled { get; }
+
+    internal BatchInsertColumnAction ResolveColumnAction(int actual, int requested)
+    {
+        if (actual > requested) return BatchInsertColumnAction.RejectWouldDelete;
+        if (actual == requested) return BatchInsertColumnAction.Keep;
+        return AutoColumnExpansionEnabled
+            ? BatchInsertColumnAction.Expand
+            : BatchInsertColumnAction.RejectStrictMismatch;
+    }
+}
+```
+
+止血阶段生产 `CreateDefault()` 必须使用 `new BatchInsertExecutionPolicy(false)`；headless 测试可以注入 `true` 验证策略本身，但在 Phase 1 的完整计划、确认和恢复接线完成前，生产路径不得启用扩列。Task 1.3 最后一步再把生产值改为 `true`。该值不是用户设置，不允许通过 UI 或注册表绕过。
+
+- [x] **Step 3: 在 Coordinator 首次写入前执行硬拒绝**
+
+  证据（提交 `64c4fdd`）：`WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+  在接续分支返回之后、`AdjustTableColumns`／`SetTableFixedColumnWidth`／编号清理／预分配之前执行
+  `_executionPolicy.ResolveColumnAction(tbl.Columns.Count, options.ImagesPerRow)` 并分别用
+  `RejectWouldDelete`／`RejectStrictMismatch` 提前返回（两条提示都说明原因与下一步）。
+  **有意偏离计划措辞**：拒绝只作用于普通模式；接续模式从不调整列数，
+  对它套用「列数多于每行图片数即拒绝」会误伤合法的宽表接续（AC-CONT-* 回归反证）。
+
+在普通与接续分支共同的目标复核之后、任何 `AdjustTableColumns`、固定列宽、编号清理或预分配之前执行：
+
+```csharp
+var columnAction = _executionPolicy.ResolveColumnAction(
+    target.Table.Columns.Count,
+    request.Options.ImagesPerRow);
+
+if (columnAction == BatchInsertColumnAction.RejectWouldDelete)
+{
+    _notificationService?.ShowWarning(
+        "当前表格列数多于每行图片数。为避免删除第 3、4 列及其中内容，本次未执行。请新建匹配列数的表格后重试。",
+        "未修改文档");
+    return;
+}
+
+if (columnAction == BatchInsertColumnAction.RejectStrictMismatch)
+{
+    _notificationService?.ShowWarning(
+        "当前表格列数与每行图片数不一致。安全扩列功能尚未启用，本次未执行。",
+        "未修改文档");
+    return;
+}
+```
+
+此步骤只建立安全保险。止血提交的生产策略为 `false`，所以列数不足走 `RejectStrictMismatch`；`Expand` 只在测试注入中出现。Phase 1 完整接线之前不得直接加列。
+
+- [x] **Step 4: 验证保险生效**
+
+  证据（提交 `64c4fdd`）：
+  `dotnet test ... --filter FullyQualifiedName~BatchInsertExecutionPolicyTests` → 10 passed；
+  `& automation\ps\Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild`
+  → 退出码 0、`batch.pass=true`，4→4 与 2→2、完整指纹不变、`write_started=false`（DLL `6c0cf808…`）。
+  另有完整 standard 档位回归 **39/39、退出码 0**（含新增两例与 1–4 列列数匹配夹具）。
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter FullyQualifiedName~BatchInsertExecutionPolicyTests
+& automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-DELETE-GUARD;AC-COLUMN-STRICT-GUARD" -SkipBuild
+```
+
+Expected: 单测 PASS；真实 Word 用例分别证明 4→4、2→2，完整指纹不变且没有开始写入。
+
+- [x] **Step 5: 提交安全保险**
+
+  证据：提交 `64c4fdd`（`fix: reject destructive batch column reduction`）。
+  实际纳入范围＝计划清单 + 本次新增/改动的文件：
+  `WordTools/Services/BatchInsert/BatchInsertExecutionPolicy.cs`、`WordTools/Services/InsertPhotosExecutionServices.cs`、
+  `WordTools/Services/ProgressService.cs`（内部构造函数重载）、`WordTools/Services/InsertPhotosOrchestrator.cs`（传递策略）、
+  `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`、两个 csproj、
+  `WordTools.Tests/BatchInsertExecutionPolicyTests.cs`、`automation/dotnet/BatchInsertE2E/Program.cs`、
+  `automation/lib/expectations.py`、`automation/lib/e2e_tiers.py`、`automation/tests/test_batch_insert_expectations.py`、
+  收据 `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`。
+
+```powershell
+git add WordTools/Services/BatchInsert/BatchInsertExecutionPolicy.cs WordTools/Services/InsertPhotosExecutionServices.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/WordTools.csproj WordTools.Tests/WordTools.Tests.csproj WordTools.Tests/BatchInsertExecutionPolicyTests.cs automation/dotnet/BatchInsertE2E/Program.cs automation/lib/expectations.py automation/tests/test_batch_insert_expectations.py docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
+git commit -m "fix: reject destructive batch column reduction"
+```
+
+---
+
+## Phase 1 — 让普通模式真正计划后写入
+
+### Task 1.1：提取计划准备服务
+
+**Files:**
+- Create: `WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs`
+- Create: `WordTools/Services/BatchInsert/BatchInsertPreparedRun.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+- Modify: `WordTools/WordTools.csproj`
+- Modify: `WordTools.Tests/WordTools.Tests.csproj`
+- Test: `WordTools.Tests/BatchInsertPlanPreparationServiceTests.cs`
+
+**Interfaces:**
+- Produces: `TryPrepare(BatchInsertRequest, BatchInsertTarget, BatchInsertExecutionPolicy, out BatchInsertPreparedRun, out string)`。
+- Consumes: `FileService.BatchValidateImageFiles`、`TableCellInspector`、`BatchInsertPlanner.CreatePlan`。
+
+- [ ] **Step 1: 定义不可变准备结果**
+
+```csharp
+internal sealed class BatchInsertPreparedRun
+{
+    internal BatchInsertPreparedRun(
+        BatchInsertPlan plan,
+        IReadOnlyList<BatchInsertPlanningGroup> groups,
+        IReadOnlyList<(string fileName, string errorReason)> invalidFiles,
+        int originalColumnCount,
+        BatchInsertColumnAction columnAction)
+    {
+        Plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        Groups = groups ?? throw new ArgumentNullException(nameof(groups));
+        InvalidFiles = invalidFiles ?? throw new ArgumentNullException(nameof(invalidFiles));
+        OriginalColumnCount = originalColumnCount;
+        ColumnAction = columnAction;
+    }
+
+    internal BatchInsertPlan Plan { get; }
+    internal IReadOnlyList<BatchInsertPlanningGroup> Groups { get; }
+    internal IReadOnlyList<(string fileName, string errorReason)> InvalidFiles { get; }
+    internal int OriginalColumnCount { get; }
+    internal BatchInsertColumnAction ColumnAction { get; }
+}
+```
+
+- [ ] **Step 2: 写准备顺序测试**
+
+测试至少覆盖：无有效文件不产生计划；4→2 在快照后拒绝且无动作；2→4 在能力开启时计划含 `AddColumns`；能力关闭时返回 `COLUMN_COUNT_MISMATCH`；目标快照失败时不调用 Planner。
+
+```csharp
+[Fact]
+public void Prepare_2_to_4_emits_add_columns_without_writing()
+{
+    var result = Prepare(actualColumns: 2, requestedColumns: 4, expansionEnabled: true);
+    Assert.True(result.Success);
+    Assert.True(result.Prepared.Plan.RequiresColumnExpansion);
+    Assert.True(result.Prepared.Plan.HasMutation(PlannedTableMutationKind.AddColumns));
+    Assert.Equal(0, result.WordWriteCount);
+}
+```
+
+- [ ] **Step 3: 实现准备服务**
+
+顺序固定为：校验全部图片文件 → 只读检查目标表和所需行 → 构造 `BatchInsertPlanningGroup` → 构造 `BatchInsertPlanningInput` → 调用 Planner。任何异常返回明确错误，不修改 Word。
+
+```csharp
+internal bool TryPrepare(
+    BatchInsertRequest request,
+    BatchInsertTarget target,
+    BatchInsertExecutionPolicy executionPolicy,
+    out BatchInsertPreparedRun prepared,
+    out string error)
+```
+
+`autoColumnExpansionValidated` 必须来自 `executionPolicy.AutoColumnExpansionEnabled`，不能在调用点散落 `true/false` 字面量。
+
+- [ ] **Step 4: 普通与接续共用准备服务**
+
+Coordinator 删除接续分支中重复的文件校验、快照和 PlanningInput 构造；两个模式都先拿到 `BatchInsertPreparedRun`。模式差异只留在执行器选择和完成语义中。
+
+- [ ] **Step 5: 验证纯度和提交**
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertPlanPreparationServiceTests|FullyQualifiedName~BatchInsertPlannerTests"
+rg -n "\.Text\s*=|Rows\.Add|Columns\.Add|Columns\[[^]]+\]\.Delete" WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs
+```
+
+Expected: 测试 PASS；纯度扫描 0 命中。
+
+```powershell
+git add WordTools/Services/BatchInsert/BatchInsertPlanPreparationService.cs WordTools/Services/BatchInsert/BatchInsertPreparedRun.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/WordTools.csproj WordTools.Tests/WordTools.Tests.csproj WordTools.Tests/BatchInsertPlanPreparationServiceTests.cs
+git commit -m "refactor: prepare every batch insert before Word writes"
+```
+
+### Task 1.2：建立普通模式计划执行器
+
+**Files:**
+- Create: `WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs`
+- Create: `WordTools/Services/BatchInsert/IBatchInsertNormalPlanActions.cs`
+- Create: `WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertContext.cs`
+- Modify: `WordTools/WordTools.csproj`
+- Modify: `WordTools.Tests/WordTools.Tests.csproj`
+- Test: `WordTools.Tests/BatchInsertNormalExecutorTests.cs`
+- E2E: `automation/dotnet/BatchInsertE2E/Program.cs`
+
+**Interfaces:**
+- Produces: `Execute(BatchInsertContext, BatchInsertPreparedRun, out string fatalError)` 和可替换的 `IBatchInsertNormalPlanActions` 动作边界。
+- Consumes: `BatchInsertPlan` 的 `TableMutations`、`RowInsertions`、`Images`、`Descriptions`、`Numberings`、`NaWrites`。
+
+- [ ] **Step 1: 用记录型动作替身写真实编排顺序测试**
+
+```csharp
+[Fact]
+public void Execute_orders_structure_before_content()
+{
+    var actions = new RecordingNormalPlanActions();
+    var executor = new BatchInsertNormalExecutor(actions);
+
+    var succeeded = executor.Execute(
+        CreateContext(),
+        CreatePreparedRunWithAllActionKinds(),
+        out var fatalError);
+
+    Assert.True(succeeded, fatalError);
+    Assert.Equal(new[]
+    {
+        "structure",
+        "prepare-targets",
+        "images",
+        "descriptions",
+        "numbering",
+        "na-placeholders",
+        "postconditions"
+    }, actions.Calls);
+}
+```
+
+动作边界必须对应实际工作，不得再新增一个只返回常量顺序的“策略”包装层：
+
+```csharp
+internal interface IBatchInsertNormalPlanActions
+{
+    bool ExecuteStructure(BatchInsertContext context, BatchInsertPlan plan, out string error);
+    bool PrepareTargets(BatchInsertContext context, BatchInsertPlan plan, out string error);
+    void ExecuteImages(BatchInsertContext context, BatchInsertPlan plan);
+    bool WriteDescriptions(BatchInsertContext context, BatchInsertPlan plan, out string error);
+    bool WriteNumbering(BatchInsertContext context, BatchInsertPlan plan, out string error);
+    bool WriteNaPlaceholders(BatchInsertContext context, BatchInsertPlan plan, out string error);
+    bool VerifyPostconditions(BatchInsertContext context, BatchInsertPreparedRun prepared, out string error);
+}
+```
+
+`WordBatchInsertNormalPlanActions` 是唯一 COM 实现；测试替身只记录调用并按用例注入成功或失败。这样测试验证的是执行器实际调用顺序和短路行为，而不是与生产代码无关的常量列表。
+
+- [ ] **Step 2: 实现普通执行器骨架**
+
+```csharp
+internal sealed class BatchInsertNormalExecutor
+{
+    private readonly IBatchInsertNormalPlanActions _actions;
+
+    internal BatchInsertNormalExecutor(IBatchInsertNormalPlanActions actions)
+    {
+        _actions = actions ?? throw new ArgumentNullException(nameof(actions));
+    }
+
+    internal bool Execute(
+        BatchInsertContext context,
+        BatchInsertPreparedRun prepared,
+        out string fatalError)
+    {
+        fatalError = null;
+        if (!_actions.ExecuteStructure(context, prepared.Plan, out fatalError)) return false;
+        if (!_actions.PrepareTargets(context, prepared.Plan, out fatalError)) return false;
+        _actions.ExecuteImages(context, prepared.Plan);
+        if (!_actions.WriteDescriptions(context, prepared.Plan, out fatalError)) return false;
+        if (!_actions.WriteNumbering(context, prepared.Plan, out fatalError)) return false;
+        if (!_actions.WriteNaPlaceholders(context, prepared.Plan, out fatalError)) return false;
+        return _actions.VerifyPostconditions(context, prepared, out fatalError);
+    }
+}
+```
+
+`WordBatchInsertNormalPlanActions.ExecuteImages` 只把单文件插图失败记入 `FailedFiles` 并继续；COM 结构异常、目标漂移、计划坐标失效和后置条件失败返回 `false`，由 Coordinator 按 fatal 处理。另写短路测试：任一 fatal 动作返回 false 后，后续动作调用数必须为 0。
+
+- [ ] **Step 3: 只按计划坐标执行**
+
+普通执行器禁止调用：
+
+```text
+FindNextSuitableImageRow
+AdjustTableColumns
+EnsureRowExists（未经计划动作）
+FillEmptyCellsWithNA（未经 NaWrites）
+```
+
+每张图片的目标只能来自 `plan.Images[i].RowIndex/ColumnIndex`；描述、编号和 N/A 同理。
+
+- [ ] **Step 4: 保留普通覆盖语义但拒绝受保护对象**
+
+写图片前重新 `TableCellInspector.Inspect`，然后仅对计划中的最终目标调用：
+
+```csharp
+TableService.PrepareCellForReplacement(
+    targetCell,
+    snapshot,
+    allowNaPlaceholder: false,
+    allowLegacyOverwrite: true);
+```
+
+若计划后出现书签、内容控件、批注、修订、嵌套表、合并或 Unreadable，返回 fatal，不得继续覆盖。
+
+- [ ] **Step 5: 接入 Coordinator 并移除普通模式前置写入**
+
+从 Coordinator 普通路径删除首次计划之前的以下调用：
+
+```text
+TableService.AdjustTableColumns
+TableService.SetTableFixedColumnWidth
+TableNumberingService.ClearTableNumbering
+ImageService.PreAllocateRows
+```
+
+它们只能作为 `PlannedTableMutation` 在普通执行器中出现。
+
+- [ ] **Step 6: 执行 2 列兼容回归**
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+& automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-B01;AC-B02;AC-B03;AC-B04;AC-B05;AC-B06;AC-B07;AC-B08;AC-B09;AC-B10;AC-B11;AC-B12;AC-F01;AC-F02;AC-PREFLIGHT-EMPTY;AC-PREFLIGHT-DECLINE" -SkipBuild
+```
+
+Expected: 单测全绿；16 个既有真实 Word 用例全部 PASS，成功/失败/取消数量与执行前记录的同 SHA 基线一致；若旧收据与本次结果冲突，以本次原始结果为准并记录差异。
+
+- [ ] **Step 7: 提交普通执行器**
+
+```powershell
+git add WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/BatchInsert/IBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/WordBatchInsertNormalPlanActions.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/Services/BatchInsert/BatchInsertContext.cs WordTools/WordTools.csproj WordTools.Tests/WordTools.Tests.csproj WordTools.Tests/BatchInsertNormalExecutorTests.cs automation/dotnet/BatchInsertE2E/Program.cs
+git commit -m "refactor: execute normal batch insertion from a complete plan"
+```
+
+### Task 1.3：统一结构确认与恢复语义
+
+**Files:**
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRecoverySession.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertRiskSummary.cs`
+- Modify: `WordTools/Services/InsertPhotosExecutionServices.cs`
+- Modify: `WordTools.Tests/BatchInsertRecoverySessionTests.cs`
+- Modify: `WordTools.Tests/BatchInsertRiskConfirmationDialogTextTests.cs`
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+- Modify: `automation/lib/expectations.py`
+- Modify: `automation/tests/test_batch_insert_expectations.py`
+
+**Interfaces:**
+- Produces: `BatchInsertCancellationPolicy.PreserveCompleted` 与 `RollbackEntireOperation`。
+- Consumes: `BatchInsertRecoveryMode.Required/NotRequired` 和已存在的模式化确认文案。
+
+- [ ] **Step 1: 写模式化完成语义测试**
+
+```csharp
+[Fact]
+public void Required_normal_session_commits_when_user_cancels()
+{
+    var fake = new FakeRecoveryContext();
+    var session = new BatchInsertRecoverySession(
+        fake,
+        BatchInsertRecoveryMode.Required,
+        BatchInsertCancellationPolicy.PreserveCompleted);
+    Assert.True(session.TryBegin(out _));
+    session.RecordWrite();
+    Assert.True(session.TryComplete(cancelled: true, failed: false, out _));
+    Assert.Equal(1, fake.CommitCount);
+    Assert.Equal(0, fake.RollbackCount);
+}
+
+[Fact]
+public void Required_continuation_session_rolls_back_when_user_cancels()
+{
+    var fake = new FakeRecoveryContext();
+    var session = new BatchInsertRecoverySession(
+        fake,
+        BatchInsertRecoveryMode.Required,
+        BatchInsertCancellationPolicy.RollbackEntireOperation);
+    Assert.True(session.TryBegin(out _));
+    session.RecordWrite();
+    Assert.True(session.TryComplete(cancelled: true, failed: false, out _));
+    Assert.Equal(0, fake.CommitCount);
+    Assert.Equal(1, fake.RollbackCount);
+}
+```
+
+- [ ] **Step 2: 固定普通模式故障分类**
+
+```csharp
+internal enum BatchInsertFailureKind
+{
+    None,
+    RecoverableFileFailure,
+    FatalStructureOrStateFailure
+}
+```
+
+- `RecoverableFileFailure`：记录失败文件并继续，不触发整批回滚。
+- 用户取消：`PreserveCompleted`，提交已成功图片和必要结构变化。
+- `FatalStructureOrStateFailure`：整次回滚；结果清零并提示检查文档。
+- 风险确认拒绝或恢复会话开始失败：首次写入前结束，文档不变。
+
+- [ ] **Step 3: 结构计划执行前确认**
+
+```csharp
+var risk = BatchInsertRiskSummary.FromPlan(
+    prepared.Plan,
+    target.RowIndex,
+    target.ColumnIndex,
+    isContinuation: false,
+    currentColumnCount: prepared.OriginalColumnCount);
+
+if (risk.RequiresConfirmation
+    && (_riskConfirmationService == null || !_riskConfirmationService.Confirm(risk)))
+{
+    benchmarkStatus = "Rejected";
+    benchmarkError = "未确认表格结构变更";
+    _notificationService?.ShowWarning("未确认表格结构变更，已停止且未做任何修改。", "提示");
+    return;
+}
+```
+
+确认必须发生在 RecoverySession 和所有 Word 写入之前。
+
+- [ ] **Step 4: 避免嵌套 UndoRecord**
+
+计划包含结构动作时使用一个 Required `BatchInsertRecoverySession` 覆盖结构、图片、描述和编号；此路径不得再创建 `NumberingUndoSession`。列数匹配且没有结构动作的普通路径保持原编号撤销行为。
+
+- [ ] **Step 5: 增加扩列确认拒绝的生产链路用例**
+
+增加 `AC-COLUMN-EXPAND-DECLINE`：创建 2 列表格，以启用扩列的 headless 策略执行 `ImagesPerRow=4`，让 `CapturingRiskConfirmationService` 返回 false。断言 `risk_confirmation_required=true`、`risk_confirmation_accepted=false`、列数 2→2、完整指纹不变且 `write_started=false`。在修改生产默认值前，先通过显式依赖注入验证完整确认链路；生产默认值启用后再运行同一用例，确认没有出现依赖装配差异。
+
+- [ ] **Step 6: 只在完整链路转绿后启用生产扩列能力**
+
+把 `InsertPhotosExecutionServices.CreateDefault()` 的生产策略从 `new BatchInsertExecutionPolicy(false)` 改为 `new BatchInsertExecutionPolicy(true)`。该改动必须与确认、Required 恢复和计划执行处于同一提交，不允许单独提前落地。
+
+- [ ] **Step 7: 验证确认、恢复和拒绝零写入**
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertRecoverySessionTests|FullyQualifiedName~BatchInsertRiskConfirmationDialogTextTests"
+& automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-COLUMN-EXPAND-DECLINE" -SkipBuild
+```
+
+Expected: 普通取消提交、接续取消回滚、fatal 回滚、单文件失败继续、确认拒绝零写入全部 PASS。若拒绝确认后仍发生任何写入，立即把生产策略恢复为 false，并将本阶段标记 `BLOCKED`。
+
+- [ ] **Step 8: 提交恢复与扩列接线**
+
+```powershell
+git add WordTools/Services/BatchInsert/BatchInsertRecoverySession.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/BatchInsert/BatchInsertRiskSummary.cs WordTools/Services/InsertPhotosExecutionServices.cs WordTools.Tests/BatchInsertRecoverySessionTests.cs WordTools.Tests/BatchInsertRiskConfirmationDialogTextTests.cs automation/dotnet/BatchInsertE2E/Program.cs automation/lib/expectations.py automation/tests/test_batch_insert_expectations.py
+git commit -m "fix: align batch recovery with normal and continuation semantics"
+```
+
+---
+
+## Phase 2 — 清除旧副作用和补齐接续描述
+
+### Task 2.1：让所有候选扫描真正只读
+
+**Files:**
+- Modify: `WordTools/Services/TableService.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertExecutor.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs`
+- Modify: `WordTools/Services/ImageInsertionBatchContext.cs`
+- Modify: `WordTools.Tests/TableCellClassifierTests.cs`
+- Create: `automation/tests/test_no_destructive_table_calls.py`
+
+**Interfaces:**
+- Produces: 只读兼容门面 `GetCellAvailability`；唯一准备入口 `PrepareCellForReplacement`。
+- Consumes: `TableCellInspector` 和 N 列快照缓存。
+
+- [ ] **Step 1: 写扫描无副作用的真实 Word 用例**
+
+创建两个候选行：第一行含编号但最终不选中，第二行是最终目标。扫描前后第一行完整指纹必须一致。
+
+```csharp
+Assert.Equal(beforeFirstCandidate, afterFirstCandidate);
+Assert.Equal(0, result.NonTargetCellWriteCount);
+```
+
+- [ ] **Step 2: 改写兼容门面**
+
+`GetCellAvailability(Cell, context)` 只读取并分类；删除其中对 `ClearNumberingContent` 的调用。含编号的格子返回稳定状态，不在查询期间变成 Available。
+
+```csharp
+if (HasNumbering(targetCell))
+{
+    return ImageCellAvailability.OverwriteText;
+}
+```
+
+只有普通执行器确认该格在最终计划中、且允许历史覆盖时，才通过 `PrepareCellForReplacement(...allowLegacyOverwrite:true)` 清理。
+
+- [ ] **Step 3: 删除危险列调整实现**
+
+在所有调用迁移完成后删除 `TableService.AdjustTableColumns`，并把 `EnsureRowExists`、`CreateTitleRow`、`InsertDescriptionRow` 等内部结构动作改为接受已满足列后置条件的表格，不得自行调整列数。
+
+- [ ] **Step 4: 增加全生产目录破坏性调用门禁**
+
+```python
+from pathlib import Path
+
+
+def test_production_contains_no_column_delete_calls():
+    root = Path("WordTools")
+    offenders = []
+    for path in root.rglob("*.cs"):
+        text = path.read_text(encoding="utf-8-sig")
+        if ".Columns.Delete" in text or (".Columns[" in text and "].Delete()" in text):
+            offenders.append(str(path))
+    assert offenders == []
+```
+
+再增加扫描，确保 `GetCellAvailability` 方法体内没有 `.Delete()`、`.Text =` 或 `Unlink()`。
+
+- [ ] **Step 5: 验证**
+
+```powershell
+python -m pytest automation/tests/test_no_destructive_table_calls.py -q
+rg -n "Columns\[[^]]+\]\.Delete|Columns\.Delete" WordTools
+rg -n "AdjustTableColumns" WordTools WordTools.Tests automation
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+```
+
+Expected: 删除列扫描 0 命中；旧方法引用 0 命中；403 基线及新增测试全部 PASS。
+
+- [ ] **Step 6: 提交只读迁移**
+
+```powershell
+git add WordTools/Services/TableService.cs WordTools/Services/BatchInsert/BatchInsertExecutor.cs WordTools/Services/BatchInsert/BatchInsertNormalExecutor.cs WordTools/Services/ImageInsertionBatchContext.cs WordTools.Tests/TableCellClassifierTests.cs automation/tests/test_no_destructive_table_calls.py
+git commit -m "fix: make batch table inspection side effect free"
+```
+
+### Task 2.2：实现缺少描述行时的默认描述样式
+
+**Files:**
+- Modify: `WordTools/Services/BatchInsert/Planning/BatchInsertPlanner.cs`
+- Modify: `WordTools/Services/BatchInsert/Planning/PlannedRowInsertion.cs`
+- Modify: `WordTools/Services/BatchInsert/BatchInsertContinuationExecutor.cs`
+- Modify: `WordTools/Services/Tables/TableRowFormatSnapshot.cs`
+- Modify: `WordTools/Services/Tables/TableRowFormatService.cs`
+- Modify: `WordTools.Tests/BatchInsertPlannerTests.cs`
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+
+**Interfaces:**
+- Produces: `TableRowFormatSnapshot.CreateDefaultDescription(TableRowFormatSnapshot imageTemplate)`。
+- Consumes: 已有图片行格式模板、普通描述居中规则和 `PlannedRowKind.DescriptionRow`。
+
+- [ ] **Step 1: 把现有拒绝测试改成默认插行测试**
+
+```csharp
+[Fact]
+public void Continuation_with_description_inserts_default_description_row_when_missing()
+{
+    var result = CreateContinuationPlan(
+        hasCompatibleDescriptionRow: false,
+        needDescription: true,
+        downstreamKind: TableCellContentKind.Text);
+
+    Assert.True(result.IsSuccess);
+    Assert.Contains(result.Plan.RowInsertions,
+        x => x.Kind == PlannedRowKind.DescriptionRow && x.BeforeRowIndex == TargetRow + 1);
+    Assert.DoesNotContain("TARGET_DESCRIPTION_ROW_MISSING", result.RejectionCode);
+}
+```
+
+- [ ] **Step 2: 计划插入缺失描述行**
+
+若 `targetRow + 1` 是兼容描述行，继续复用；否则在 `targetRow + 1` 前插入一条 DescriptionRow，并将原下游整体下移。描述写坐标和后续图片行坐标必须考虑这一行偏移。
+
+“兼容描述行”不能继续使用当前“没有图片或受保护对象就算描述行”的宽松判断。固定规则为：
+
+```csharp
+internal enum ContinuationDescriptionRowDisposition
+{
+    ReuseCompatible,
+    InsertDefault
+}
+```
+
+- 候选行含图片、合并、Unreadable 或受保护对象：`InsertDefault`。
+- 本次将写入的 `startColumn..ImagesPerRow` 任一格已有文本、域或 N/A：`InsertDefault`，避免覆盖下游内容。
+- `1..startColumn-1` 只允许空白，或与图片行同列已有图片相对应的描述/编号。
+- 候选行全部为空时允许 `ReuseCompatible`，因为不会覆盖用户内容。
+
+增加以下回归：图片行下一行仅第 1 列有普通下游文字、但第 1 列图片行没有图片时，必须 `InsertDefault`，原文字整体下移且保持不变。
+
+- [ ] **Step 3: 定义默认描述格式**
+
+```csharp
+internal static TableRowFormatSnapshot CreateDefaultDescription(
+    TableRowFormatSnapshot imageTemplate)
+{
+    if (imageTemplate == null || !imageTemplate.Captured)
+        return NotCaptured();
+
+    return Create(
+        0f,
+        WdRowHeightRule.wdRowHeightAuto,
+        imageTemplate.TopPadding,
+        imageTemplate.BottomPadding,
+        imageTemplate.LeftPadding,
+        imageTemplate.RightPadding,
+        WdParagraphAlignment.wdAlignParagraphCenter,
+        imageTemplate.ShadingColor);
+}
+```
+
+该快照只复用安全的边距/底纹；描述行固定自动高度和水平居中，不复制标题、文本、域或受保护对象。
+
+- [ ] **Step 4: 执行器选择模板**
+
+```csharp
+descriptionRowTemplate = hasCompatibleDescriptionRow
+    ? TableRowFormatService.Capture(existingDescriptionRow)
+    : TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate);
+```
+
+模板捕获或应用失败必须触发接续整次回滚。
+
+- [ ] **Step 5: 增加真实 Word 场景**
+
+增加：标题紧邻图片行、下一行是普通下游文字、没有描述行但开启文件名描述。验证：新描述行插在正确位置、居中、自动高度；标题/下游内容/格式/相对顺序不变；失败注入后完整恢复。
+
+- [ ] **Step 6: 验证和提交**
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~BatchInsertPlannerTests|FullyQualifiedName~TableRowFormat"
+& automation/ps/Matrix.BatchInsert.ps1 -CaseIds "AC-CONT-DESC-DEFAULT;AC-CONT-DESC-DEFAULT-ROLLBACK" -SkipBuild
+```
+
+Expected: 两个真实 Word 用例 PASS，前后下游指纹符合预期。
+
+```powershell
+git add WordTools/Services/BatchInsert/Planning/BatchInsertPlanner.cs WordTools/Services/BatchInsert/Planning/PlannedRowInsertion.cs WordTools/Services/BatchInsert/BatchInsertContinuationExecutor.cs WordTools/Services/Tables/TableRowFormatSnapshot.cs WordTools/Services/Tables/TableRowFormatService.cs WordTools.Tests/BatchInsertPlannerTests.cs automation/dotnet/BatchInsertE2E/Program.cs
+git commit -m "fix: insert a safe default continuation description row"
+```
+
+---
+
+## Phase 3 — 审计字段、回归矩阵与验收闭环
+
+### Task 3.1：让结果字段反映真实策略
+
+**Files:**
+- Modify: `automation/dotnet/BatchInsertE2E/Program.cs`
+- Modify: `automation/dotnet/BatchInsertUIE2E/Program.cs`
+- Modify: `automation/lib/expectations.py`
+- Modify: `automation/tests/test_batch_insert_expectations.py`
+- Modify: `automation/tests/test_batch_insert_ui_risk_expectations.py`
+
+**Interfaces:**
+- Produces: 可审计的 `column_policy`、`structure_changed`、`risk_confirmation_*`、`rollback_*`。
+- Consumes: 生产运行结果，不允许由用例名称推断成功。
+
+- [ ] **Step 1: 固定字段枚举**
+
+```text
+column_policy = exact-match | expand-with-confirmation | reject-no-delete | reject-strict-mismatch
+structure_changed = true | false
+risk_confirmation_required = true | false
+risk_confirmation_accepted = true | false | null
+rollback_required = true | false
+rollback_attempted = true | false
+rollback_succeeded = true | false | null
+```
+
+- [ ] **Step 2: 写自洽性断言**
+
+```python
+def assert_column_audit_is_consistent(result):
+    if result["column_policy"] == "exact-match":
+        assert result["structure_changed"] is False
+    elif result["column_policy"] == "expand-with-confirmation":
+        assert result["risk_confirmation_required"] is True
+        assert result["rollback_required"] is True
+    elif result["column_policy"].startswith("reject-"):
+        assert result["structure_changed"] is False
+        assert result["write_started"] is False
+```
+
+- [ ] **Step 3: 扩展真实 Word 矩阵**
+
+必需场景：
+
+```text
+AC-COLUMN-DELETE-GUARD       4→2：拒绝、零修改
+AC-COLUMN-STRICT-GUARD       能力关闭时 2→4：拒绝、零修改
+AC-COLUMN-EXPAND-DECLINE     2→4：用户拒绝、零修改
+AC-COLUMN-EXPAND-ACCEPT      2→4：确认后扩列并完成
+AC-COLUMN-EXPAND-FAIL        2→4：加列后注入失败并完整回滚
+AC-NCOL-1/2/3/4              列数匹配的普通模式
+AC-CONT-2 / NA / CANCEL      接续兼容回归
+AC-CONT-DESC-DEFAULT         缺少描述行的默认样式
+```
+
+- [ ] **Step 4: 验证期望层**
+
+```powershell
+python -m pytest automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py -q
+```
+
+Expected: PASS；任何伪造 `column_policy`、拒绝后写入或回滚字段缺失均使测试失败。
+
+- [ ] **Step 5: 提交审计字段**
+
+```powershell
+git add automation/dotnet/BatchInsertE2E/Program.cs automation/dotnet/BatchInsertUIE2E/Program.cs automation/lib/expectations.py automation/tests/test_batch_insert_expectations.py automation/tests/test_batch_insert_ui_risk_expectations.py
+git commit -m "test: audit real batch column and recovery policy"
+```
+
+### Task 3.2：运行同一 SHA 的完整自动化门禁
+
+**Files:**
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`
+- Create: `reports/insert-photos-remediation-receipt.md`
+
+**Interfaces:**
+- Produces: 一个 SHA 对应的一组构建、单测、pytest、真实 Word、FlaUI 和性能证据。
+- Consumes: Phase 0–3 的全部提交。
+
+- [ ] **Step 1: 确认工作区与 SHA**
+
+```powershell
+git status --short
+git rev-parse HEAD
+```
+
+Expected: 工作区干净；把完整 SHA 写入收据正文与 `reports/insert-photos-remediation-receipt.md`。后续任一源码变更都会使本轮收据失效。
+
+- [ ] **Step 2: 运行单元和期望层测试**
+
+```powershell
+dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+python -m pytest automation/tests -q
+```
+
+Expected: 两条命令退出码 0；记录实际通过、失败、跳过数量，不复用旧数字。
+
+- [ ] **Step 3: 生产构建和 E2E 构建**
+
+```powershell
+& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools/WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/TableStructureGateE2E/TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertE2E/BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertUIE2E/BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+```
+
+Expected: 全部 0 error。E2E 不传 `/p:Platform=x64`，避免输出路径与脚本消费路径不一致。
+
+- [ ] **Step 4: 运行真实 Word 结构和功能矩阵**
+
+```powershell
+& automation/ps/Invoke-TableStructureGate.ps1
+& automation/ps/Matrix.BatchInsert.ps1
+```
+
+Expected: 结构闸门 9/9 PASS、退出码 0；完整 BatchInsert standard 档位与新增修复用例全部 PASS。收据记录 DLL SHA-256、Word 版本和结果文件。
+
+- [ ] **Step 5: 运行真实 FlaUI**
+
+```powershell
+& automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild
+```
+
+Expected: 每例 `execution_mode=flaui`；扩列用例证明 3 秒前禁用、状态等待后可点击、确认正文列数正确、执行后 2→4；接续用例继续证明失焦时间不计入。
+
+- [ ] **Step 6: 重采性能 A/B**
+
+对匹配 2 列、匹配 4 列和 2→4 扩列各运行三次，记录中位数与 COM 调用计数。硬性条件：`add_picture_count` 等于图片数；没有重复全表扫描；扩列只调用计划中的列增量次数。
+
+- [ ] **Step 7: 写同 SHA 收据并提交**
+
+收据顶部只保留一个“当前有效证据 SHA”，历史失败移入带日期的历史附录；总体表、未完成项和最终结论必须一致。
+
+```powershell
+git add docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md reports/insert-photos-remediation-receipt.md reports/table-structure-gate-*.json reports/perf-ab-*.csv
+git commit -m "docs: record batch insertion remediation acceptance"
+```
+
+### Task 3.3：完成 UI 人工验收
+
+**Files:**
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`
+- Add evidence under: `reports/ui/insert-photos-remediation/`
+
+**Interfaces:**
+- Produces: DPI、键盘、高对比度和屏幕阅读器的人工验收记录。
+- Consumes: 与 Task 3.2 相同的 Release DLL。
+
+- [ ] **Step 1: DPI 检查**
+
+在 100%、125%、150%、200% 下分别截图普通状态、接续提示展开状态和高风险确认框。验收：无裁切、重叠、不可读省略或按钮移出可视区域。
+
+- [ ] **Step 2: 键盘检查**
+
+仅使用键盘完成：修改每行图片数、勾选接续、返回检查、重新确认、取消。Tab 顺序与视觉顺序一致；倒计时期间 Enter 不得触发主操作，Esc/返回检查始终可用。
+
+- [ ] **Step 3: 高对比度检查**
+
+Windows 高对比度模式下，行内风险提示、禁用按钮、正文和焦点框必须可区分；不得只靠颜色表达风险。
+
+- [ ] **Step 4: 屏幕阅读器检查**
+
+验证读取：接续复选框名称与状态、行内提示、高风险标题与正文、`请阅读以上说明（3/2/1）`、`确认并开始`、`返回检查`。记录使用的阅读器和版本。
+
+- [ ] **Step 5: 写证据并提交**
+
+```powershell
+git add reports/ui/insert-photos-remediation docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
+git commit -m "docs: close insert photos accessibility acceptance"
+```
+
+---
+
+## Phase 4 — 文档状态和发布判定
+
+### Task 4.1：修正原计划、规格和收据
+
+**Files:**
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
+- Modify: `docs/specs/insert-photos-per-row-and-continue-feasibility.md`
+- Modify: `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`
+- Modify: `docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md`
+
+**Interfaces:**
+- Produces: 与代码、收据和当前 SHA 一致的唯一状态。
+- Consumes: Task 3.2–3.3 的自动化与人工证据。
+
+- [ ] **Step 1: 更新原计划复选框**
+
+逐项把有直接证据的 `- [ ]` 改为 `- [x]`，并在同一项下面写入：提交 SHA、命令、退出码、报告路径。没有证据的保持未勾选，禁止按阶段批量替换。
+
+- [ ] **Step 2: 清理收据矛盾**
+
+必须消除：顶部有效提交与 HEAD 不一致、Phase 1 同时 PARTIAL/PASS、“未完成项”表中混入大量 PASS、`Application.Undo` 未验证与 `Document.Undo` 已验证并存、产品 `strict-match` 与实际结构修改不一致。
+
+- [ ] **Step 3: 更新规格状态**
+
+只有以下全部满足才写 `IMPLEMENTED AND VERIFIED`：
+
+```text
+Columns.Delete 生产扫描 0 命中
+4→2 拒绝且完整指纹不变
+2→4 接受/拒绝/注入失败三路径通过
+普通候选扫描无副作用
+接续缺描述行默认样式通过
+单测、pytest、生产 MSBuild、真实 Word、真实 FlaUI 全部同 SHA
+DPI、Tab、高对比度、屏幕阅读器人工检查完成
+```
+
+- [ ] **Step 4: 最终状态检查并提交**
+
+```powershell
+rg -n "^- \[ \]" docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md
+rg -n "PARTIAL|BLOCKED|NOT RUN|未验证|尚未|仍未" docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
+git status --short
+```
+
+Expected: 任何剩余项都有明确原因且发布状态与之匹配；工作区只包含计划内文档修改。
+
+```powershell
+git add docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md
+git commit -m "docs: reconcile batch insertion release status"
+```
+
+---
+
+## 5. 阶段退出条件
+
+| 阶段 | 必须满足 | 未满足时 |
+|---|---|---|
+| Phase 0 | 4→2 数据丢失用例先失败后通过；列策略在任何写入前生效 | `BLOCKED`，不得继续宣称普通 1–4 列安全 |
+| Phase 1 | 普通与接续都完成计划后写入；确认、恢复、取消和 fatal 语义有测试 | 回退当前阶段提交，不进入清理旧路径 |
+| Phase 2 | 生产 `Columns.Delete` 为 0；候选扫描只读；缺描述行默认样式通过 | `BLOCKED`，不得运行发布收据 |
+| Phase 3 | 同一 SHA 的单测、pytest、MSBuild、Word、FlaUI、性能与人工 UI 证据闭合 | 保持 `PARTIAL` 或 `BLOCKED` |
+| Phase 4 | 原计划、规格、收据和代码状态一致 | 不写 `IMPLEMENTED AND VERIFIED` |
+
+## 6. 提交边界
+
+建议提交顺序：
+
+1. `fix: reject destructive batch column reduction`（包含先失败后转绿的回归用例）
+2. `refactor: prepare every batch insert before Word writes`
+3. `refactor: execute normal batch insertion from a complete plan`
+4. `fix: align batch recovery with normal and continuation semantics`
+5. `fix: make batch table inspection side effect free`
+6. `fix: insert a safe default continuation description row`
+7. `test: audit real batch column and recovery policy`
+8. `docs: record batch insertion remediation acceptance`
+9. `docs: close insert photos accessibility acceptance`
+10. `docs: reconcile batch insertion release status`
+
+每个提交必须能独立构建且已纳入的自动化门禁为绿色；红灯只保留在实现过程的工作区中，不形成提交。不得把完整 `TableService` 拆分、格式化全仓或其他上帝模块治理混入本计划。
+
+## 7. 最终完成定义
+
+- 普通模式和接续模式均在首次写入前完成文件校验、只读快照和完整计划。
+- 生产目录不存在删除表格列的调用。
+- 现有列数多于目标时明确拒绝且文档完整指纹不变。
+- 现有列数少于目标时只通过确认、Required 恢复和 `TableStructureService` 加列。
+- 普通模式取消保留完成项；fatal 结构/状态失败整次回滚；接续取消或失败整次回滚。
+- 候选扫描无副作用；清理仅发生在计划内最终目标格。
+- 接续缺少兼容描述行时插入默认描述行，不修改标题或下游内容。
+- 结果 JSON 的列策略、确认、结构变化和回滚字段与实际执行一致。
+- 当前 SHA 的自动化和人工验收全部闭合，文档之间无互相矛盾的 PASS/PARTIAL/未验证结论。
+
+---
+
+## 8. Grill-me 自主审查记录
+
+**审查日期：** 2026-09-16  
+**方法：** 沿“数据保护 → 列策略 → 计划边界 → 恢复 → 描述格式 → 验收可信度”决策树逐项检查。能由当前代码、原计划既定决策或已有实机证据回答的问题直接采用推荐项；只有会改变产品承诺且无既有答案的问题才抛给用户。  
+**结果：** 未发现需要重新向用户提问的阻塞项。以下六项均已有明确约束，按推荐答案写入计划。
+
+### G-01：先做完整重构，还是先止血
+
+- **风险：** 完整普通执行器迁移需要多个提交；若先重构，当前 `Columns.Delete` 风险会继续存在且容易被新改动掩盖。
+- **推荐项：** 先增加真实失败用例和写前硬拒绝，关闭数据丢失入口；随后再迁移普通模式。
+- **计划落点：** Task 0.1–0.2。
+
+### G-02：列数减少是否允许用户确认后执行
+
+- **风险：** 即使弹窗确认，删除整列会同时删除图片、文字、域、书签和未知对象，无法把它等同于普通覆盖。
+- **既定决定：** 永久禁止自动删列；列数多于目标时拒绝。
+- **计划落点：** Global Constraints、Task 0.2、Task 2.1、AC-COLUMN-DELETE-GUARD。
+
+### G-03：闸门已通过后是否直接在旧 Coordinator 调用 Columns.Add
+
+- **风险：** 技术可行不等于生产编排安全；旧路径缺少确认、恢复、后置条件和准确审计字段。
+- **推荐项：** 只允许完整计划产生 `AddColumns`，经风险确认和 Required 恢复后调用 `TableStructureService.TryEnsureColumns`。
+- **计划落点：** Task 1.1–1.3、Task 3.1。
+
+### G-04：普通结构操作取消是否整次回滚
+
+- **冲突：** B-01 已承诺普通取消保留成功项，B-02 又要求结构普通路径有恢复边界。
+- **推荐项：** Required 会话仍建立以覆盖 fatal 失败；用户取消按 `PreserveCompleted` 提交完成项和所需结构，接续按 `RollbackEntireOperation` 回滚。单文件失败继续，fatal 状态/结构失败整次回滚。
+- **计划落点：** Task 1.3。
+
+### G-05：缺少描述行时拒绝还是生成默认描述行
+
+- **既定决定：** 原 B-04 已明确“没有兼容描述行时使用普通模式默认描述样式”。当前拒绝实现不符合决定。
+- **推荐项：** 插入描述行；从图片模板只继承安全边距和底纹，使用自动高度、居中对齐，不复制任何内容或受保护对象。
+- **计划落点：** Task 2.2。
+
+### G-06：已有收据的 PASS 能否继续沿用
+
+- **风险：** 收据存在 SHA 陈旧、状态矛盾和扫描漏检；沿用会把旧证据套到新生产路径。
+- **推荐项：** 历史证据保留为附录，但发布结论只认同一干净 SHA 重跑的全部门禁。
+- **计划落点：** Task 3.2、Task 4.1。
+
+### G-07：止血提交是否立即打开生产自动扩列
+
+- **风险：** 列策略本身通过，不代表风险确认、Required 恢复、结构执行和拒绝零写入已经接通；过早打开会把“安全拒绝”替换成未经完整保护的真实写入。
+- **推荐项：** Phase 0 的生产默认值保持关闭，只验证 4→2 和 2→4 都能在写前拒绝；Task 1.3 完成完整链路后，在同一提交中启用，并立即运行扩列确认拒绝用例。
+- **计划落点：** Task 0.2、Task 1.3。
+
+### Grill-me 结论
+
+- 产品语义阻塞：0。
+- 实施阻塞：当前无外部依赖阻塞；真实 Word/FlaUI 和人工 UI 验收是后续发布门禁。
+- 计划状态：可执行，但必须从 Task 0.1 顺序推进，禁止跳过红灯复现直接修改生产代码。
+
+---
+
+## 9. 多专业视角审查记录
+
+> 以下是同一审查者按专业职责切换进行的复审，不等同于多位独立专家签字；真实 Word、FlaUI 和人工可访问性验收仍必须执行。
+
+### 9.1 产品负责人视角
+
+**结论：PASS WITH REQUIRED GATES**
+
+- 计划没有把“每行 1–4 张”偷换成“已有表格必须预先匹配且不解释原因”。列数增加有明确用户确认；列数减少明确拒绝并给出可执行提示。
+- 普通与接续取消语义继续区分，没有为了事务一致性擅自改变普通模式兼容行为。
+- 缺描述行的行为恢复到已接受的默认样式，而不是把实现限制写成新产品规则。
+
+### 9.2 Word/COM 工程视角
+
+**结论：PASS WITH REAL-WORD GATE**
+
+- 所有结构写入收敛到 `TableStructureService`，避免继续使用吞异常的 `AdjustTableColumns`。
+- 加列、插行、格式模板、Document.Undo 和下游指纹都要求真实 Word 复验。
+- 合并标题、纵向合并、混合宽度和受保护对象采用 fail-closed，不尝试猜测视觉列。
+- E2E 构建不传错误的 x64 输出目录参数，减少运行过期 exe 的假 PASS 风险。
+
+### 9.3 数据安全与恢复视角
+
+**结论：PASS，数据丢失用例必须作为首个门禁**
+
+- 4→2 指纹不变是硬条件，不能只断言列数。
+- 风险确认拒绝、恢复会话开始失败、结构写入失败和后置条件失败都必须明确证明零残留。
+- 普通取消提交与 fatal 回滚通过显式策略区分，避免调用方用布尔参数猜语义。
+
+### 9.4 架构/API 视角
+
+**结论：PASS，禁止继续膨胀 Coordinator**
+
+- `BatchInsertPlanPreparationService` 负责只读准备，`BatchInsertNormalExecutor` 负责按计划执行，Coordinator 只编排，边界清晰。
+- 复用现有 Planner、结构服务、快照和恢复，不创建近似重复实现。
+- `BatchInsertExecutionPolicy` 是构建/运行能力，不暴露给 UI，防止用户绕过技术门禁。
+- `TableService.cs` 已超过 1000 行，本计划只删除危险职责和迁移调用，不在该文件继续增加新策略。
+
+### 9.5 测试与自动化视角
+
+**结论：PASS WITH NEGATIVE CONTROLS**
+
+- 先在工作区建立可复现红灯，再修生产代码并把测试与修复一起提交，避免测试只验证最终 happy path，也避免历史中留下已知失败提交。
+- 新矩阵同时覆盖接受、拒绝、取消、单文件失败、fatal 失败和回滚失败。
+- 期望层验证字段自洽，不能由 `case_id` 或默认 `pass=true` 伪造结果。
+- 所有报告必须包含 Git SHA、DLL 哈希、Word 版本、执行模式和退出码。
+
+### 9.6 UI/UX 与文案视角
+
+**结论：PASS WITH MANUAL ACCEPTANCE**
+
+- 4→2 拒绝文案说明“为什么没执行”和“用户下一步怎么做”，不使用事务、COM、指纹等术语。
+- 2→4 继续使用已经确认的结构风险弹窗和 3 秒前台等待；低风险精确匹配不增加弹窗。
+- 返回检查和取消始终可用；不得用强制等待制造无法退出的界面。
+
+### 9.7 可访问性视角
+
+**结论：PARTIAL UNTIL MANUAL CHECKS PASS**
+
+- 自动化已覆盖 AccessibleName 和按钮状态，但不能替代 DPI、高对比度、键盘和真实屏幕阅读器体验。
+- Task 3.3 将四类人工证据列为发布必需项，而不是可选增强。
+
+### 9.8 性能与资源视角
+
+**结论：PASS WITH SAME-SHA A/B**
+
+- 纯计划会增加一次只读快照，但应消除执行期间反复搜索和隐式修改；需要用 COM 调用计数证明没有重复全表扫描。
+- 匹配 2 列、匹配 4 列和 2→4 扩列分别采样，避免用一种场景代表全部路径。
+- 三次中位数仅作当前提交的对比，不伪装成跨机器稳定阈值。
+
+### 9.9 文档与交付治理视角
+
+**结论：REQUEST CHANGES UNTIL TRACEABILITY IS REPAIRED**
+
+- 原计划 95 项全部未勾选，不能表达实际进度；收据同一阶段存在互相矛盾的状态。
+- Task 4.1 要求逐项附证据更新，历史失败移入附录，当前结论只保留一个有效 SHA。
+- 发布标签必须以代码安全和完整证据为前提，不能因为自动化数量很多就绕过 Critical 缺陷。
+
+### 9.10 综合专业审查结论
+
+- **正确性：** 计划覆盖已发现的三项核心偏差——删列、扫描副作用、缺描述行拒绝。
+- **可读性：** 通过准备服务和模式执行器减少 Coordinator 中的分支与隐式写入。
+- **架构：** 复用现有边界，不启动无关上帝模块重构。
+- **安全：** 重点是文档数据安全；所有不确定结构 fail-closed。
+- **性能：** 有同 SHA、同机、同 Word 的 A/B 和 COM 调用计数门禁。
+- **验证可信度：** 红灯复现、负向控制、生产路径 E2E、真实 UI 和人工检查层次完整。
+- **最终判定：** 计划审查通过，可进入 Task 0.1；功能仍保持 `BLOCKED FOR RELEASE`，直到 Phase 0–4 全部满足。
+
+### 9.11 审查后已回写的修订
+
+1. 将止血阶段的 2→4 用例改为 `AC-COLUMN-STRICT-GUARD`，避免在生产扩列仍关闭时错误要求风险确认；真正的 `AC-COLUMN-EXPAND-DECLINE` 移到 Task 1.3。
+2. 明确红灯只保留在实现过程的工作区，首个提交必须同时包含转绿测试和安全修复。
+3. 生产自动扩列保持关闭到计划、确认、Required 恢复和执行器全部接通，避免能力开关早于保护链路。
+4. 删除只返回常量顺序的 `BatchInsertNormalExecutionPolicy` 方案，改用可替换动作边界验证真实执行顺序与 fatal 短路。
+5. 收紧兼容描述行判定：受保护、合并、不可读或右侧已有下游内容的行不得复用，必须插入默认描述行。
+6. 固定收据路径为 `reports/insert-photos-remediation-receipt.md`，SHA 写入正文，避免执行者自行解释文件名占位符。
