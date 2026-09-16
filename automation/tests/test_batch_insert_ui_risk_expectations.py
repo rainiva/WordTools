@@ -120,80 +120,16 @@ def test_optional_uia_probe_absence_does_not_fail_by_itself():
     assert evaluation["pass"] is True, evaluation
 
 
-# --- Task 3.2 Step 5：AC-UI-COLUMN-EXPAND 真实 FlaUI 扩列门禁 ---
-
-EXPANSION_CASE_ID = "AC-UI-COLUMN-EXPAND"
+# --- 2026-09-16 列数边界变更 ---
 
 
-def _expansion_evidence(**overrides):
-    payload = {
-        "case_id": EXPANSION_CASE_ID,
-        "pass": True,
-        "execution_mode": "flaui",
-        "ui_flow_started": True,
-        "form_clicked": True,
-        "progress_seen": True,
-        "completion_seen": True,
-        "risk_dialog_seen": True,
-        "risk_confirm_initial_observed_ms": 130,
-        "risk_confirm_initial_text": "请阅读以上说明（3）",
-        "risk_confirm_enabled_before_3s": False,
-        "risk_confirm_premature_attempted": True,
-        "risk_confirm_premature_blocked": True,
-        "risk_confirm_foreground_before_wait": True,
-        "risk_confirm_enabled_after_wait": True,
-        "risk_confirm_wait_polls": 22,
-        "risk_confirm_final_text": "确认并开始",
-        "risk_confirm_clicked": True,
-        "risk_dialog_dismissed": True,
-        "risk_desktop_available": True,
-        "risk_dialog_body_text": (
-            "这次操作会调整表格 | 将从第 1 行、第 1 格开始插入 4 张图片。 | "
-            "插件将新增 0 个图片行和 0 个描述行。 | 表格将从 2 列增加到 4 列。 | 请阅读以上说明（3）"
-        ),
-        "table_column_count_before": 2,
-        "table_column_count_after": 4,
-        "inline_shape_count": 4,
-    }
-    payload.update(overrides)
-    return payload
+def test_removed_expansion_ui_case_is_never_reported_as_passing():
+    """AC-UI-COLUMN-EXPAND 随「自动扩列」删除，不再注册进当前矩阵。
 
+    它必须被判失败而不是静默通过，否则历史用例会被误当成当前 PASS 计入总数。
+    替代覆盖：AC-UI-COLUMN-MISMATCH（列数不匹配的 UI 终止提示）尚未建立，见修复计划 §6.3。
+    """
+    evaluation = evaluate_batch_insert_ui_case("AC-UI-COLUMN-EXPAND", {"pass": True})
 
-def test_expansion_flaui_evidence_passes():
-    evaluation = evaluate_batch_insert_ui_case(EXPANSION_CASE_ID, _expansion_evidence())
-    assert evaluation["pass"] is True, evaluation
-    assert evaluation["details"] == []
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("execution_mode", "direct"),
-        ("risk_dialog_seen", False),
-        ("risk_confirm_error", "risk dialog not found within 60s"),
-        ("risk_confirm_watchdog_fired", True),
-        ("risk_desktop_available", False),
-        # 3 秒门禁被绕过。
-        ("risk_confirm_initial_observed_ms", 4100),
-        ("risk_confirm_enabled_before_3s", True),
-        ("risk_confirm_premature_attempted", False),
-        ("risk_confirm_premature_blocked", False),
-        # 不是状态等待，或从未点击/关闭。
-        ("risk_confirm_foreground_before_wait", False),
-        ("risk_confirm_enabled_after_wait", False),
-        ("risk_confirm_wait_polls", 1),
-        ("risk_confirm_clicked", False),
-        ("risk_dialog_dismissed", False),
-        # 正文没有给出真实列数。
-        ("risk_dialog_body_text", "表格将从 2 列增加到 3 列。"),
-        ("risk_dialog_body_text", ""),
-        # 扩列没有真的发生，或图片数不对。
-        ("table_column_count_before", 4),
-        ("table_column_count_after", 2),
-        ("inline_shape_count", 3),
-    ],
-)
-def test_expansion_missing_evidence_fails_the_gate(field, value):
-    evaluation = evaluate_batch_insert_ui_case(EXPANSION_CASE_ID, _expansion_evidence(**{field: value}))
     assert evaluation["pass"] is False, evaluation
     assert evaluation["details"], evaluation

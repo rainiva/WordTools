@@ -303,34 +303,9 @@ namespace BatchInsertUIE2E
 
 
 
-                case "AC-UI-COLUMN-EXPAND":
-
-                    if (images.Length < 4)
-
-                    {
-
-                        throw new InvalidOperationException("AC-UI-COLUMN-EXPAND requires at least 4 images.");
-
-                    }
-
-
-
-                    // Task 3.2 Step 5：2 列表格 + 每行 4 张，必须弹出扩列确认；
-                    // 确认后扩列到 4 列并插入 4 张图片。这里不做失焦验证（倒计时门禁已由
-                    // AC-UI-CONT-2 覆盖），只核对正文列数与最终列数。
-                    return BuildSelected(
-
-                        caseId,
-
-                        images.Take(4).ToArray(),
-
-                        4,
-
-                        TimeSpan.FromMinutes(6),
-
-                        handleRiskConfirmation: true);
-
-
+                // AC-UI-COLUMN-EXPAND 于 2026-09-16 删除：它验证的是「确认后自动扩列」，
+                // 而该能力已整体移除。列数校验的 UI 终止提示用例（AC-UI-COLUMN-MISMATCH）
+                // 尚未建立，见修复计划 §6.3。
 
                 default:
 

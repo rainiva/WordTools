@@ -21,8 +21,9 @@ UI_FLUI_STANDARD: frozenset[str] = frozenset({"AC-UI-B05"})
 
 # 高风险结构确认的 3 秒前台倒计时只能在真实 FlaUI 路径下验证
 # （direct/headless 层不弹确认框），因此单独成组，不进入 direct tier。
-# AC-UI-COLUMN-EXPAND 另外证明「确认后 2→4 扩列」的真实用户路径（Task 3.2 Step 5）。
-UI_RISK_FLAUI: frozenset[str] = frozenset({"AC-UI-CONT-2", "AC-UI-COLUMN-EXPAND"})
+# 2026-09-16：AC-UI-COLUMN-EXPAND 随「自动扩列」能力删除，不再注册；
+# 3 秒门禁由 AC-UI-CONT-2（接续需要插行）继续覆盖。
+UI_RISK_FLAUI: frozenset[str] = frozenset({"AC-UI-CONT-2"})
 
 # 在 smoke 基础上 + 各参数变体（均 ≤4 张/次，或根目录少量）
 UI_STANDARD: frozenset[str] = UI_SMOKE | frozenset(
