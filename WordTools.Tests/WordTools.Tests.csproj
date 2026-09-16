@@ -62,6 +62,8 @@
          （TableColumnShapeService）刻意不链接进来。 -->
     <Compile Include="..\WordTools\Services\Tables\TableColumnShapeStatus.cs" Link="Services\Tables\TableColumnShapeStatus.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableColumnShapeSnapshot.cs" Link="Services\Tables\TableColumnShapeSnapshot.cs" />
+    <Compile Include="..\WordTools\Services\Tables\InsertedRowShapePolicy.cs" Link="Services\Tables\InsertedRowShapePolicy.cs" />
+    <Compile Include="..\WordTools\Services\Tables\InsertedRowShapeResult.cs" Link="Services\Tables\InsertedRowShapeResult.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableRowFormatSnapshot.cs" Link="Services\Tables\TableRowFormatSnapshot.cs" />
     <Compile Include="..\WordTools\Services\ImageRowPlanner.cs" Link="Services\ImageRowPlanner.cs" />
     <Compile Include="..\WordTools\Services\InsertionPerformanceDiagnostics.cs" Link="Services\InsertionPerformanceDiagnostics.cs" />

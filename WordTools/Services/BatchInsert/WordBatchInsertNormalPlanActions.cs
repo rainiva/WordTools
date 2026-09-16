@@ -87,7 +87,7 @@ namespace WordTools.Services
                 }
             }
 
-            if (!EnsurePlannedRows(table, plan, out error))
+            if (!EnsurePlannedRows(context, plan, out error))
             {
                 return false;
             }
@@ -121,10 +121,16 @@ namespace WordTools.Services
         /// 行供给：把表格扩到「计划用到的最大行号」。
         /// 这是普通模式下唯一允许的自动加行路径，行号来自计划坐标而不是执行期搜索；
         /// 已存在的行不增不减，因此不会移动下游内容。
+        ///
+        /// 新增行必须一次调用内完成「插入 + 列形恢复」（Task 7.2）：追加到已合并标题之后时
+        /// Word 会让新行继承那个合并形状，只有把所有权收在同一次调用里才能既修好它、
+        /// 又不可能碰到操作开始前就存在的行。
         /// </summary>
-        private static bool EnsurePlannedRows(Table table, BatchInsertPlan plan, out string error)
+        private static bool EnsurePlannedRows(
+            BatchInsertContext context, BatchInsertPlan plan, out string error)
         {
             error = null;
+            var table = context.Table;
             var required = plan.MaxTargetRow;
             if (required < 1)
             {
@@ -147,8 +153,13 @@ namespace WordTools.Services
                 return true;
             }
 
-            TableStructureChangeResult result;
-            if (!TableStructureService.TryInsertRowsBefore(table, before + 1, required - before, out result))
+            InsertedRowShapeResult result;
+            if (!TableStructureService.TryInsertRowsWithShape(
+                table,
+                before + 1,
+                required - before,
+                context.ColumnShape,
+                out result))
             {
                 error = result != null ? result.Message : "无法按计划扩展表格行数。";
                 return false;

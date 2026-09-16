@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Numbering;
+using WordTools.Services.Tables;
 
 namespace WordTools.Services
 {
@@ -58,6 +59,14 @@ namespace WordTools.Services
         /// 列数已匹配的普通模式为 null，保持既有部分成功语义。
         /// </summary>
         public BatchInsertRecoverySession RecoverySession { get; set; }
+
+        /// <summary>
+        /// 写前捕获的可信普通行列形。
+        ///
+        /// 行供给（普通模式的行扩展、接续模式的新行插入）在新增行列形异常时只允许以它为准恢复；
+        /// 为 null 表示没有可信模板，此时不得插行。
+        /// </summary>
+        public TableColumnShapeSnapshot ColumnShape { get; set; }
         public string RunMode { get; }
         public string SourcePath { get; }
         public int TotalFiles { get; }

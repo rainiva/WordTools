@@ -299,6 +299,8 @@ namespace WordTools.Services
                     _escapeMonitor);
                 executionContext.Target = target;
                 executionContext.RecoverySession = recoverySession;
+                // 行供给的列形恢复只允许以写前捕获的可信普通行为准（Task 7.2 Step 5）。
+                executionContext.ColumnShape = preparedRun.ColumnShape;
                 executionContext.RowIndex = startRow;
                 executionContext.CurrentNumber = currentNumber;
                 executionContext.IsFirstSeqField = isFirstSeqField;
@@ -691,6 +693,8 @@ namespace WordTools.Services
                 _escapeMonitor);
             executionContext.Target = target;
             executionContext.RecoverySession = recoverySession;
+            // 接续的新行同样按「光标所在普通图片行」的列形建立（Task 7.2 Step 4）。
+            executionContext.ColumnShape = preparedRun.ColumnShape;
             executionContext.RowIndex = targetRow;
             executionContext.CurrentNumber = startNumber;
             executionContext.NumberAlignment = alignment;

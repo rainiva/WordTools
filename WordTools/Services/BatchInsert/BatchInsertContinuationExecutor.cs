@@ -100,11 +100,12 @@ namespace WordTools.Services
 
             if (totalInsertedRows > 0)
             {
-                TableStructureChangeResult structureResult;
-                if (!TableStructureService.TryInsertRowsBefore(
-                    table, insertionPoint, totalInsertedRows, out structureResult))
+                // 接续复用「光标所在普通图片行」的列形作为可信模板：新增图片行/描述行都必须按它建立。
+                InsertedRowShapeResult shapeResult;
+                if (!TableStructureService.TryInsertRowsWithShape(
+                    table, insertionPoint, totalInsertedRows, context.ColumnShape, out shapeResult))
                 {
-                    error = structureResult.Message;
+                    error = shapeResult.Message;
                     return false;
                 }
 
