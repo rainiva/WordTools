@@ -10,7 +10,7 @@ param(
     [string]$CurrentCsv,
 
     [Parameter(ParameterSetName = 'Compare')]
-    [ValidateSet('PERF-01', 'PERF-02', 'PERF-03', 'All')]
+    [ValidateSet('PERF-01', 'PERF-02', 'PERF-03', 'PERF-NCOL-2', 'PERF-NCOL-4', 'PERF-CONT-MERGED-NEW-ROW', 'All')]
     [string]$ScenarioId = 'All',
 
     [Parameter(ParameterSetName = 'Compare')]
@@ -30,6 +30,18 @@ param(
 
     [Parameter(ParameterSetName = 'Compare')]
     [double]$MaxProgressUiMsRatio = 1.10,
+
+    # 当前侧必须携带 owned-row 计数列（旧格式日志缺列 → 显式 schema mismatch，绝不静默当 0），
+    # 并逐行校验 add_picture_count == success_count。
+    [Parameter(ParameterSetName = 'Compare')]
+    [switch]$RequireOwnedRowColumns,
+
+    # PERF-CONT-MERGED-NEW-ROW 的实际新增行数 / 实际 Split 恢复行数（来自夹具观测，不是猜测）。
+    [Parameter(ParameterSetName = 'Compare')]
+    [int]$ExpectedInsertedOwnedRows = -1,
+
+    [Parameter(ParameterSetName = 'Compare')]
+    [int]$ExpectedNormalizedOwnedRows = -1,
 
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')]
     [switch]$SelfTest
@@ -100,6 +112,13 @@ function Compare-BenchmarkRowPair {
         $currentCount = Get-IntOrNull -Value ([string]$CurrentRow[$countMetric])
 
         if ($null -eq $baseCount -and $null -eq $currentCount) {
+            continue
+        }
+
+        # 基线从未上报该指标时（旧格式日志没有此列）无法对比，如实记录但不判失败；
+        # 反向（基线有、当前无）是当前侧丢失指标，必须判失败。
+        if ($null -eq $baseCount) {
+            $reports.Add(('{0} {1}: baseline=<not reported> current={2} (not comparable)' -f $Label, $countMetric, $currentCount)) | Out-Null
             continue
         }
 
@@ -179,6 +198,76 @@ function Invoke-BenchmarkCompare {
     return $allResults.ToArray()
 }
 
+function Test-OwnedRowGates {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$Rows,
+        [Parameter(Mandatory = $true)]
+        [string]$ScenarioFilter,
+        [Parameter(Mandatory = $true)]
+        [int]$ExpectedInserted,
+        [Parameter(Mandatory = $true)]
+        [int]$ExpectedNormalized
+    )
+
+    $failures = New-Object System.Collections.Generic.List[string]
+    $reports = New-Object System.Collections.Generic.List[string]
+
+    $scenarioIds = @('PERF-NCOL-2', 'PERF-NCOL-4', 'PERF-CONT-MERGED-NEW-ROW')
+    if ($ScenarioFilter -ne 'All') {
+        $scenarioIds = @($ScenarioFilter)
+    }
+
+    foreach ($sid in $scenarioIds) {
+        # 不要用 @() 包装：Select-BenchmarkRows 内部已用 ",$filtered" 保证返回数组本身，
+        # 再包一层会把每个元素变成数组，使 $row['列名'] 被当成数组索引并报 Int32 转换错误。
+        $matched = Select-BenchmarkRows -Rows $Rows -RunMode $null -ScenarioId $sid
+        if ($matched.Length -eq 0) {
+            # 注意：不能写成 "$sid:"，PowerShell 会把 $sid: 解析成作用域/驱动器限定符并报解析错误。
+            $failures.Add(('{0}: no Completed current rows matched by explicit scenario_id' -f $sid)) | Out-Null
+            continue
+        }
+
+        foreach ($row in $matched) {
+            $addPicture = Get-IntOrNull -Value ([string]$row['add_picture_count'])
+            $success = Get-IntOrNull -Value ([string]$row['success_count'])
+            if ($null -eq $addPicture -or $null -eq $success) {
+                $failures.Add("$sid row missing add_picture_count/success_count (add_picture=$addPicture success=$success)") | Out-Null
+                continue
+            }
+
+            $reports.Add("$sid add_picture_count=$addPicture success_count=$success") | Out-Null
+            if ($addPicture -ne $success) {
+                $failures.Add("$sid add_picture_count ($addPicture) != success_count ($success)") | Out-Null
+            }
+        }
+
+        if ($sid -eq 'PERF-CONT-MERGED-NEW-ROW') {
+            if ($ExpectedInserted -lt 0 -or $ExpectedNormalized -lt 0) {
+                throw "PERF-CONT-MERGED-NEW-ROW gate requires -ExpectedInsertedOwnedRows and -ExpectedNormalizedOwnedRows (fixture-observed values)."
+            }
+
+            foreach ($row in $matched) {
+                $inserted = Get-IntOrNull -Value ([string]$row['inserted_owned_row_count'])
+                $normalized = Get-IntOrNull -Value ([string]$row['normalized_owned_row_count'])
+                $reports.Add("$sid inserted_owned_row_count=$inserted normalized_owned_row_count=$normalized (expected $ExpectedInserted/$ExpectedNormalized)") | Out-Null
+                if ($inserted -ne $ExpectedInserted) {
+                    $failures.Add("$sid inserted_owned_row_count ($inserted) != actual new rows ($ExpectedInserted)") | Out-Null
+                }
+                if ($normalized -ne $ExpectedNormalized) {
+                    $failures.Add("$sid normalized_owned_row_count ($normalized) != actual Split-recovered rows ($ExpectedNormalized)") | Out-Null
+                }
+            }
+        }
+    }
+
+    return [PSCustomObject]@{
+        Reports = $reports.ToArray()
+        Failures = $failures.ToArray()
+        Passed = ($failures.Count -eq 0)
+    }
+}
+
 function Invoke-CompareBenchmarkSelfTest {
     $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('wordtools-benchmark-selftest-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
@@ -217,6 +306,52 @@ function Invoke-CompareBenchmarkSelfTest {
         Write-BenchmarkCsvFile -Path $passPath -Rows @($passRow)
         Write-BenchmarkCsvFile -Path $failPath -Rows @($failRow)
 
+        # 旧格式日志（缺 owned-row 计数列）必须显式报 schema mismatch，绝不静默当 0。
+        # 这里手工写一份「历史格式」CSV，因为 Write-BenchmarkCsvFile 总是写当前完整表头。
+        $legacyPath = Join-Path $tempRoot 'legacy-missing-owned-row-columns.csv'
+        Set-Content -LiteralPath $legacyPath -Encoding UTF8 -Value @(
+            'scenario_id,timestamp_utc,run_mode,status,total_files,cancelled,add_picture_count,success_count',
+            'PERF-01,2026-01-01T00:00:00Z,SelectedFiles,Completed,4,False,4,4'
+        )
+        $legacyCsv = Read-BenchmarkCsvFile -Path $legacyPath
+        $schemaMismatchSeen = $false
+        try {
+            Assert-BenchmarkCsvSchema -Csv $legacyCsv -RequiredColumns @('inserted_owned_row_count', 'normalized_owned_row_count')
+        }
+        catch {
+            if ($_.Exception.Message -notmatch 'schema mismatch') { throw }
+            $schemaMismatchSeen = $true
+        }
+        if (-not $schemaMismatchSeen) {
+            throw 'SelfTest expected an explicit schema mismatch for logs missing inserted_owned_row_count / normalized_owned_row_count.'
+        }
+
+        # owned-row 门禁自测：add_picture_count 必须等于 success_count，
+        # 且接续新增行场景的两个计数必须等于夹具观测值。
+        $gateRows = @(
+            @{
+                scenario_id               = 'PERF-CONT-MERGED-NEW-ROW'
+                run_mode                  = 'SelectedFiles'
+                status                    = 'Completed'
+                cancelled                 = 'False'
+                add_picture_count         = '5'
+                success_count             = '5'
+                inserted_owned_row_count  = '3'
+                normalized_owned_row_count = '3'
+            }
+        )
+        $gatePass = Test-OwnedRowGates -Rows $gateRows -ScenarioFilter 'PERF-CONT-MERGED-NEW-ROW' -ExpectedInserted 3 -ExpectedNormalized 3
+        if (-not $gatePass.Passed) {
+            throw ('SelfTest owned-row gate pass case failed: ' + ($gatePass.Failures -join '; '))
+        }
+
+        $gateBadRow = @{} + $gateRows[0]
+        $gateBadRow['normalized_owned_row_count'] = '1'
+        $gateBad = Test-OwnedRowGates -Rows @($gateBadRow) -ScenarioFilter 'PERF-CONT-MERGED-NEW-ROW' -ExpectedInserted 3 -ExpectedNormalized 3
+        if ($gateBad.Passed) {
+            throw 'SelfTest owned-row gate unexpectedly passed with a wrong normalized_owned_row_count.'
+        }
+
         $passResults = Invoke-BenchmarkCompare -BaselinePath $baselinePath -CurrentPath $passPath -ScenarioFilter 'PERF-01'
         if (-not $passResults[0].Passed) {
             throw ('SelfTest pass case failed: ' + ($passResults[0].Failures -join '; '))
@@ -251,8 +386,22 @@ if (-not (Test-Path -LiteralPath $CurrentCsv)) {
     exit 2
 }
 
+# 注意：局部变量不能叫 $currentCsv —— PowerShell 变量名不区分大小写，会与 [string]$CurrentCsv
+# 参数冲突并被强制转成字符串，从而丢掉 Read-BenchmarkCsvFile 返回对象的 Header/Rows。
+$currentData = Read-BenchmarkCsvFile -Path $CurrentCsv
+if ($RequireOwnedRowColumns) {
+    # 当前侧必须携带 owned-row 计数列；旧格式日志缺列要显式报 schema mismatch，不能静默当 0。
+    Assert-BenchmarkCsvSchema -Csv $currentData -RequiredColumns @('inserted_owned_row_count', 'normalized_owned_row_count')
+}
+
 $results = @(Invoke-BenchmarkCompare -BaselinePath $BaselineCsv -CurrentPath $CurrentCsv -ScenarioFilter $ScenarioId)
 $failed = @($results | Where-Object { -not $_.Passed })
+
+$ownedRowGate = $null
+if ($RequireOwnedRowColumns) {
+    $ownedRowGate = Test-OwnedRowGates -Rows $currentData.Rows -ScenarioFilter $ScenarioId `
+        -ExpectedInserted $ExpectedInsertedOwnedRows -ExpectedNormalized $ExpectedNormalizedOwnedRows
+}
 
 foreach ($result in $results) {
     Write-Host "== $($result.Label) =="
@@ -264,9 +413,25 @@ foreach ($result in $results) {
     }
 }
 
+if ($null -ne $ownedRowGate) {
+    Write-Host "== owned-row gates =="
+    foreach ($line in $ownedRowGate.Reports) {
+        Write-Host "  OK  $line"
+    }
+    foreach ($line in $ownedRowGate.Failures) {
+        Write-Host "  FAIL  $line"
+    }
+}
+
 if ($failed.Length -gt 0) {
     Write-Host ""
     Write-Host "Benchmark compare FAILED ($($failed.Length) scenario(s))."
+    exit 1
+}
+
+if ($null -ne $ownedRowGate -and -not $ownedRowGate.Passed) {
+    Write-Host ""
+    Write-Host "Benchmark compare FAILED (owned-row gates)."
     exit 1
 }
 

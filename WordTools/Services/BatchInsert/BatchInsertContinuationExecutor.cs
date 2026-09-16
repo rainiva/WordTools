@@ -115,6 +115,13 @@ namespace WordTools.Services
                     ? BatchInsertNewRowShape.NormalizedOwnedRow
                     : BatchInsertNewRowShape.InheritedMatch;
 
+                // 计数只来自真实插行结果的 OwnedRowIndices，绝不从 NewRowShape 字符串反推。
+                context.InsertedOwnedRowCount += shapeResult.OwnedRowIndices.Count;
+                if (shapeResult.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow)
+                {
+                    context.NormalizedOwnedRowCount += shapeResult.OwnedRowIndices.Count;
+                }
+
                 // 4) 应用行格式模板：只复制允许的格式属性，不继承相邻行的内容或格式。
                 if (!ApplyRowTemplates(
                     table, plan, insertionPoint, imageRowTemplate, descriptionRowTemplate, out error))

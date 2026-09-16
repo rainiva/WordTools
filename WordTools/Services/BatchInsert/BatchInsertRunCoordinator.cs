@@ -158,7 +158,9 @@ namespace WordTools.Services
                 {
                     // 接续模式与普通模式是两条独立策略：接续只按纯计划器的坐标写入，
                     // 不搜索「下一个可覆盖行」，不写新的 N/A，取消或异常整次回滚。
-                    RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError, audit);
+                    // 接续共享同一份诊断与上下文引用，benchmark 日志才能带上接续的
+                    // 成功数、AddPicture 计数与 owned-row 恢复计数（Task 7）。
+                    RunContinuation(request, target, tbl, startRow, target.ColumnIndex, sw, sourcePath, ref benchmarkStatus, ref benchmarkError, audit, insertionDiagnostics, ref executionContext);
                     return;
                 }
 
@@ -579,6 +581,8 @@ namespace WordTools.Services
                     ImagesPerRow = options.ImagesPerRow,
                     ColumnPolicy = audit.ColumnPolicy,
                     SkippedClearNumbering = skippedClear,
+                    InsertedOwnedRowCount = executionContext?.InsertedOwnedRowCount ?? 0,
+                    NormalizedOwnedRowCount = executionContext?.NormalizedOwnedRowCount ?? 0,
                     ErrorMessage = benchmarkError
                 });
 
@@ -604,10 +608,12 @@ namespace WordTools.Services
             string sourcePath,
             ref string benchmarkStatus,
             ref string benchmarkError,
-            RunAuditState audit)
+            RunAuditState audit,
+            InsertionPerformanceDiagnostics sharedDiagnostics,
+            ref BatchInsertContext executionContext)
         {
             var options = request.Options;
-            var batchContext = new ImageInsertionBatchContext(new InsertionPerformanceDiagnostics());
+            var batchContext = new ImageInsertionBatchContext(sharedDiagnostics);
 
             // 接续不修改列宽，但列形仍然必须严格校验：否则切换模式就能绕过新边界
             // （计划 G2-01）。校验由共用的准备服务在 Planner 之前完成。
@@ -681,7 +687,7 @@ namespace WordTools.Services
                 default: alignment = WdParagraphAlignment.wdAlignParagraphCenter; break;
             }
 
-            var executionContext = new BatchInsertContext(
+            executionContext = new BatchInsertContext(
                 request,
                 table,
                 target.Document,

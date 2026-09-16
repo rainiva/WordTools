@@ -13,13 +13,18 @@ $script:BenchmarkCsvHeader = @(
     'overwrite_clear_count', 'add_picture_ms', 'add_picture_count', 'cell_validation_ms',
     'cell_validation_count', 'picture_sizing_ms', 'picture_sizing_count', 'progress_ui_ms',
     'progress_ui_count', 'description_write_ms', 'description_write_count',
-    'skipped_clear_numbering', 'error_message'
+    'skipped_clear_numbering', 'inserted_owned_row_count', 'normalized_owned_row_count',
+    'error_message'
 )
 
 $script:BenchmarkScenarioMap = @{
     'PERF-01' = @{ RunMode = 'SelectedFiles'; TotalFiles = 4 }
     'PERF-02' = @{ RunMode = 'Folder'; TotalFiles = 5 }
     'PERF-03' = @{ RunMode = 'SelectedFiles'; TotalFiles = 50 }
+    # 当前发布边界的三场景：只允许显式 scenario_id 匹配，禁止靠 run_mode + total_files 反推。
+    'PERF-NCOL-2' = @{ ExplicitOnly = $true }
+    'PERF-NCOL-4' = @{ ExplicitOnly = $true }
+    'PERF-CONT-MERGED-NEW-ROW' = @{ ExplicitOnly = $true }
 }
 
 $script:BenchmarkRatioMetrics = @(
@@ -140,6 +145,21 @@ function Read-BenchmarkCsvFile {
     }
 }
 
+# 旧格式日志缺列时必须显式报 schema mismatch，绝不静默当 0（Task 7）。
+function Assert-BenchmarkCsvSchema {
+    param(
+        [Parameter(Mandatory = $true)]
+        [PSCustomObject]$Csv,
+        [Parameter(Mandatory = $true)]
+        [string[]]$RequiredColumns
+    )
+
+    $missing = @($RequiredColumns | Where-Object { $Csv.Header -notcontains $_ })
+    if ($missing.Length -gt 0) {
+        throw ("Benchmark CSV schema mismatch: {0} is missing required column(s): {1}" -f $Csv.Path, ($missing -join ', '))
+    }
+}
+
 function Get-NumericOrNull {
     param(
         [AllowNull()]
@@ -206,6 +226,9 @@ function Select-BenchmarkRows {
 
             $map = $script:BenchmarkScenarioMap[$ScenarioId]
             if ($null -eq $map) { return $false }
+            # ExplicitOnly 场景（PERF-NCOL-2 / PERF-NCOL-4 / PERF-CONT-MERGED-NEW-ROW）
+            # 不允许回退到 run_mode + total_files 猜测：行必须自带 scenario_id。
+            if ($map.ContainsKey('ExplicitOnly') -and $map.ExplicitOnly) { return $false }
             return ([string]$_.run_mode -eq $map.RunMode -and (Get-IntOrNull $_.total_files) -eq $map.TotalFiles)
         }
 

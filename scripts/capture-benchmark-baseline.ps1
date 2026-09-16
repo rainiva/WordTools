@@ -8,10 +8,12 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputCsv,
 
-    [ValidateSet('PERF-01', 'PERF-02', 'PERF-03', 'All')]
+    [ValidateSet('PERF-01', 'PERF-02', 'PERF-03', 'PERF-NCOL-2', 'PERF-NCOL-4', 'PERF-CONT-MERGED-NEW-ROW', 'All')]
     [string]$ScenarioId = 'All',
 
     [int]$RunsPerScenario = 3,
+
+    [switch]$RequireOwnedRowColumns,
 
     [switch]$Force
 )
@@ -29,7 +31,8 @@ function Get-ScenarioIdsToCapture {
         return ,@($Filter)
     }
 
-    return ,@('PERF-01', 'PERF-02')
+    # 当前发布边界的默认三场景：显式 scenario_id 匹配，旧 PERF-01/02 需点名指定。
+    return ,@('PERF-NCOL-2', 'PERF-NCOL-4', 'PERF-CONT-MERGED-NEW-ROW')
 }
 
 function Build-MedianBenchmarkRow {
@@ -64,7 +67,7 @@ function Build-MedianBenchmarkRow {
         }
     }
 
-    $countColumns = @('total_files', 'processed_count', 'success_count', 'fail_count', 'merged_cell_count', 'cell_availability_count', 'floating_shape_lookup_count', 'overwrite_clear_count', 'add_picture_count', 'cell_validation_count', 'picture_sizing_count', 'progress_ui_count', 'description_write_count', 'number_alignment', 'number_position')
+    $countColumns = @('total_files', 'processed_count', 'success_count', 'fail_count', 'merged_cell_count', 'cell_availability_count', 'floating_shape_lookup_count', 'overwrite_clear_count', 'add_picture_count', 'cell_validation_count', 'picture_sizing_count', 'progress_ui_count', 'description_write_count', 'number_alignment', 'number_position', 'inserted_owned_row_count', 'normalized_owned_row_count')
     foreach ($column in $countColumns) {
         $values = @(
             foreach ($row in $Rows) {
@@ -92,6 +95,11 @@ if ((Test-Path -LiteralPath $OutputCsv) -and -not $Force) {
 }
 
 $source = Read-BenchmarkCsvFile -Path $SourceCsv
+# 旧格式日志没有 owned-row 计数列：要求计数时必须显式报 schema mismatch，绝不静默当 0。
+if ($RequireOwnedRowColumns) {
+    Assert-BenchmarkCsvSchema -Csv $source -RequiredColumns @('inserted_owned_row_count', 'normalized_owned_row_count')
+}
+
 $scenarioIds = Get-ScenarioIdsToCapture -Filter $ScenarioId
 $outputRows = New-Object System.Collections.Generic.List[hashtable]
 
@@ -101,7 +109,17 @@ foreach ($scenario in $scenarioIds) {
         throw "Unknown scenario mapping: $scenario"
     }
 
-    $matches = Select-BenchmarkRows -Rows $source.Rows -RunMode $map.RunMode -TotalFiles $map.TotalFiles -ScenarioId $scenario
+    # ExplicitOnly 场景（PERF-NCOL-2 / PERF-NCOL-4 / PERF-CONT-MERGED-NEW-ROW）只按显式
+    # scenario_id 匹配：严格模式下 $map 里根本没有 RunMode / TotalFiles 两个键。
+    if ($map.ContainsKey('ExplicitOnly') -and $map.ExplicitOnly) {
+        $matches = Select-BenchmarkRows -Rows $source.Rows -ScenarioId $scenario
+        $matchLabel = "scenario_id=$scenario"
+    }
+    else {
+        $matches = Select-BenchmarkRows -Rows $source.Rows -RunMode $map.RunMode -TotalFiles $map.TotalFiles -ScenarioId $scenario
+        $matchLabel = "run_mode=$($map.RunMode), total_files=$($map.TotalFiles)"
+    }
+
     if ($matches.Length -lt $RunsPerScenario) {
         Write-Warning ("{0}: only {1} eligible row(s), need {2}. Using all available." -f $scenario, $matches.Length, $RunsPerScenario)
     }
@@ -109,12 +127,12 @@ foreach ($scenario in $scenarioIds) {
     $selected = @($matches | Select-Object -Last $RunsPerScenario)
 
     if ($selected.Length -eq 0) {
-        Write-Error "No eligible Completed rows for $scenario (run_mode=$($map.RunMode), total_files=$($map.TotalFiles))."
+        Write-Error "No eligible Completed rows for $scenario ($matchLabel)."
         exit 1
     }
 
     $outputRows.Add((Build-MedianBenchmarkRow -Scenario $scenario -Rows $selected)) | Out-Null
-    Write-Host ("Captured {0}: {1} run(s) -> median row (run_mode={2}, total_files={3})" -f $scenario, $selected.Length, $map.RunMode, $map.TotalFiles)
+    Write-Host ("Captured {0}: {1} run(s) -> median row ({2})" -f $scenario, $selected.Length, $matchLabel)
 }
 
 Write-BenchmarkCsvFile -Path $OutputCsv -Rows $outputRows.ToArray() -IncludeScenarioId

@@ -169,6 +169,13 @@ namespace WordTools.Services
             context.NewRowShape = result.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow
                 ? BatchInsertNewRowShape.NormalizedOwnedRow
                 : BatchInsertNewRowShape.InheritedMatch;
+            // 计数只来自真实插行结果的 OwnedRowIndices，绝不从 NewRowShape 字符串反推。
+            context.InsertedOwnedRowCount += result.OwnedRowIndices.Count;
+            if (result.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow)
+            {
+                context.NormalizedOwnedRowCount += result.OwnedRowIndices.Count;
+            }
+
             return true;
         }
 

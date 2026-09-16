@@ -74,6 +74,16 @@ namespace WordTools.Services
         /// 由真正插行的执行器写入，协调器只负责带进审计结论。
         /// </summary>
         public string NewRowShape { get; set; } = BatchInsertNewRowShape.NotNeeded;
+
+        /// <summary>
+        /// 本次运行实际插入的「操作自有新行」数（<c>TryInsertRowsWithShape</c> 的
+        /// <c>OwnedRowIndices</c> 累加）。失败回滚不重置该计数；读取方必须结合
+        /// benchmark 状态列把回滚/失败样本排除在性能统计之外。
+        /// </summary>
+        public int InsertedOwnedRowCount { get; set; }
+
+        /// <summary>其中处置为 <c>NormalizedOwnedRow</c>（Split 恢复）的行数。</summary>
+        public int NormalizedOwnedRowCount { get; set; }
         public string RunMode { get; }
         public string SourcePath { get; }
         public int TotalFiles { get; }
