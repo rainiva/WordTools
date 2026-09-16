@@ -96,6 +96,12 @@ BATCH_STANDARD: frozenset[str] = frozenset(
         "AC-COLUMN-STRICT-GUARD",
         "AC-SCAN-READONLY",
         "AC-TARGET-DRIFT",
+        # 发布阻断修复计划 Task 5 建立、Task 8 收紧：四个生产 DLL 严格列校验与
+        # 「操作自有新行」用例必须真正进入 standard 档，不得再以 TSG 结构闸门做等价覆盖。
+        "AC-COLUMN-MISMATCH-LOW-CONT",
+        "AC-COLUMN-UNDETERMINED-CONT",
+        "AC-NEW-ROW-AFTER-MERGED",
+        "AC-NEW-ROW-NO-TEMPLATE",
     }
 )
 
