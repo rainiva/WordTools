@@ -1046,49 +1046,67 @@ public void Continuation_with_description_inserts_default_description_row_when_m
 }
 ```
 
-- [ ] **Step 2: 计划插入缺失描述行**
+- [x] **Step 2: 计划插入缺失描述行**
 
-若 `targetRow + 1` 是兼容描述行，继续复用；否则在 `targetRow + 1` 前插入一条 DescriptionRow，并将原下游整体下移。描述写坐标和后续图片行坐标必须考虑这一行偏移。
+  证据（提交 `bab6dcf`）：`BatchInsertPlanner.CreateContinuationPlan` 不再因缺少描述行拒绝，
+  改为 `ResolveDescriptionRowDisposition(imageRow, candidateRow, startColumn, columns)`
+  （`ContinuationDescriptionRowDisposition` 枚举定义在 `BatchInsertPlanner.cs`）：
+  - 候选行不存在 / 列数不可读 → `InsertDefault`；
+  - 候选行任一列是图片、合并、Unreadable 或受保护对象 → `InsertDefault`；
+  - `startColumn..ImagesPerRow` 任一格非空 → `InsertDefault`；
+  - `1..startColumn-1` 有内容但图片行同列没有图片 → `InsertDefault`；
+  - 其余（本次写入列全空、前置列不会错位） → `ReuseCompatible`。
 
-“兼容描述行”不能继续使用当前“没有图片或受保护对象就算描述行”的宽松判断。固定规则为：
+  `InsertDefault` 时把 `DescriptionRow` 作为批次第一个动作插在 `targetRow + 1`，
+  后续新图片行坐标整体加一（`rowOffset`），插入点前移到 `targetRow + 1`。
+  回归用例 `Continuation_inserts_default_row_when_the_next_row_holds_downstream_text`
+  覆盖「下一行仅第 1 列有普通下游文字」的情形：计划成功、存在 `DescriptionRow@5`、
+  原文字所在行不再被写入、新增图片行落在第 6 行、其描述行落在第 7 行。
 
-```csharp
-internal enum ContinuationDescriptionRowDisposition
-{
-    ReuseCompatible,
-    InsertDefault
-}
-```
+  “兼容描述行”不能继续使用当前“没有图片或受保护对象就算描述行”的宽松判断。固定规则为：
 
-- 候选行含图片、合并、Unreadable 或受保护对象：`InsertDefault`。
-- 本次将写入的 `startColumn..ImagesPerRow` 任一格已有文本、域或 N/A：`InsertDefault`，避免覆盖下游内容。
-- `1..startColumn-1` 只允许空白，或与图片行同列已有图片相对应的描述/编号。
-- 候选行全部为空时允许 `ReuseCompatible`，因为不会覆盖用户内容。
+  ```csharp
+  internal enum ContinuationDescriptionRowDisposition
+  {
+      ReuseCompatible,
+      InsertDefault
+  }
+  ```
 
-增加以下回归：图片行下一行仅第 1 列有普通下游文字、但第 1 列图片行没有图片时，必须 `InsertDefault`，原文字整体下移且保持不变。
+  - 候选行含图片、合并、Unreadable 或受保护对象：`InsertDefault`。
+  - 本次将写入的 `startColumn..ImagesPerRow` 任一格已有文本、域或 N/A：`InsertDefault`，避免覆盖下游内容。
+  - `1..startColumn-1` 只允许空白，或与图片行同列已有图片相对应的描述/编号。
+  - 候选行全部为空时允许 `ReuseCompatible`，因为不会覆盖用户内容。
 
-- [ ] **Step 3: 定义默认描述格式**
+  增加以下回归：图片行下一行仅第 1 列有普通下游文字、但第 1 列图片行没有图片时，必须 `InsertDefault`，原文字整体下移且保持不变。
 
-```csharp
-internal static TableRowFormatSnapshot CreateDefaultDescription(
-    TableRowFormatSnapshot imageTemplate)
-{
-    if (imageTemplate == null || !imageTemplate.Captured)
-        return NotCaptured();
+- [x] **Step 3: 定义默认描述格式**
 
-    return Create(
-        0f,
-        WdRowHeightRule.wdRowHeightAuto,
-        imageTemplate.TopPadding,
-        imageTemplate.BottomPadding,
-        imageTemplate.LeftPadding,
-        imageTemplate.RightPadding,
-        WdParagraphAlignment.wdAlignParagraphCenter,
-        imageTemplate.ShadingColor);
-}
-```
+  证据（提交 `bab6dcf`）：`WordTools/Services/Tables/TableRowFormatSnapshot.cs`
+  新增 `CreateDefaultDescription(TableRowFormatSnapshot imageTemplate)`，与计划片段逐字段一致：
+  模板未捕获时返回 `NotCaptured()`；否则复用边距与底纹，行高 `0f` + `wdRowHeightAuto`、
+  水平居中。真实 Word 用例 `AC-CONT-DESC-DEFAULT` 复核了 `centered=true`、`auto_height=true`。
 
-该快照只复用安全的边距/底纹；描述行固定自动高度和水平居中，不复制标题、文本、域或受保护对象。
+  ```csharp
+  internal static TableRowFormatSnapshot CreateDefaultDescription(
+      TableRowFormatSnapshot imageTemplate)
+  {
+      if (imageTemplate == null || !imageTemplate.Captured)
+          return NotCaptured();
+
+      return Create(
+          0f,
+          WdRowHeightRule.wdRowHeightAuto,
+          imageTemplate.TopPadding,
+          imageTemplate.BottomPadding,
+          imageTemplate.LeftPadding,
+          imageTemplate.RightPadding,
+          WdParagraphAlignment.wdAlignParagraphCenter,
+          imageTemplate.ShadingColor);
+  }
+  ```
+
+  该快照只复用安全的边距/底纹；描述行固定自动高度和水平居中，不复制标题、文本、域或受保护对象。
 
 - [x] **Step 4: 执行器选择模板**
 
