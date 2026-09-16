@@ -127,6 +127,32 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void ResolveFormPreset_column_mismatch_is_normal_mode_with_four_per_row()
+        {
+            // 列数不匹配终止提示用例：普通模式 + 每行 4 张，
+            // 2 列目标行必然在写前被列数校验终止。
+            var preset = InsertPhotosAutomationGate.ResolveFormPreset("AC-UI-COLUMN-MISMATCH");
+            Assert.False(preset.ContinueFromCursor);
+            Assert.Equal(4, preset.ImagesPerRow);
+            Assert.False(preset.NeedDescription);
+            Assert.False(preset.NeedAutoNumbering);
+        }
+
+        [Fact]
+        public void ResolveFormPreset_new_row_after_merged_continues_with_description()
+        {
+            // 合并尾行后的新增行用例：接续 + 每行 4 张 + 文件名描述，
+            // 与 headless AC-NEW-ROW-AFTER-MERGED 的选项一致。
+            var preset = InsertPhotosAutomationGate.ResolveFormPreset("AC-UI-NEW-ROW-AFTER-MERGED");
+            Assert.True(preset.ContinueFromCursor);
+            Assert.Equal(4, preset.ImagesPerRow);
+            Assert.True(preset.NeedDescription);
+            Assert.True(preset.UseFileNameAsDescription);
+            Assert.False(preset.UseFolderNameAsDescription);
+            Assert.False(preset.NeedAutoNumbering);
+        }
+
+        [Fact]
         public void GetCaseId_reads_from_config_file_when_env_points_to_file()
         {
             var configPath = Path.Combine(Path.GetTempPath(), "wordtools-gate-test-" + Guid.NewGuid().ToString("N") + ".json");

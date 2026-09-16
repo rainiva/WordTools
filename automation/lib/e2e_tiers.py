@@ -23,7 +23,11 @@ UI_FLUI_STANDARD: frozenset[str] = frozenset({"AC-UI-B05"})
 # （direct/headless 层不弹确认框），因此单独成组，不进入 direct tier。
 # 2026-09-16：AC-UI-COLUMN-EXPAND 随「自动扩列」能力删除，不再注册；
 # 3 秒门禁由 AC-UI-CONT-2（接续需要插行）继续覆盖。
-UI_RISK_FLAUI: frozenset[str] = frozenset({"AC-UI-CONT-2"})
+# Task 6：AC-UI-NEW-ROW-AFTER-MERGED 是第二条 3 秒门禁用例（合并尾行后的新增行）；
+# AC-UI-COLUMN-MISMATCH 证明列数不匹配只有终止提示、没有任何绕过入口。
+UI_RISK_FLAUI: frozenset[str] = frozenset(
+    {"AC-UI-CONT-2", "AC-UI-COLUMN-MISMATCH", "AC-UI-NEW-ROW-AFTER-MERGED"}
+)
 
 # 在 smoke 基础上 + 各参数变体（均 ≤4 张/次，或根目录少量）
 UI_STANDARD: frozenset[str] = UI_SMOKE | frozenset(

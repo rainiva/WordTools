@@ -1007,6 +1007,22 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
         base["details"].extend(failures)
         return base
 
+    if case_id == "AC-UI-COLUMN-MISMATCH":
+        # Task 6 Step 1：2 列目标行 + 每行 4 张 → 写前终止的人话提示。
+        # 必须没有继续按钮、没有风险确认框、没有强制 3 秒等待，且文档完整指纹不变。
+        failures = _ui_column_mismatch_failures(result)
+        base["pass"] = not failures
+        base["details"].extend(failures)
+        return base
+
+    if case_id == "AC-UI-NEW-ROW-AFTER-MERGED":
+        # Task 6 Step 2：普通 4 列模板行 + 合并尾行，接续触发新增行。
+        # 3 秒门禁与 AC-UI-CONT-2 同一把尺；另断言风险正文语义与最终行列形。
+        failures = _ui_new_row_after_merged_failures(result)
+        base["pass"] = not failures
+        base["details"].extend(failures)
+        return base
+
     handlers = {
         "AC-UI-B03": _eval_ui_b03,
         "AC-UI-B04": _eval_ui_count_only,
@@ -1075,8 +1091,8 @@ def _as_int(value: Any) -> int:
         return -1
 
 
-def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:
-    """AC-UI-CONT-2：真实 FlaUI 高风险确认倒计时门禁的逐项断言。"""
+def _ui_risk_gate_failures(result: dict[str, Any]) -> list[str]:
+    """真实 FlaUI 高风险确认倒计时门禁的共用断言（AC-UI-CONT-2 / AC-UI-NEW-ROW-AFTER-MERGED）。"""
     failures: list[str] = []
 
     def require(condition: bool, message: str) -> None:
@@ -1178,8 +1194,18 @@ def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:
     require(result.get("risk_confirm_secondary_enabled") is True, "secondary button was disabled")
     require(result.get("risk_confirm_clicked") is True, "primary button was never clicked")
     require(result.get("risk_dialog_dismissed") is True, "risk dialog did not close after confirmation")
+    return failures
 
-    # 6) 真实窗体状态回读 + 实际执行结果。
+
+def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:
+    """AC-UI-CONT-2：共用 3 秒门禁 + 本用例的窗体回读与执行结果。"""
+    failures = _ui_risk_gate_failures(result)
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    # 真实窗体状态回读 + 实际执行结果。
     require(
         str(result.get("peek_images_per_row") or "") == "2",
         f"form state echo did not report images_per_row=2: {result.get('peek_images_per_row')!r}",
@@ -1198,6 +1224,165 @@ def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:
     require(
         rows_after == rows_before + 1,
         f"expected exactly one inserted image row: {rows_before} -> {rows_after}",
+    )
+    return failures
+
+
+# 列数不匹配终止提示必须同时说清：发生了什么、为什么停止、下一步做什么、文档未被修改。
+# 生产文案里「每行图片数」带引号（“每行图片数”设置为 4），因此分开断言。
+_UI_MISMATCH_REQUIRED_FRAGMENTS = (
+    "当前图片行有 2 列",
+    "每行图片数",
+    "设置为 4",
+    "程序不会自动修改表格列数",
+    "文档未被修改",
+    "请先调整表格或修改",
+    "然后重试",
+)
+
+# 合并尾行后新增行的风险正文（BuildBodyText 接续分支）必须明确的三件事。
+_UI_NEW_ROW_BODY_FRAGMENTS = (
+    "需要在当前表格中新增图片行",
+    "按当前普通图片行的列数和宽度创建",
+    "将停止并恢复文档",
+)
+
+
+def _ui_column_mismatch_failures(result: dict[str, Any]) -> list[str]:
+    """AC-UI-COLUMN-MISMATCH：列数不匹配的写前终止提示，逐项断言。"""
+    failures: list[str] = []
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    require(
+        str(result.get("execution_mode") or "") == "flaui",
+        f"execution_mode must be flaui (real user path), got {result.get('execution_mode')!r}",
+    )
+    require(bool(result.get("form_clicked")), "insert photos form action button was never clicked")
+    require(result.get("mismatch_prompt_seen") is True, "the column-mismatch prompt was never observed")
+
+    # 提示正文：宿主断言之外，期望层独立扫描原文（双保险）。
+    text = str(result.get("mismatch_prompt_text") or result.get("warning_dialog_text") or "")
+    for fragment in _UI_MISMATCH_REQUIRED_FRAGMENTS:
+        require(fragment in text, f"mismatch prompt is missing fragment {fragment!r}: {text!r}")
+
+    # 没有继续入口：正文区的操作按钮只能有一个「确定」。
+    # （标题栏的「关闭」(X) 是窗口铬件，由宿主单独归入 mismatch_prompt_button_names 原始清单。）
+    action_buttons = [str(name) for name in (result.get("mismatch_prompt_action_button_names") or [])]
+    require(
+        action_buttons == ["确定"],
+        f"mismatch prompt must expose exactly one OK action button and no continue entry, "
+        f"got {action_buttons!r}",
+    )
+    require(
+        result.get("mismatch_single_ok_button") is True,
+        "host did not confirm the single-OK-button shape of the mismatch prompt",
+    )
+
+    # 不得出现高风险确认框（那是唯一可能携带倒计时/继续入口的对话框）。
+    require(
+        result.get("mismatch_risk_dialog_seen") is not True
+        and result.get("risk_dialog_seen") is not True,
+        "a risk confirmation dialog appeared for a pure column mismatch (bypass entry)",
+    )
+
+    # 「没有强制 3 秒等待」由结构证据证明：唯一出现的对话框是没有倒计时的普通提示。
+    # mismatch_prompt_wait_ms 只作记录（它量的是 COM 往返耗时，不是程序设定的延迟），
+    # 但证据必须真的被采集过。
+    wait_ms = _as_int(result.get("mismatch_prompt_wait_ms"))
+    require(wait_ms >= 0, "mismatch prompt wait time was not captured")
+
+    # 文档零修改：行、列、图片数与完整语义指纹都不变。
+    require(
+        result.get("document_unchanged") is True
+        and bool(str(result.get("document_fingerprint_before") or ""))
+        and str(result.get("document_fingerprint_before") or "")
+        == str(result.get("document_fingerprint_after") or ""),
+        "document fingerprint changed or is missing across the rejected run",
+    )
+    require(
+        _as_int(result.get("inline_shape_count")) == 0,
+        f"expected zero inline shapes after the rejection, got {result.get('inline_shape_count')!r}",
+    )
+    require(
+        _as_int(result.get("table_row_count")) == _as_int(result.get("table_row_count_before")),
+        f"table rows changed: {result.get('table_row_count_before')!r} -> {result.get('table_row_count')!r}",
+    )
+    require(
+        _as_int(result.get("table_column_count_before")) == 2
+        and _as_int(result.get("table_column_count_after")) == 2,
+        f"table columns changed: {result.get('table_column_count_before')!r} -> "
+        f"{result.get('table_column_count_after')!r}",
+    )
+
+    # 真实窗体状态回读：每行图片数确实为 4、未勾选接续。
+    require(
+        str(result.get("peek_images_per_row") or "") == "4",
+        f"form state echo did not report images_per_row=4: {result.get('peek_images_per_row')!r}",
+    )
+    require(
+        result.get("peek_continue_from_cursor") is not True,
+        "form state echo reported continue_from_cursor=true for a normal-mode mismatch case",
+    )
+    return failures
+
+
+def _ui_new_row_after_merged_failures(result: dict[str, Any]) -> list[str]:
+    """AC-UI-NEW-ROW-AFTER-MERGED：3 秒门禁 + 新行风险正文 + 最终行列形。"""
+    failures = _ui_risk_gate_failures(result)
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    # 风险正文必须明确说明：新增图片行、按普通图片行列数和宽度创建、失败会恢复。
+    body = str(result.get("risk_dialog_body_text") or "")
+    for fragment in _UI_NEW_ROW_BODY_FRAGMENTS:
+        require(fragment in body, f"risk dialog body is missing fragment {fragment!r}: {body!r}")
+
+    # 真实窗体状态回读：接续 + 每行 4 张。
+    require(
+        str(result.get("peek_images_per_row") or "") == "4",
+        f"form state echo did not report images_per_row=4: {result.get('peek_images_per_row')!r}",
+    )
+    require(
+        result.get("peek_continue_from_cursor") is True,
+        "form state echo did not report continue_from_cursor=true",
+    )
+
+    # 执行结果：预置 1 张 + 本次 5 张；夹具 2 行 + 新增 3 行。
+    inline_shape_count = _as_int(result.get("inline_shape_count"))
+    require(
+        inline_shape_count == 6,
+        f"expected 6 inline shapes (1 pre-existing + 5 continued), got {inline_shape_count}",
+    )
+    rows_before = _as_int(result.get("table_row_count_before"))
+    rows_after = _as_int(result.get("table_row_count"))
+    require(rows_before == 2, f"fixture must start with exactly 2 rows, got {rows_before}")
+    require(
+        rows_after == 5,
+        f"expected exactly 3 inserted rows after the merged-row continuation: {rows_before} -> {rows_after}",
+    )
+
+    # 最终行列形：3 个新增行各 4 格，合并尾行与模板行原样保留，整表列数不变。
+    cell_counts = [int(c) for c in (result.get("new_row_cell_counts") or [])]
+    require(
+        cell_counts == [4, 4, 4],
+        f"every inserted row must be created with the template row's 4 cells, got {cell_counts!r}",
+    )
+    require(
+        result.get("merged_row_preserved") is True,
+        "the merged trailing row was not preserved as the last row",
+    )
+    require(
+        result.get("template_row_preserved") is True,
+        "the normal template image row was not preserved",
+    )
+    require(
+        _as_int(result.get("table_column_count_after")) == 4,
+        f"table column count changed: {result.get('table_column_count_after')!r}",
     )
     return failures
 

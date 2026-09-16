@@ -183,6 +183,39 @@ namespace WordTools.Services
                         ContinueFromCursor = false,
                     };
 
+                case "AC-UI-NEW-ROW-AFTER-MERGED":
+
+                    // 普通 4 列模板行 + 合并尾行（发布阻断修复计划 Task 6 Step 2）：
+                    // 接续从第 2 列放 5 张，必然新增图片行与描述行，
+                    // 用于真实 FlaUI 验证新行风险确认与最终行列形。
+                    return new InsertPhotosAutomationFormPreset
+                    {
+                        UseFileNameAsDescription = true,
+                        UseFolderNameAsDescription = false,
+                        NeedDescription = true,
+                        NeedAutoNumbering = false,
+                        IncludeRootImages = true,
+                        IncludeSubFolderImages = true,
+                        ImagesPerRow = 4,
+                        ContinueFromCursor = true,
+                    };
+
+                case "AC-UI-COLUMN-MISMATCH":
+
+                    // 2 列目标行 + 每行 4 张（发布阻断修复计划 Task 6 Step 1）：
+                    // 列数校验必须在写前终止，只弹不可继续的人话提示。
+                    return new InsertPhotosAutomationFormPreset
+                    {
+                        UseFileNameAsDescription = false,
+                        UseFolderNameAsDescription = false,
+                        NeedDescription = false,
+                        NeedAutoNumbering = false,
+                        IncludeRootImages = true,
+                        IncludeSubFolderImages = true,
+                        ImagesPerRow = 4,
+                        ContinueFromCursor = false,
+                    };
+
                 default:
 
                     return FilenamePreset();

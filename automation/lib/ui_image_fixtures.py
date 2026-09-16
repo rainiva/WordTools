@@ -89,6 +89,12 @@ def expected_ui_case_count(case_id: str, root: Path) -> int:
     if case_id == "AC-UI-CONT-2":
         # 接续用例：第 1 列预置 1 张，本次再插入 2 张。
         return 2
+    if case_id == "AC-UI-COLUMN-MISMATCH":
+        # 列数不匹配写前终止：1 张图片足以触发校验，期望写入 0 张。
+        return 1
+    if case_id == "AC-UI-NEW-ROW-AFTER-MERGED":
+        # 普通 4 列模板行 + 合并尾行：本次接续插入 5 张（另有 1 张预置）。
+        return 5
     if case_id == "AC-CFG-01":
         return count_for_scope(root, include_root=True, include_subfolders=False)
     if case_id == "AC-UI-B07":
