@@ -28,6 +28,9 @@ namespace WordTools.Services
         public long DescriptionWriteMs { get; private set; }
         public int DescriptionWriteCount { get; private set; }
 
+        /// <summary>计划执行阶段实际新增的表格列数（Task 3.2 Step 6 的硬性核对项）。</summary>
+        public int ColumnAddCount { get; private set; }
+
         public void RecordCellAvailabilityCheck(long elapsedMs)
         {
             CellAvailabilityMs += Normalize(elapsedMs);
@@ -76,6 +79,17 @@ namespace WordTools.Services
             DescriptionWriteCount++;
         }
 
+        /// <summary>记录一次计划加列动作实际新增的列数。</summary>
+        public void RecordColumnAdd(int addedColumns)
+        {
+            if (addedColumns <= 0)
+            {
+                return;
+            }
+
+            ColumnAddCount += addedColumns;
+        }
+
         public string BuildDetailedLog()
         {
             var sb = new StringBuilder();
@@ -86,7 +100,8 @@ namespace WordTools.Services
             sb.AppendLine(BuildLine("Cell validation", CellValidationMs, CellValidationCount));
             sb.AppendLine(BuildLine("Picture sizing", PictureSizingMs, PictureSizingCount));
             sb.AppendLine(BuildLine("Progress UI", ProgressUiMs, ProgressUiCount));
-            sb.Append(BuildLine("描述/编号写入", DescriptionWriteMs, DescriptionWriteCount));
+            sb.AppendLine(BuildLine("描述/编号写入", DescriptionWriteMs, DescriptionWriteCount));
+            sb.Append(BuildLine("计划加列", 0, ColumnAddCount));
             return sb.ToString();
         }
 

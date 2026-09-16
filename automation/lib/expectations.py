@@ -895,6 +895,14 @@ def evaluate_batch_insert_ui_case(case_id: str, result: dict[str, Any]) -> dict[
 
     ui_flow_ok = ui_flow_ok and bool(result.get("progress_seen"))
 
+    if case_id == "AC-UI-COLUMN-EXPAND":
+        # Task 3.2 Step 5：真实 FlaUI 扩列门禁。
+        # 3 秒前禁用、未满 3 秒无法触发、状态等待后才可点击、正文列数正确、执行后 2→4。
+        failures = _ui_risk_expansion_failures(result)
+        base["pass"] = not failures
+        base["details"].extend(failures)
+        return base
+
     if case_id == "AC-UI-CONT-2":
         # 真实 FlaUI 高风险确认门禁：3 秒前台倒计时、未满 3 秒无法触发、
         # 失焦不计入，且必须走状态等待而不是固定 Sleep。
@@ -961,6 +969,82 @@ def _as_int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return -1
+
+
+def _ui_risk_expansion_failures(result: dict[str, Any]) -> list[str]:
+    """AC-UI-COLUMN-EXPAND：真实 FlaUI 扩列确认门禁的逐项断言。"""
+    failures: list[str] = []
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    require(
+        str(result.get("execution_mode") or "") == "flaui",
+        f"execution_mode must be flaui (real user path), got {result.get('execution_mode')!r}",
+    )
+    require(bool(result.get("risk_dialog_seen")), "risk confirmation dialog was never observed")
+    require(
+        not result.get("risk_confirm_error"),
+        f"risk confirmation flow reported an error: {result.get('risk_confirm_error')!r}",
+    )
+    require(
+        result.get("risk_confirm_watchdog_fired") is not True,
+        "risk watchdog fired: the FlaUI flow stalled on the modal dialog",
+    )
+    require(
+        result.get("risk_desktop_available") is not False,
+        "interactive desktop was unavailable (workstation locked): the foreground gate could not run",
+    )
+
+    # 1) 未满 3 秒前台时间：主按钮必须禁用，且此时尝试继续不得触发执行。
+    observed_ms = _as_int(result.get("risk_confirm_initial_observed_ms"))
+    require(
+        0 <= observed_ms < 3000,
+        f"initial observation was not made before 3s of focused time: {observed_ms}ms",
+    )
+    require(
+        result.get("risk_confirm_enabled_before_3s") is False,
+        "primary button was already enabled before 3s of focused time",
+    )
+    require(result.get("risk_confirm_premature_attempted") is True, "premature continue was not attempted")
+    require(result.get("risk_confirm_premature_blocked") is True, "premature continue was not blocked")
+
+    # 2) 状态等待（不是固定 Sleep）后才允许点击。
+    require(
+        result.get("risk_confirm_foreground_before_wait") is True,
+        "the confirmation dialog was not returned to the foreground before the state wait",
+    )
+    require(
+        result.get("risk_confirm_enabled_after_wait") is True,
+        "primary button never became enabled through a state wait",
+    )
+    require(
+        _as_int(result.get("risk_confirm_wait_polls")) >= 2,
+        "enabled state was not reached through a state wait",
+    )
+    require(result.get("risk_confirm_clicked") is True, "the confirm button was never clicked")
+    require(result.get("risk_dialog_dismissed") is True, "the risk dialog did not close after confirming")
+
+    # 3) 正文必须说明「表格将从 2 列增加到 4 列」。
+    body = str(result.get("risk_dialog_body_text") or "")
+    require("表格将从 2 列增加到 4 列" in body, f"dialog body lacked the column expansion text: {body!r}")
+
+    # 4) 执行后列数与图片数。
+    require(
+        _as_int(result.get("table_column_count_before")) == 2,
+        f"expected a 2-column fixture, got {result.get('table_column_count_before')!r}",
+    )
+    require(
+        _as_int(result.get("table_column_count_after")) == 4,
+        f"expected 4 columns after confirming expansion, got {result.get('table_column_count_after')!r}",
+    )
+    require(
+        _as_int(result.get("inline_shape_count")) == 4,
+        f"expected 4 inserted images, got {result.get('inline_shape_count')!r}",
+    )
+
+    return failures
 
 
 def _ui_risk_continuation_failures(result: dict[str, Any]) -> list[str]:

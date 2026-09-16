@@ -167,6 +167,22 @@ namespace WordTools.Services
                         ContinueFromCursor = true,
                     };
 
+                case "AC-UI-COLUMN-EXPAND":
+
+                    // 2 列表格 + 每行 4 张（Task 3.2 Step 5）：真实 FlaUI 路径下必须先弹出
+                    // 扩列确认，确认后从 2 列扩到 4 列并完成插入。
+                    return new InsertPhotosAutomationFormPreset
+                    {
+                        UseFileNameAsDescription = false,
+                        UseFolderNameAsDescription = false,
+                        NeedDescription = false,
+                        NeedAutoNumbering = false,
+                        IncludeRootImages = true,
+                        IncludeSubFolderImages = true,
+                        ImagesPerRow = 4,
+                        ContinueFromCursor = false,
+                    };
+
                 default:
 
                     return FilenamePreset();

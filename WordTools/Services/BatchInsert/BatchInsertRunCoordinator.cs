@@ -615,6 +615,9 @@ namespace WordTools.Services
                     ProgressUiCount = insertionDiagnostics.ProgressUiCount,
                     DescriptionWriteMs = insertionDiagnostics.DescriptionWriteMs,
                     DescriptionWriteCount = insertionDiagnostics.DescriptionWriteCount,
+                    ColumnAddCount = insertionDiagnostics.ColumnAddCount,
+                    ImagesPerRow = options.ImagesPerRow,
+                    ColumnPolicy = audit.ColumnPolicy,
                     SkippedClearNumbering = skippedClear,
                     ErrorMessage = benchmarkError
                 });

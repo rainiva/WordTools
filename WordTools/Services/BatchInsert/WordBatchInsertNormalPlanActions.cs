@@ -74,6 +74,13 @@ namespace WordTools.Services
                             return false;
                         }
 
+                        // 审计/性能：只记录计划真正应用的列增量，用于核对「没有隐式扩列」。
+                        if (result != null)
+                        {
+                            context.Diagnostics.RecordColumnAdd(
+                                result.AfterColumnCount - result.BeforeColumnCount);
+                        }
+
                         break;
                     }
 

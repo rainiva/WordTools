@@ -289,6 +289,35 @@ namespace BatchInsertUIE2E
 
 
 
+                case "AC-UI-COLUMN-EXPAND":
+
+                    if (images.Length < 4)
+
+                    {
+
+                        throw new InvalidOperationException("AC-UI-COLUMN-EXPAND requires at least 4 images.");
+
+                    }
+
+
+
+                    // Task 3.2 Step 5：2 列表格 + 每行 4 张，必须弹出扩列确认；
+                    // 确认后扩列到 4 列并插入 4 张图片。这里不做失焦验证（倒计时门禁已由
+                    // AC-UI-CONT-2 覆盖），只核对正文列数与最终列数。
+                    return BuildSelected(
+
+                        caseId,
+
+                        images.Take(4).ToArray(),
+
+                        4,
+
+                        TimeSpan.FromMinutes(6),
+
+                        handleRiskConfirmation: true);
+
+
+
                 default:
 
                     throw new NotSupportedException("Unsupported UI case: " + caseId);

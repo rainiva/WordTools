@@ -523,6 +523,7 @@ namespace BatchInsertUIE2E
                 doc.Activate();
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
                 payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
+                payload["table_column_count_before"] = GetTableColumnCount(doc);
 
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
@@ -1092,6 +1093,7 @@ namespace BatchInsertUIE2E
 
             payload["inline_shape_count"] = GetInlineShapeCount(doc);
             payload["table_row_count"] = DocumentAnalyzer.GetTableRowCount(doc);
+            payload["table_column_count_after"] = GetTableColumnCount(doc);
             payload["has_numbered_description"] = DocumentAnalyzer.HasNumberedDescription(doc);
             payload["has_subfolder_title"] = DocumentAnalyzer.HasAnySubfolderTitle(doc, plan.SubfolderTitleHints);
             payload["last_image_row_col2_text"] = DocumentAnalyzer.GetLastImageRowCol2Text(doc);
@@ -1175,6 +1177,19 @@ namespace BatchInsertUIE2E
             }
 
             return doc.InlineShapes.Count;
+        }
+
+        /// <summary>第 1 张表的列数；读取失败返回 -1（让断言失败而不是误判为匹配）。</summary>
+        private static int GetTableColumnCount(Document doc)
+        {
+            try
+            {
+                return doc == null || doc.Tables.Count == 0 ? -1 : doc.Tables[1].Columns.Count;
+            }
+            catch
+            {
+                return -1;
+            }
         }
 
         private static void MaybeSaveOutputDocument(Document doc, string caseId, Dictionary<string, object> payload)

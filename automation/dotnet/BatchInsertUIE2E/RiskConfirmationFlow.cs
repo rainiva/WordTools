@@ -31,6 +31,9 @@ namespace BatchInsertUIE2E
         private static readonly TimeSpan WatchdogTimeout = TimeSpan.FromSeconds(150);
         private static readonly TimeSpan DesktopAvailabilityWindow = TimeSpan.FromSeconds(10);
 
+        /// <summary>未配置失焦验证时的前台往返时长：只用于让确认框真正收到 Activated。</summary>
+        private static readonly TimeSpan DefaultFocusRoundTrip = TimeSpan.FromMilliseconds(400);
+
         internal static void StartWatchdog(Dictionary<string, object> payload, UiCasePlan plan)
         {
             if (payload == null)
@@ -97,6 +100,8 @@ namespace BatchInsertUIE2E
 
             payload["risk_dialog_seen"] = true;
             payload["risk_dialog_wait_ms"] = (int)waitWatch.Elapsed.TotalMilliseconds;
+            // 正文文本用于核对「表格将从 N 列增加到 M 列」等关键说明（Task 3.2 Step 5）。
+            payload["risk_dialog_body_text"] = ReadDialogText(dialog);
 
             // 之后的计时都以「确认框已出现」为起点：3 秒禁用与失焦暂停都相对这一刻衡量。
             var stopwatch = Stopwatch.StartNew();
@@ -184,11 +189,22 @@ namespace BatchInsertUIE2E
                 return CloseDialog(payload, dialog);
             }
 
-            // 3) 失焦验证：切走前台超过 3 秒，倒计时必须暂停。
-            if (plan.RiskBlurDuration > TimeSpan.Zero)
+            // 3) 前台往返：倒计时由窗体的 Activated 事件启动，而 Win32 PostMessage(BM_CLICK)
+            // 不会激活窗口；因此自动化必须显式做一次「让出前台 → 抢回前台」的往返，
+            // 才等价于真实用户盯着确认框。配置了失焦验证的用例按配置时长执行，
+            // 未配置的用例用一次短往返（只为了让确认框真正收到 Activated）。
+            var focusRoundTrip = plan.RiskBlurDuration > TimeSpan.Zero
+                ? plan.RiskBlurDuration
+                : DefaultFocusRoundTrip;
+            if (plan.RiskBlurDuration <= TimeSpan.Zero)
             {
-                RunBlurPhase(payload, dialog, primary, plan.RiskBlurDuration);
+                payload["risk_confirm_focus_round_trip_ms"] = (int)focusRoundTrip.TotalMilliseconds;
             }
+
+            RunBlurPhase(payload, dialog, primary, focusRoundTrip);
+
+            // 倒计时只在「累计前台时间」内前进。这里显式把前台还给确认框并记录结果。
+            payload["risk_confirm_foreground_before_wait"] = NativeUi.ForceForeground(dialog);
 
             // 4) 状态等待（不是固定 Sleep）：等真实控件的可用状态翻转。
             var enabled = WaitForEnabled(primary, stopwatch, payload);
@@ -316,6 +332,22 @@ namespace BatchInsertUIE2E
             }
 
             return !NativeUi.IsAlive(dialog);
+        }
+
+        /// <summary>拼接确认框内所有子窗口文本，作为「正文」用于核对关键说明。</summary>
+        private static string ReadDialogText(IntPtr dialog)
+        {
+            var parts = new List<string>();
+            foreach (var child in NativeUi.ChildWindows(dialog))
+            {
+                var text = NativeUi.Text(child);
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    parts.Add(text.Trim());
+                }
+            }
+
+            return string.Join(" | ", parts);
         }
 
         private static IntPtr FindButton(IntPtr dialog, Func<string, bool> predicate)
