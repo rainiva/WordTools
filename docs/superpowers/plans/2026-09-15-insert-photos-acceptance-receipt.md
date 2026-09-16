@@ -157,6 +157,30 @@ python -m pytest -q                                                             
 **记录一处诊断文案问题（不阻断）**：该失败路径下 `InsertImageFast` 返回的错误文本是
 「插入异常: 未将对象引用设置到对象的实例。」，而不是更具体的文件读取失败信息。
 
+### 2.0d 发布阻断修复计划 Phase 3 Task 3.2：同 SHA 完整门禁（2026-09-16，提交 `f964992`）
+
+**当前有效证据 SHA：** `f96499271feafd900ac0de8a032bcf5bad90b965`
+（DLL SHA-256 `6b5dd1b337a93fb77acb813fec923d9e5d29226f2eb2f5c1ebbfa073706a6cbc`，Word 16.0）。
+详细分层收据见 `reports/insert-photos-remediation-receipt.md`；本文件只保留结论摘要，
+历史轮次的失败与旧数字见该收据 §5 历史附录。
+
+| 层 | 命令 | 结果 |
+|---|---|---|
+| 单元测试 | `dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore` | 442 passed / 0 failed，退出码 0 |
+| 期望层与自动化单测 | `python -m pytest automation/tests -q` | 327 passed / 54 deselected，退出码 0 |
+| 四个项目构建 | `MSBuild /t:Rebuild /p:Configuration=Release`（WordTools、TableStructureGateE2E、BatchInsertE2E、BatchInsertUIE2E） | 全部 0 error |
+| 真实 Word 结构闸门 | `& automation\ps\Invoke-TableStructureGate.ps1` | 9/9 PASS、退出码 0、`auto_column_expansion_validated=true`（`reports/table-structure-gate-summary.json`，`git_commit=f964992…`） |
+| 真实 Word 功能矩阵 | `python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration` | 45 用例矩阵全部 PASS，退出码 0 |
+| 真实 FlaUI | `& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild` | 4/4 PASS、退出码 0；`AC-UI-COLUMN-EXPAND` 确认后列数 **2→4**、图片 4 张，3 秒倒计时门禁成立 |
+| 性能 A/B | `reports/perf-ab-remediation-2col-4col-expand.csv`（3 场景 × 3 次） | `add_picture_count` 恒为 4（= 图片数）、`cell_availability_count` 恒为 0（无重复全表扫描）、扩列仅 `column_add_count=2` |
+
+**仍未完成（不据此判定可发布）：**
+
+| 项 | 状态 |
+|---|---|
+| 人工 UI 无障碍（任务 3.3：DPI 100/125/150/200%、Tab 顺序、高对比度、屏幕阅读器） | **BLOCKED（人工项，未运行）** |
+| Phase 4 文档收敛（任务 4.1） | **NOT RUN** |
+
 ### 2.1 单元测试（Task 4.1 Step 1）
 
 ```powershell

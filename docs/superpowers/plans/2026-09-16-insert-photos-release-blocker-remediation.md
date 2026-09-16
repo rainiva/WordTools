@@ -1291,64 +1291,113 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore --fil
 - Produces: 一个 SHA 对应的一组构建、单测、pytest、真实 Word、FlaUI 和性能证据。
 - Consumes: Phase 0–3 的全部提交。
 
-- [ ] **Step 1: 确认工作区与 SHA**
+- [x] **Step 1: 确认工作区与 SHA**
 
-```powershell
-git status --short
-git rev-parse HEAD
-```
+  证据（提交 `f964992`）：Task 3.2 的源码改动先落成提交 `f96499271feafd900ac0de8a032bcf5bad90b965`
+  （`test: prove column expansion on the real FlaUI path`），随后在本轮所有门禁中引用该 SHA。
+  本轮开始时 `git status --short` 仅有未跟踪的 `.vscode/`（既有，未改动）；
+  结构闸门 JSON 内的 `git_commit` 字段为 `f96499271feafd900ac0de8a032bcf5bad90b965`，
+  与收据顶部「当前有效证据 SHA」一致。
+  **顺序说明**：先提交再跑门禁（而不是先跑后提交），否则收据会引用一个不含被验证代码的 SHA。
 
-Expected: 工作区干净；把完整 SHA 写入收据正文与 `reports/insert-photos-remediation-receipt.md`。后续任一源码变更都会使本轮收据失效。
+  ```powershell
+  git status --short
+  git rev-parse HEAD
+  ```
 
-- [ ] **Step 2: 运行单元和期望层测试**
+- [x] **Step 2: 运行单元和期望层测试**
 
-```powershell
-dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
-python -m pytest automation/tests -q
-```
+  证据（提交 `f964992`）：
+  `dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore`
+  → 442 passed / 0 failed / 0 skipped，退出码 0；
+  `python -m pytest automation/tests -q` → 327 passed / 54 deselected，退出码 0。
+  （两条数字均为本轮实测，未复用旧数字。）
 
-Expected: 两条命令退出码 0；记录实际通过、失败、跳过数量，不复用旧数字。
+  ```powershell
+  dotnet test WordTools.Tests/WordTools.Tests.csproj -c Release --no-restore
+  python -m pytest automation/tests -q
+  ```
 
-- [ ] **Step 3: 生产构建和 E2E 构建**
+- [x] **Step 3: 生产构建和 E2E 构建**
 
-```powershell
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools/WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/TableStructureGateE2E/TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertE2E/BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertUIE2E/BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
-```
+  证据（提交 `f964992`）：四个项目逐个 `/t:Rebuild /p:Configuration=Release`，
+  输出中 `error ` 计数均为 0、退出码均为 0：
+  `WordTools.csproj`、`TableStructureGateE2E.csproj`、`BatchInsertE2E.csproj`、`BatchInsertUIE2E.csproj`。
+  产物指纹：DLL `6b5dd1b3…`、headless E2E `59181088…`、UI E2E `00a14592…`。
+  未传 `/p:Platform=x64`。
 
-Expected: 全部 0 error。E2E 不传 `/p:Platform=x64`，避免输出路径与脚本消费路径不一致。
+  ```powershell
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools/WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/TableStructureGateE2E/TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertE2E/BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation/dotnet/BatchInsertUIE2E/BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  ```
 
-- [ ] **Step 4: 运行真实 Word 结构和功能矩阵**
+- [x] **Step 4: 运行真实 Word 结构和功能矩阵**
+
+  证据（提交 `f964992`，Word 16.0）：
+  `& automation\ps\Invoke-TableStructureGate.ps1` → 退出码 0，`reports/table-structure-gate-summary.json`
+  中 9 个用例 `status` 全为 `PASS`，`auto_column_expansion_validated=true`、
+  `continuation_recovery_validated=true`、`exit_code=0`、`git_commit=f964992…`；
+  完整功能矩阵 `python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 45 用例矩阵 1 passed、退出码 0（逐用例结论见 `reports/insert-photos-remediation-receipt.md` §2.1）。
 
 ```powershell
 & automation/ps/Invoke-TableStructureGate.ps1
 & automation/ps/Matrix.BatchInsert.ps1
 ```
 
-Expected: 结构闸门 9/9 PASS、退出码 0；完整 BatchInsert standard 档位与新增修复用例全部 PASS。收据记录 DLL SHA-256、Word 版本和结果文件。
+- [x] **Step 5: 运行真实 FlaUI**
 
-- [ ] **Step 5: 运行真实 FlaUI**
+  证据（提交 `f964992`，DLL `6b5dd1b3…`）：
+  `& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild`
+  → 退出码 0、`batch.pass=true`，4/4 用例 `execution_mode=flaui`：
+  - `AC-UI-B03`：4 张图片；`AC-UI-B05`：1 张图片（普通 FlaUI 回归）；
+  - `AC-UI-CONT-2`：3 张图片（1 预置 + 2），`risk_confirm_enabled_before_3s=false`、
+    `risk_confirm_premature_blocked=true`、失焦 `4004ms` 期间按钮仍禁用、
+    `risk_confirm_enabled_after_wait=true`、`wait_polls=30`、`clicked=true`、`dismissed=true`；
+  - `AC-UI-COLUMN-EXPAND`（本轮新增）：3 秒门禁同样成立（`wait_polls=30`、`elapsed≈4.3s`），
+    确认框正文实测「表格将从 2 列增加到 4 列。」，点击后 **列数 2→4、图片 4 张**。
 
-```powershell
-& automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild
-```
+  实现补充（写进收据）：倒计时由确认框 `Activated` 事件启动，而 Win32 `PostMessage(BM_CLICK)`
+  不会激活窗口；自动化因此在状态等待前显式做一次前台往返（未配置失焦验证时 400ms），
+  并记录 `risk_confirm_foreground_before_wait` 供期望层断言。
 
-Expected: 每例 `execution_mode=flaui`；扩列用例证明 3 秒前禁用、状态等待后可点击、确认正文列数正确、执行后 2→4；接续用例继续证明失焦时间不计入。
+  ```powershell
+  & automation/ps/Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild
+  ```
 
-- [ ] **Step 6: 重采性能 A/B**
+- [x] **Step 6: 重采性能 A/B**
 
-对匹配 2 列、匹配 4 列和 2→4 扩列各运行三次，记录中位数与 COM 调用计数。硬性条件：`add_picture_count` 等于图片数；没有重复全表扫描；扩列只调用计划中的列增量次数。
+  证据（提交 `f964992`）：`reports/perf-ab-remediation-2col-4col-expand.csv`（9 行 = 3 场景 × 3 次），
+  采样时临时打开 `HKCU\Software\WordTools\EnableBenchmarkLogging`，采样后已恢复原值 `False`。
 
-- [ ] **Step 7: 写同 SHA 收据并提交**
+  | 场景（`column_policy` / `images_per_row`） | 中位数 `total_seconds` | 中位数 `insert_images_ms` | `add_picture_count` | `cell_availability_count` | `column_add_count` |
+  |---|---|---|---|---|---|
+  | `exact-match` / 2 | 0.807 | 568 | 4/4/4 | 0/0/0 | 0/0/0 |
+  | `exact-match` / 4 | 0.784 | 480 | 4/4/4 | 0/0/0 | 0/0/0 |
+  | `expand-with-confirmation` / 4 | 0.634 | 433 | 4/4/4 | 0/0/0 | **2/2/2** |
 
-收据顶部只保留一个“当前有效证据 SHA”，历史失败移入带日期的历史附录；总体表、未完成项和最终结论必须一致。
+  硬性条件全部成立：`add_picture_count` 等于图片数（4）；`cell_availability_count` 全为 0
+  （计划执行器不做候选扫描，旧实现为 8）；扩列只出现 `column_add_count=2`，等于计划列增量 4−2。
+  **额外新增** `column_add_count`/`images_per_row`/`column_policy` 三列，使采样自带场景标识。
 
-```powershell
-git add docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md reports/insert-photos-remediation-receipt.md reports/table-structure-gate-*.json reports/perf-ab-*.csv
-git commit -m "docs: record batch insertion remediation acceptance"
-```
+  对匹配 2 列、匹配 4 列和 2→4 扩列各运行三次，记录中位数与 COM 调用计数。硬性条件：`add_picture_count` 等于图片数；没有重复全表扫描；扩列只调用计划中的列增量次数。
+
+- [x] **Step 7: 写同 SHA 收据并提交**
+
+  证据：新增 `reports/insert-photos-remediation-receipt.md`（顶部只有唯一「当前有效证据 SHA」`f964992…`，
+  历史失败按日期放在 §5 历史附录），并同步更新
+  `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`。
+  收据内的总体表、未完成项（人工无障碍 BLOCKED、Phase 4 NOT RUN）与最终结论一致：
+  **自动化门禁全部 PASS，但不标记为可发布**。
+
+  收据顶部只保留一个“当前有效证据 SHA”，历史失败移入带日期的历史附录；总体表、未完成项和最终结论必须一致。
+
+  ```powershell
+  git add docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md reports/insert-photos-remediation-receipt.md reports/table-structure-gate-*.json reports/perf-ab-*.csv
+  git commit -m "docs: record batch insertion remediation acceptance"
+  ```
 
 ### Task 3.3：完成 UI 人工验收
 
