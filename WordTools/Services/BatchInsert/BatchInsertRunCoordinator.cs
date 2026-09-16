@@ -157,7 +157,7 @@ namespace WordTools.Services
                 }
 
                 // 普通模式的列策略保险（发布阻断修复计划 Task 0.2 Step 3）：
-                // 必须在任何 AdjustTableColumns、固定列宽、编号清理或预分配之前生效。
+                // 必须在任何结构动作（加列、固定列宽、编号清理、预分配或写行）之前生效。
                 // 接续分支在上面已经返回：接续只按坐标写入、从不调整列数，
                 // 因此对它套用「列数多于每行图片数即拒绝」会误伤合法的宽表接续。
                 var columnAction = _executionPolicy.ResolveColumnAction(

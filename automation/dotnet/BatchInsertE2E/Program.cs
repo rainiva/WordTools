@@ -147,6 +147,12 @@ namespace BatchInsertE2E
                             // 发布阻断复现（Task 0.1）：列数不一致时的写前拒绝与零修改。
                             RunColumnGuardCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
                         }
+                        else if (IsScanReadOnlyCase(caseId))
+                        {
+                            // 候选扫描只读（Task 2.1 Step 1）：直接调用生产只读判定，
+                            // 证明未被选中的编号候选格在扫描前后完全一致。
+                            RunScanReadOnlyCase(wordToolsAssembly, doc, payload);
+                        }
                         else
                         {
                             var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
@@ -194,6 +200,10 @@ namespace BatchInsertE2E
                         if (IsColumnGuardCase(caseId))
                         {
                             ApplyColumnGuardAssertions(payload);
+                        }
+                        if (IsScanReadOnlyCase(caseId))
+                        {
+                            ApplyScanReadOnlyAssertions(payload);
                         }
 
                         // 审计字段必须在断言之后填充：rollback_* 依赖断言写入的字段。
@@ -2249,6 +2259,162 @@ namespace BatchInsertE2E
         /// 发布阻断复现用例（计划 Task 0.1）：普通模式请求的每行图片数与表格真实列数不一致时，
         /// 生产路径必须在任何写入之前拒绝，并保持文档完整语义指纹不变。
         /// </summary>
+        // ---------------------------------------------------------------- Task 2.1 Step 1
+        // 候选扫描只读：直接调用生产只读判定，证明「未被选中的候选格」不会被顺手清空。
+
+        private static bool IsScanReadOnlyCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-SCAN-READONLY", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void RunScanReadOnlyCase(
+            Assembly wordToolsAssembly,
+            Document doc,
+            Dictionary<string, object> payload)
+        {
+            var table = doc.Tables[1];
+
+            // 第 1 行是「含编号但最终不会被选中」的候选行，第 2 行是最终目标行。
+            table.Cell(1, 1).Range.Text = "1. 已有编号";
+            table.Cell(1, 2).Range.Text = "2. 另一列编号";
+            table.Cell(2, 1).Range.Text = "";
+            table.Cell(2, 2).Range.Text = "";
+
+            var firstCandidateBefore = DescribeScanRow(table, 1);
+            var secondCandidateBefore = DescribeScanRow(table, 2);
+            var beforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+
+            var tableServiceType = wordToolsAssembly.GetType("WordTools.Services.TableService", throwOnError: true);
+            var batchContextType = wordToolsAssembly.GetType(
+                "WordTools.Services.ImageInsertionBatchContext", throwOnError: true);
+            var diagnosticsType = wordToolsAssembly.GetType(
+                "WordTools.Services.InsertionPerformanceDiagnostics", throwOnError: true);
+            var batchContext = Activator.CreateInstance(batchContextType, new object[]
+            {
+                Activator.CreateInstance(diagnosticsType),
+            });
+
+            var getAvailability = tableServiceType.GetMethod(
+                "GetCellAvailability",
+                BindingFlags.Public | BindingFlags.Static,
+                null,
+                new[] { typeof(Cell), batchContextType },
+                null);
+            if (getAvailability == null)
+            {
+                payload["error"] = "production GetCellAvailability(Cell, ImageInsertionBatchContext) not found";
+                payload["scan_readonly_ok"] = false;
+                return;
+            }
+
+            var states = new List<string>();
+            var cells = new[] { new[] { 1, 1 }, new[] { 1, 2 }, new[] { 2, 1 }, new[] { 2, 2 } };
+            // 反复扫描：历史实现在第一次扫描时就会清空编号，从而在第二次扫描前改变状态。
+            for (var round = 0; round < 3; round++)
+            {
+                foreach (var position in cells)
+                {
+                    var value = getAvailability.Invoke(
+                        null, new object[] { table.Cell(position[0], position[1]), batchContext });
+                    states.Add(value?.ToString() ?? "<null>");
+                }
+            }
+
+            var firstCandidateAfter = DescribeScanRow(table, 1);
+            var secondCandidateAfter = DescribeScanRow(table, 2);
+            var afterSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+
+            payload["scan_states"] = states.ToArray();
+            payload["scan_numbered_cell_state"] = states.Count > 0 ? states[0] : string.Empty;
+            payload["scan_first_candidate_before"] = firstCandidateBefore;
+            payload["scan_first_candidate_after"] = firstCandidateAfter;
+            payload["scan_second_candidate_before"] = secondCandidateBefore;
+            payload["scan_second_candidate_after"] = secondCandidateAfter;
+            payload["scan_document_unchanged"] = string.Equals(
+                DocumentAnalyzer.ComputeSha256(beforeSnapshot),
+                DocumentAnalyzer.ComputeSha256(afterSnapshot),
+                StringComparison.Ordinal);
+
+            // 负向控制：清理入口必须真的会改文档，否则「扫描无副作用」可能只是空实现。
+            var inspectorType = wordToolsAssembly.GetType(
+                "WordTools.Services.Tables.TableCellInspector", throwOnError: true);
+            var inspectCell = inspectorType.GetMethod(
+                "InspectCell", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            var snapshot = inspectCell.Invoke(null, new object[] { table, 1, 1 });
+            var prepare = tableServiceType.GetMethod(
+                "PrepareCellForReplacement", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            var negativeControlPrepared = prepare != null
+                && (bool)prepare.Invoke(null, new object[] { table.Cell(1, 1), snapshot, false, true });
+            var negativeControlAfter = DescribeScanRow(table, 1);
+            payload["scan_negative_control_prepared"] = negativeControlPrepared;
+            payload["scan_negative_control_text_after"] = negativeControlAfter;
+            payload["scan_negative_control_write_ok"] =
+                negativeControlPrepared && !string.Equals(firstCandidateBefore, negativeControlAfter, StringComparison.Ordinal);
+        }
+
+        /// <summary>行内可见文本 + 图片数 + 域数的稳定描述，用于证明扫描没有改写候选行。</summary>
+        private static string DescribeScanRow(Table table, int rowIndex)
+        {
+            var parts = new List<string>();
+            try
+            {
+                var cellCount = table.Rows[rowIndex].Cells.Count;
+                for (var index = 1; index <= cellCount; index++)
+                {
+                    Cell cell;
+                    try
+                    {
+                        cell = table.Rows[rowIndex].Cells[index];
+                    }
+                    catch
+                    {
+                        parts.Add("<unreadable>");
+                        break;
+                    }
+
+                    parts.Add(
+                        Normalize(cell.Range.Text).Trim()
+                        + "#" + cell.Range.InlineShapes.Count
+                        + "#" + cell.Range.Fields.Count);
+                }
+            }
+            catch (Exception ex)
+            {
+                parts.Add("<error " + ex.Message + ">");
+            }
+
+            return string.Join("|", parts.ToArray());
+        }
+
+        private static void ApplyScanReadOnlyAssertions(Dictionary<string, object> payload)
+        {
+            var firstBefore = Convert.ToString(payload.TryGetValue("scan_first_candidate_before", out var a) ? a : null);
+            var firstAfter = Convert.ToString(payload.TryGetValue("scan_first_candidate_after", out var b) ? b : null);
+            var secondBefore = Convert.ToString(payload.TryGetValue("scan_second_candidate_before", out var c) ? c : null);
+            var secondAfter = Convert.ToString(payload.TryGetValue("scan_second_candidate_after", out var d) ? d : null);
+
+            var writeCount = 0;
+            if (!string.Equals(firstBefore, firstAfter, StringComparison.Ordinal))
+            {
+                writeCount++;
+            }
+
+            if (!string.Equals(secondBefore, secondAfter, StringComparison.Ordinal))
+            {
+                writeCount++;
+            }
+
+            payload["non_target_cell_write_count"] = writeCount;
+            payload["scan_readonly_ok"] =
+                writeCount == 0
+                && GetBoolProperty(payload, "scan_document_unchanged")
+                && GetBoolProperty(payload, "scan_negative_control_write_ok")
+                && string.Equals(
+                    Convert.ToString(payload.TryGetValue("scan_numbered_cell_state", out var s) ? s : null),
+                    "OverwriteText",
+                    StringComparison.Ordinal);
+        }
+
         private static bool IsColumnGuardCase(string caseId)
         {
             return string.Equals(caseId, "AC-COLUMN-DELETE-GUARD", StringComparison.OrdinalIgnoreCase)

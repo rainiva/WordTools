@@ -62,6 +62,14 @@ namespace WordTools.Services
             return GetCellAvailability(targetCell, null);
         }
 
+        /// <summary>
+        /// 只读的单元格可用性判定（规格 R9：检查与修改分离）。
+        ///
+        /// 本方法**不得修改文档**：含编号（SEQ 域或「数字.」文本）的格子只报告
+        /// <see cref="ImageCellAvailability.OverwriteText"/>，不会在查询期间被清空。
+        /// 清理只发生在最终计划确认的目标格上，由
+        /// <see cref="PrepareCellForReplacement"/> 按模式显式放行。
+        /// </summary>
         public static ImageCellAvailability GetCellAvailability(Cell targetCell, ImageInsertionBatchContext context)
         {
             if (targetCell == null) return ImageCellAvailability.Blocked;
@@ -95,19 +103,10 @@ namespace WordTools.Services
                     return ImageCellAvailability.OverwriteImage;
                 }
 
-                // 检查单元格是否包含编号（SEQ域或纯文本格式）
-                bool hasNumbering = HasNumbering(targetCell);
-
-                // 如果包含编号，清除编号使其可复用
-                if (hasNumbering)
+                // 含编号的格子返回稳定状态：不在查询期间变成 Available，也不清空内容。
+                if (HasNumbering(targetCell))
                 {
-                    // 复用唯一的清理实现（与 PrepareCellForReplacement 同源），
-                    // 避免同一套「删 SEQ 域 + 清文本」逻辑散落多处。
-                    if (!ClearNumberingContent(targetCell))
-                    {
-                        return ImageCellAvailability.Blocked;
-                    }
-                    return ImageCellAvailability.Available;
+                    return ImageCellAvailability.OverwriteText;
                 }
 
                 // 获取单元格文本并清理
@@ -119,23 +118,7 @@ namespace WordTools.Services
                     return ImageCellAvailability.Available;
                 }
 
-                // 检查是否为文本编号格式（如 "1.", "2." 等）
-                // 如果是编号，清除文本使其可复用
-                if (NumberingScanService.ExtractNumberFromCellText(cellText).HasValue)
-                {
-                    // 清除序号文本，使单元格可以被复用插入图片
-                    try
-                    {
-                        targetCell.Range.Text = "";
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"[TableService] GetImageCellAvailability clear number text error: {ex.Message}");
-                        return ImageCellAvailability.Blocked;
-                    }
-                    return ImageCellAvailability.Available;
-                }
-
+                // 有文本（含纯文本编号）一律按「已有文本」报告，需要覆盖时由计划执行器显式清理。
                 return ImageCellAvailability.OverwriteText;
             }
             catch (Exception ex)
@@ -631,7 +614,7 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 确保表格行存在（轻量版，不调用 AdjustTableColumns）
+        /// 确保表格行存在（轻量版，不读取列数）
         /// </summary>
         /// <param name="tbl">表格对象</param>
         /// <param name="rowIndex">需要的行索引</param>
@@ -669,8 +652,11 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 确保表格行存在，并把列数调整到本次每行图片数。
-        /// 每行图片数由请求边界确定一次，不再在执行层回退为 2。
+        /// 确保表格行存在。
+        ///
+        /// 列数后置条件必须由调用方（计划执行器经 <c>TableStructureService.TryEnsureColumns</c>）
+        /// 事先满足：本方法不再改动列数，历史实现里的删列分支已彻底删除。
+        /// <paramref name="imagesPerRow"/> 仅保留用于兼容旧调用签名。
         /// </summary>
         public static void EnsureRowExists(Table tbl, int rowIndex, int imagesPerRow)
         {
@@ -688,46 +674,10 @@ namespace WordTools.Services
                         tbl.Rows.Add();
                     }
                 }
-
-                AdjustTableColumns(tbl, imagesPerRow);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[TableService] EnsureRowExists error: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// 调整表格列数
-        /// </summary>
-        public static void AdjustTableColumns(Table tbl, int targetColCount)
-        {
-            if (tbl == null) return;
-
-            try
-            {
-                int currentColCount = tbl.Columns.Count;
-
-                if (currentColCount > targetColCount)
-                {
-                    // 删除多余的列
-                    for (int i = currentColCount; i > targetColCount; i--)
-                    {
-                        tbl.Columns[i].Delete();
-                    }
-                }
-                else if (currentColCount < targetColCount)
-                {
-                    // 添加缺少的列
-                    for (int i = 0; i < targetColCount - currentColCount; i++)
-                    {
-                        tbl.Columns.Add();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[TableService] AdjustTableColumns error: {ex.Message}");
             }
         }
 
@@ -779,6 +729,10 @@ namespace WordTools.Services
         /// <summary>
         /// 创建标题行；标题横向合并范围适配为 1..N 列。
         /// 每行 1 张时不存在「与自身合并」，直接跳过合并。
+        ///
+        /// 列数后置条件必须由调用方事先满足（计划执行器经
+        /// <c>TableStructureService.TryEnsureColumns</c> 应用加列动作），
+        /// 本方法不再改动列数。
         /// </summary>
         public static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow)
         {
@@ -787,7 +741,6 @@ namespace WordTools.Services
 
             try
             {
-                AdjustTableColumns(tbl, imagesPerRow);
                 EnsureRowExists(tbl, rowIndex, imagesPerRow);
 
                 // 检查当前行是否为空（覆盖本次的全部图片列）
@@ -827,7 +780,6 @@ namespace WordTools.Services
                     tbl.Rows.Add();
                 }
 
-                AdjustTableColumns(tbl, imagesPerRow);
                 tbl.Rows.Add(); // 添加下一行用于内容
 
                 // 合并单元格作为标题行；每行 1 张时无需合并。
@@ -850,18 +802,17 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 插入描述行
+        /// 插入描述行。列数后置条件必须由调用方事先满足，本方法不再改动列数。
         /// </summary>
         public static void InsertDescriptionRow(Table tbl, ref int rowIndex, int imagesPerRow = 2)
         {
             if (tbl == null) return;
 
             EnsureRowExists(tbl, rowIndex, imagesPerRow);
-            AdjustTableColumns(tbl, imagesPerRow);
         }
 
         /// <summary>
-        /// 插入文件名描述行
+        /// 插入文件名描述行。列数后置条件必须由调用方事先满足，本方法不再改动列数。
         /// </summary>
         /// <param name="tbl">表格对象</param>
         /// <param name="rowIndex">行索引（引用，方法内会递增）</param>
@@ -876,7 +827,6 @@ namespace WordTools.Services
             try
             {
                 EnsureRowExists(tbl, rowIndex, imagesPerRow);
-                AdjustTableColumns(tbl, imagesPerRow);
 
                 // 插入描述文本到对应列（列号 → 内容，最多 N 列）
                 for (int i = 0; i < Math.Min(descriptions.Length, imagesPerRow); i++)

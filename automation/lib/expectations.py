@@ -299,6 +299,29 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     result.get("risk_confirmation_accepted")))
         return base
 
+    if case_id == "AC-SCAN-READONLY":
+        # Task 2.1 Step 1：候选扫描必须无副作用。
+        # 未被选中的编号候选行在扫描前后逐格一致，且生产只读判定给出稳定状态；
+        # 负向控制要求清理入口真的能改写文档，避免「无副作用」由空实现冒充。
+        scan_ok = (
+            result.get("scan_readonly_ok") is True
+            and result.get("non_target_cell_write_count") == 0
+            and result.get("scan_document_unchanged") is True
+            and result.get("scan_negative_control_write_ok") is True
+            and result.get("scan_numbered_cell_state") == "OverwriteText"
+            and result.get("scan_first_candidate_before") == result.get("scan_first_candidate_after")
+        )
+        base["pass"] = scan_ok
+        if not scan_ok:
+            base["details"].append(
+                "expected a side-effect free candidate scan: writes={0} unchanged={1} state={2} "
+                "negativeControl={3}".format(
+                    result.get("non_target_cell_write_count"),
+                    result.get("scan_document_unchanged"),
+                    result.get("scan_numbered_cell_state"),
+                    result.get("scan_negative_control_write_ok")))
+        return base
+
     if case_id.startswith("AC-NUM-"):
         # 编号刷新兼容（Task 2.4）：由 E2E 用生产链路生成表后调用生产刷新管线。
         # 期望层只复核关键字段，避免两套判定漂移。
