@@ -1,13 +1,21 @@
 # 验收收据：批量插图架构使能与 N 列接续
 
-**收据日期：** 2026-09-15（第十二轮更新）
-**基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
-**本次收据对应提交：** `2d75a83`（第十一轮的真实 FlaUI 门禁结论与收据更新随本轮文档提交）
+**收据日期：** 2026-09-16（第十三轮：发布阻断修复计划 Phase 3 Task 3.2 同 SHA 复核）
+**当前有效证据 SHA：** `f96499271feafd900ac0de8a032bcf5bad90b965`（代码）／`5b19e34`（本轮收据与台账文档）
+**当前有效证据收据：** `reports/insert-photos-remediation-receipt.md`（本文件 §2.0a–§2.0d 为同一修复计划的阶段记录）
+**历史基线提交：** `c770877633bd09dd219859644323e16a217e41d0`
+**历史收据提交：** `2d75a83`（第十二轮）
 **机器：** Windows / 本机（Word 16.0，`WordTools.Tests` Release / .NET 8.0-windows）
 **依据计划：** `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md`
+（其后续修复由 `docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md` 承接）
 
 > 本收据只记录**实际执行过**的命令与**实际观察到**的输出。
 > 任何未运行的真实 Word / FlaUI / 性能门禁一律记为 `BLOCKED` 或 `NOT RUN`，不写“完成”。
+>
+> **SHA 语义说明（消除旧版的「顶部 SHA 与 HEAD 不一致」矛盾）：**
+> 顶部只列一个「当前有效证据 SHA」；正文 §2.x 中出现的更早 SHA（如 `8992919`、`2d75a83`、
+> `6b51a773…` 等）一律是**该小节当时的证据指纹**，不构成当前发布结论。
+> 发布结论只认顶部这个 SHA 上重跑的全部门禁（见 §2.0d 与 `reports/insert-photos-remediation-receipt.md`）。
 
 ---
 
@@ -17,14 +25,14 @@
 |---|---|
 | Phase 0 开工条件（工作区归属） | **PASS** |
 | Phase 0 文档重基线 | **PASS** |
-| Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过） |
-| Phase 1 架构使能 | **PARTIAL**（核心纯逻辑与边界全部落地并有测试；`GetCellAvailability` 只读化与风险确认接线延后到 Phase 2 的“执行器只按计划写入”一步） |
-| Phase 1/2 兼容性回归（真实 Word） | **PASS**（37/37 用例一次性通过：16 例 2 列兼容 + 6 例 1–4 列矩阵 + 6 例接续 + 5 例生产结构复验 + 3 例编号刷新 + 1 例 Selection 漂移复验） |
-| Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c） |
-| Phase 2 接续插图与中间插行 | **PASS**（6/6 真实 Word 用例，含描述只写新增列、起始编号接续与整次回滚；见 2.6d、2.6k） |
-| Phase 3 UI / 配置 / 自动化收口 | **PASS（含人工项）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；DPI/Tab/屏幕阅读器为人工检查项，见 2.6f） |
-| Phase 4 分层验收 | **PARTIAL（自动化门禁已全部闭合，仅剩人工检查项与可选的完整 FlaUI 矩阵）**（真实 Word headless 37/37 + pytest 期望层分层门禁；**真实 FlaUI 风险确认倒计时门禁 PASS，见 2.6g**；普通 FlaUI 用例、性能 A/B 均已采集） |
-| 功能是否可发布 | **否（但自动化门禁已全部闭合）**。规格状态已更新为「主体实现与自动化验收已完成；人工检查项待补，不标记为可发布」，仍未写 IMPLEMENTED/已发布。 |
+| Phase 0 真实 Word 结构闸门（Task 0.3） | **PASS**（九用例全 PASS，退出码 0；两项能力均通过；在当前 SHA `f964992` 上复跑仍为 9/9 PASS） |
+| Phase 1 架构使能 | **PASS**（原第十二轮记为 `PARTIAL`：`GetCellAvailability` 只读化与风险确认接线当时未接。该缺口已由发布阻断修复计划 Task 1.2 / 1.3 / 2.1 闭合，并在当前 SHA 复跑为 PASS，见 §2.0a / §2.0b 与 `reports/insert-photos-remediation-receipt.md`） |
+| Phase 1/2 兼容性回归（真实 Word） | **PASS**（当前 SHA 复跑：standard 档 45 用例矩阵全部 PASS，含 16 例 2 列兼容、1–4 列矩阵、接续、生产结构复验、编号刷新与 Selection 漂移；见 §2.0d） |
+| Phase 2 普通模式 1–4 列执行 | **PASS**（6/6 真实 Word 用例，含余数行 N/A 范围；逐列证据见 2.6c；当前 SHA 由 45 用例矩阵覆盖） |
+| Phase 2 接续插图与中间插行 | **PASS**（6/6 真实 Word 用例，含描述只写新增列、起始编号接续与整次回滚；见 2.6d、2.6k；缺描述行场景已在 Task 2.2 改为默认描述行并通过） |
+| Phase 3 UI / 配置 / 自动化收口 | **PARTIAL（自动化项 PASS，人工项未运行）**（窗体控件、确认对话框、行内提示、配置、headless 字段与自动化 peek 均已落地；**真实 FlaUI 4/4 PASS（含扩列确认）**；DPI/Tab/高对比度/屏幕阅读器为人工检查项，见 2.6f 与 Task 3.3） |
+| Phase 4 分层验收 | **PARTIAL（自动化门禁已全部闭合；人工无障碍与文档收敛未完成）**（当前 SHA：单测 442、pytest 327、四个项目 0 error、真实 Word 45 用例、真实 FlaUI 4/4、性能 A/B 9 次采样；见 §2.0d） |
+| 功能是否可发布 | **否**（自动化门禁全部 PASS，但人工无障碍验收与 Phase 4 文档收敛未完成）。规格状态仍**不写** `IMPLEMENTED AND VERIFIED`，见 `docs/specs/insert-photos-per-row-and-continue-feasibility.md`。 |
 
 ---
 
@@ -393,10 +401,15 @@ e2e_exe_sha256 = 6a19b58a4c96fdbc97fc9f11afe59c9008af5aaa1909329960192e06e43323f
   次按钮「返回检查」始终可用；正文按模式区分——接续模式承诺「原有内容不会被覆盖 / 会撤销本次接续」，
   **普通模式改为「普通插图规则 / 保留已经插入成功的图片」，并有单测断言不会出现相反的两种承诺**。
 - **接线**：生产 `CreateDefaultServices` 注入真实对话框适配器；服务缺失时批量执行直接拒绝高风险计划（fail-closed）。
-- **可审计字段**：每份 headless 结果新增 `execution_mode`、`column_policy`（当前恒为 `strict-match`）、
+- **可审计字段**：每份 headless 结果新增 `execution_mode`、`column_policy`、
   `images_per_row`、`continue_from_cursor`、`target_row`/`target_column`/`target_validation`、
   `inserted_na_count`/`replaced_na_count`、`inserted_row_count`、`risk_confirmation_required`，
   接续用例另有 `rollback_attempted`/`rollback_succeeded`。期望层新增必填字段断言。
+  > **后续闭合（2026-09-16，Task 3.1）：** 当时 `column_policy` 由用例契约写入、取值只有
+  > `strict-match`/`reject-*`。现在该字段由生产 `BatchInsertRunAudit` 产出，取值固定为
+  > `exact-match | expand-with-confirmation | expand-declined | reject-no-delete | reject-strict-mismatch`，
+  > 并由期望层做自洽性校验（见 §2.0d 与 `reports/insert-photos-remediation-receipt.md` §2.2）。
+  > 因此本小节里的 `strict-match` 是**历史取值**，不再是当前字段语义。
 
 实测字段自洽（取自 27 例矩阵）：`AC-NCOL-3` → `inserted_na_count=2`；`AC-CONT-NA` → `replaced_na_count=1`；
 `AC-CONT-2` → `inserted_row_count=1` 且 `risk_confirmation_required=true`；
@@ -526,10 +539,18 @@ python -m pytest tests/test_batch_insert_ui_risk_e2e.py -q -m ui_integration    
 （实测 `struct_rows_before_columns=0 / after_columns=0`，行数走新字段）。
 
 **关于是否启用自动加列：** 计划规定「只有 Phase 0 闸门通过才允许自动加列」，而闸门与生产复验现在都已通过，
-即技术前置条件已满足。但本次**仍将产品路径保持为列数严格匹配**（`column_policy=strict-match`），
+即技术前置条件已满足。但本次**仍将产品路径保持为列数严格匹配**（当时 `column_policy=strict-match`），
 理由是：TSG-03 已证明含横向合并标题行时 `Columns.Add()` 的落列位置与普通表不同，
 把它接进产品路径需要额外的复杂结构判定与用户确认链路；这属于产品策略选择，不是技术阻塞。
 该取舍已显式记录，未把它算作功能缺失。
+
+> **后续闭合（2026-09-16，Task 1.3 / Task 3.1）：** 上述「额外的复杂结构判定与用户确认链路」
+> 已经落地——加列只作为计划中的 `AddColumns` 动作、经风险确认与 Required 恢复后由
+> `TableStructureService.TryEnsureColumns` 执行，生产默认已开启扩列，并有
+> `AC-COLUMN-EXPAND-ACCEPT` / `AC-COLUMN-EXPAND-DECLINE` / `AC-COLUMN-EXPAND-FAIL`
+> 三条真实 Word 路径与一条真实 FlaUI 路径覆盖。
+> 因此本小节的「产品路径保持严格匹配」是**历史状态**，当前语义见 §2.0a、§2.0d 与
+> `reports/insert-photos-remediation-receipt.md`。
 
 ### 2.6i Task 2.4 编号刷新兼容 — PASS
 
@@ -1076,35 +1097,69 @@ git rev-parse HEAD   # c770877633bd09dd219859644323e16a217e41d0
 
 ## 5. 未完成 / 未验证项（不得表述为已完成）
 
+> **本节已按 2026-09-16 的复核重新分类**：原表把大量 `PASS` 行混进「未完成」表，导致同一份收据
+> 自相矛盾。现在只保留真正未完成的项；已闭合项移到 §5.1 并标注其证据所在的 SHA。
+
 | 项 | 状态 | 原因 |
 |---|---|---|
-| Task 0.3 九用例真实 Word 结构闸门与汇总报告 | **PASS** | 退出码 0，九例全 PASS，已独立复跑 |
-| Task 1.5 生产路径结构能力复验（Step 7） | **PASS** | 5 例直接调用生产结构服务与恢复适配器，加列/插行/下游保持/列宽保持/整次回滚全部一致 |
-| Task 1.2 `AC-TARGET-DRIFT` E2E | **PASS** | 真实 Word 漂移 + 负向控制均通过，见 2.6j |
-| Task 2.1 普通模式 1–4 列执行 | **PASS** | 执行器与 `TableService` 已参数化到 `Options.ImagesPerRow`；1–4 列真实 Word 矩阵通过 |
-| Task 2.2 接续首行与中间插行 | **PASS（有限制）** | 4/4 真实 Word 用例通过，含整次回滚；接续+描述成功路径与 A 类拒绝以外的注入失败用例未覆盖 |
-| Task 2.3 定向描述与编号写入 | **PASS** | 描述/编号按列号 1..N 写入；接续起始编号「先读同一行前置列」已有真实 Word 用例 `AC-CONT-NUM`（7 → 8、9，前置格未被改写，见 2.6k） |
-| Task 2.4 编号刷新兼容 | **PASS** | 既有 7 例编号刷新回归 + `AC-NUM-NCOL-4` + 新增 `AC-NUM-PARTIAL`（编号从第 3 列开始的部分描述行，此前实测空操作，按计划 Step 3 落纯 `NumberingRefreshPlanner` 后 `3/9 → 1/2`）+ 新增 `AC-NUM-MERGED`（合并标题行不被编号、编号 1..6 连续、`9. 01` 被修回）全部通过；含 11 例纯策略单测与 11 例期望层单测（见 2.6i） |
-| Task 3.1 窗体与确认对话框 | **PASS（含人工项）** | 控件、行内提示、确认对话框、配置与自动化字段均已落地；DPI/Tab/屏幕阅读器为人工检查项 |
-| Task 3.2 headless/FlaUI/结果字段 | **PASS** | headless 审计字段与期望层断言已完成；FlaUI 侧风险确认用例（`AC-UI-CONT-2`）在第十一轮解锁后**四条要求全部实测通过**（3 秒禁用、3 秒前无法触发、状态等待后点击、失焦不计入），期望层 30+ 项断言同时通过（见 2.6g） |
-| `-Direct false` FlaUI 门禁 | **PASS** | 普通用例（AC-UI-B03/B05）与风险确认用例（AC-UI-CONT-2）均已通过并记录 `execution_mode=flaui`；未跑的是可选的完整 FlaUI 矩阵（需长时间独占前台，见 2.8） |
-| 性能 A/B 中位数对比 | **PASS** | 同提交 A/B 已采集（`reports/perf-ab-2col-vs-4col.csv`）；`add_picture_count` 与图片数一致，4 列未变慢 |
-| DPI / Tab / 高对比度 / 屏幕阅读器人工检查 | NOT RUN | 需人工或专门 FlaUI 用例 |
-| `Application.Undo` 后期绑定在真实 Word 的可用性 | 未验证 | 需 TSG-07 证明；闸门首轮已暴露该调用失败 |
+| DPI 100/125/150/200% 人工检查 | **NOT RUN** | 需人工或专门 FlaUI 用例；发布阻断项（修复计划 Task 3.3） |
+| Tab 顺序 / 纯键盘流程人工检查 | **NOT RUN** | 同上 |
+| 高对比度人工检查 | **NOT RUN** | 同上 |
+| 屏幕阅读器人工检查 | **NOT RUN** | 同上 |
+| 完整 FlaUI 矩阵（全部 `AC-UI-*`） | **NOT RUN** | 需长时间独占前台；本轮只跑 4 例关键路径（普通、单图、接续倒计时、扩列确认） |
+| Phase 4 文档收敛（修复计划 Task 4.1） | **NOT RUN** | 旧计划复选框与规格状态需按当前 SHA 逐项收敛 |
+
+**已澄清的旧矛盾（不再列为未验证）：**
+
+| 旧表述 | 现状 |
+|---|---|
+| `Application.Undo` 后期绑定未验证 | **已澄清并闭合**：Word 15/16 PIA 在 `_Application` 上不存在 `Undo` 方法（反射核实），因此产品不使用它；撤销走文档级 `_Document.Undo(ref object)`（`WordOperationRecoveryContext`），并由 `AC-CONT-CANCEL` / `AC-CONT-DESC-DEFAULT-ROLLBACK` 端到端验证整次回滚（形状数、行数、下游内容全部恢复）。两种说法不再并存。 |
+| 产品 `column_policy=strict-match` 与实际结构修改不一致 | **已闭合**：该字段现在由生产审计产出，取值为 `exact-match` / `expand-with-confirmation` / `expand-declined` / `reject-no-delete` / `reject-strict-mismatch`，与真实结构动作一致（见 §2.0d）。 |
+
+### 5.1 已闭合项（证据分别位于各自的 SHA）
+
+| 项 | 状态 | 证据位置 |
+|---|---|---|
+| Task 0.3 九用例真实 Word 结构闸门 | **PASS** | 本节历史记录；当前 SHA 复跑 9/9 PASS（§2.0d） |
+| Task 1.2 `AC-TARGET-DRIFT` E2E | **PASS** | 见 2.6j；当前 SHA 复跑 PASS（§2.0d） |
+| Task 1.3 只读 N 列状态 / `GetCellAvailability` 只读化 | **PASS** | 修复计划 Task 2.1（提交 `47f3bd5`）补齐，`AC-SCAN-READONLY` + 静态门禁 |
+| Task 1.5 生产路径结构能力复验 | **PASS** | 见 2.6h；当前 SHA 由 9/9 结构闸门覆盖 |
+| Task 1.5 Step 4 普通模式风险确认接线 | **PASS** | 修复计划 Task 1.3（提交 `1f6313a`）接线，`AC-COLUMN-EXPAND-DECLINE` 真实 Word 用例 |
+| Task 1.6 普通模式 Required 恢复分支 | **PASS** | 修复计划 Task 1.3（提交 `1f6313a`）启用，`AC-COLUMN-EXPAND-FAIL` 证明扩列后整次回滚 |
+| Task 2.1 普通模式 1–4 列执行 | **PASS** | 见 2.6c；当前 SHA 由 45 用例矩阵覆盖 |
+| Task 2.2 接续首行与中间插行 | **PASS** | 见 2.6d / 2.6k；缺描述行场景已改为默认描述行（修复计划 Task 2.2，`AC-CONT-DESC-DEFAULT`） |
+| Task 2.3 定向描述与编号写入 | **PASS** | 见 2.6k（`AC-CONT-NUM`） |
+| Task 2.4 编号刷新兼容 | **PASS** | 见 2.6i（`AC-NUM-PARTIAL`、`AC-NUM-MERGED`） |
+| Task 3.1 窗体与确认对话框（自动化可验证部分） | **PASS** | 见 2.6f / 2.6g；真实 FlaUI 4/4（§2.0d） |
+| Task 3.2 headless 字段与 FlaUI 结果字段 | **PASS** | 见 2.6g；审计字段改为生产产出（§2.0d、修复计划 Task 3.1） |
+| 普通模式候选扫描无副作用 | **PASS** | 修复计划 Task 2.1（提交 `47f3bd5`）：`AC-SCAN-READONLY` + `test_no_destructive_table_calls.py` |
+| 生产目录无删列调用 | **PASS** | 修复计划 Task 2.1（提交 `47f3bd5`）：`rg` 扫描 0 命中 + 静态门禁测试 |
+| 性能 A/B 中位数对比 | **PASS** | 本轮同 SHA 重采 9 次（§2.0d，`reports/perf-ab-remediation-2col-4col-expand.csv`） |
+
 
 ---
 
 ## 6. 风险与后续动作
 
+> 下列第 1、3、4、5、8 条描述的是**第十二轮当时**的状态；其闭合情况见每条末尾的「后续闭合」标注，
+> 保留原文以便追溯决策顺序。
+
 1. **闸门已放行自动加列，但产品路径尚未接线。** 在 Task 1.5 Step 7 用生产服务复验之前，
    产品路径保持列数严格匹配；这是有意的顺序，不是功能缺失。
+   **后续闭合（2026-09-16）：** 已在修复计划 Task 1.3 接线，生产默认开启扩列，并有接受/拒绝/失败三条真实 Word 路径。
 2. **`Application.Undo` 不存在，撤销是文档级。** 生产适配器已改为 `Document.Undo()`（已由 PIA 反射核实），
    并已在真实 Word 中由 AC-CONT-CANCEL 端到端验证整次回滚（形状数、行数、下游内容全部恢复）。
 3. **接续 + 描述需要已存在的描述行。** 当前以 `TARGET_DESCRIPTION_ROW_MISSING` fail-closed 拒绝，
    因此「接续 + 文件名/文件夹名/手动描述」与 Task 2.3 的起始编号读取仍缺少真实 Word 用例。
+   **后续闭合（2026-09-16）：** 修复计划 Task 2.2 改为插入默认描述行（`AC-CONT-DESC-DEFAULT`、
+   `AC-CONT-DESC-DEFAULT-ROLLBACK`），不再拒绝；失败注入路径亦已覆盖。
 4. **执行器只按计划写入仍只覆盖接续路径。** 普通模式仍使用既有行搜索，因此 Task 1.3 Step 5 的
    `GetCellAvailability` 只读化与 Task 1.5 Step 4 的普通模式风险确认仍未启用。
+   **后续闭合（2026-09-16）：** 修复计划 Task 1.2 引入普通模式计划执行器并删除旧执行器，
+   Task 2.1 完成只读化（`AC-SCAN-READONLY`）。
 5. **编号撤销记录与操作恢复记录必须先统一再启用普通模式 Required。**
+   **后续闭合（2026-09-16）：** 修复计划 Task 1.3 用 `needsOperationRecovery` 二选一，
+   结构计划只用一条 Required 会话，不再创建 `NumberingUndoSession`（避免嵌套 UndoRecord）。
 6. **2 列路径的“零漂移”依赖显式分支。** `FindNextSuitableImageRow` / `GetCellAvailabilityForRow`
    在 `imagesPerRow == 2` 时走既有实现；后续若要合并为单一路径，必须重跑 2 列真实 Word 回归与性能对比。
 7. **E2E 构建输出路径陷阱：** `Matrix.*.ps1` 读取 `bin\Release\net48\`，

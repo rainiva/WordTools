@@ -1,5 +1,18 @@
 # 批量插图架构使能与 N 列接续功能实施计划
 
+> **状态（2026-09-16 更新）：** 本计划是**历史实施计划**；其后续的发布阻断修复与分层验收由
+> `docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md` 承接，
+> 两份计划的同 SHA 门禁证据见 `reports/insert-photos-remediation-receipt.md`。
+>
+> **复选框口径：** 只有 Task 4.1 的验收步骤（1–7、9）在本轮以**当前 SHA `f964992`** 复跑并勾选，
+> 每项都附提交 SHA、命令、退出码与报告路径。Phase 0–3 的 86 个实施步骤**保持未勾选**——
+> 它们的证据位于更早的 SHA（见 `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`），
+> 按「没有当前提交证据不得勾选」的规则不批量替换；其交付物已由当前 SHA 的门禁重新覆盖
+> （交付物清单见该收据 §5.1）。
+>
+> **Task 4.1 Step 8 有意保持未勾选**：其条件是「所有必需门禁 PASS 后写 IMPLEMENTED AND VERIFIED」，
+> 而人工无障碍四项未运行，条件不成立。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在不执行无关全仓重构的前提下，先修复与批量插图新功能直接耦合的结构风险，再实现每行 1–4 张图片和从当前单元格接续插图，并通过真实 Word、FlaUI、回滚与性能门禁。
@@ -1350,68 +1363,106 @@ git commit -m "test: cover N-column and continuation insertion paths"
 - Consumes: Phase 0–3 全部提交。
 - Produces: 明确 PASS/FAIL/BLOCKED 的验收收据。
 
-- [ ] **Step 1: 单元测试**
+- [x] **Step 1: 单元测试**
 
-```powershell
-dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore
-```
+  证据（2026-09-16 同 SHA 复核，提交 `f964992`、文档提交 `5b19e34`）：
+  `dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore`
+  → **442 passed / 0 failed / 0 skipped**，退出码 0（未复制旧的 174 / 403 数字）。
+  报告：`reports/insert-photos-remediation-receipt.md` §1。
 
-Expected: 退出码 0；收据记录实际通过、失败、跳过数量，不复制旧的 174 数字。
+  ```powershell
+  dotnet test WordTools.Tests\WordTools.Tests.csproj -c Release --no-restore
+  ```
 
-- [ ] **Step 2: 生产项目构建**
+- [x] **Step 2: 生产项目构建**
 
-```powershell
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools\WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
-```
+  证据（同 SHA）：`MSBuild WordTools\WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal`
+  → 0 error，产物 `WordTools\bin\Release\WordTools.dll`，
+  DLL SHA-256 `6b5dd1b337a93fb77acb813fec923d9e5d29226f2eb2f5c1ebbfa073706a6cbc`。
 
-Expected: 0 error；记录 warning 数量和产物路径。
+  ```powershell
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools\WordTools.csproj /t:Rebuild /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+  ```
 
-- [ ] **Step 3: 构建相关 E2E 工程**
+- [x] **Step 3: 构建相关 E2E 工程**
 
-```powershell
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\TableStructureGateE2E\TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\BatchInsertE2E\BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\BatchInsertUIE2E\BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:minimal
-& 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\NumberingRefreshE2E\NumberingRefreshE2E.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:minimal
-```
+  证据（同 SHA）：`TableStructureGateE2E`、`BatchInsertE2E`、`BatchInsertUIE2E` 三个工程
+  `/t:Rebuild /p:Configuration=Release` 均 0 error、退出码 0。
+  **有意偏离本步骤的命令**：**不传** `/p:Platform=x64`——x64 会把产物写到 `bin\x64\Release\net48\`，
+  而 `Matrix.*.ps1` 只消费 `bin\Release\net48\`，会运行过期 exe 并产生假 PASS
+  （该陷阱已在修复计划 Task 3.2 中记录）。`NumberingRefreshE2E` 本轮未重建（未改动相关源码）。
 
-Expected: 四个工程全部 0 error。
+  ```powershell
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\TableStructureGateE2E\TableStructureGateE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\BatchInsertE2E\BatchInsertE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' automation\dotnet\BatchInsertUIE2E\BatchInsertUIE2E.csproj /t:Rebuild /p:Configuration=Release /v:minimal
+  ```
 
-- [ ] **Step 4: 真实 Word headless**
+- [x] **Step 4: 真实 Word headless**
 
-```powershell
-& automation\ps\Invoke-TableStructureGate.ps1
-& automation\ps\Matrix.BatchInsert.ps1
-```
+  证据（同 SHA，Word 16.0）：`& automation\ps\Invoke-TableStructureGate.ps1` → 退出码 0，
+  `reports/table-structure-gate-summary.json` 9/9 `status=PASS`，
+  `auto_column_expansion_validated=true`、`continuation_recovery_validated=true`；
+  `python -m pytest automation/tests/test_batch_insert_e2e.py --e2e-tier standard -q -m integration`
+  → 45 用例矩阵 1 passed、退出码 0。
+  **旧的 `column_policy=strict-match` 表述已作废**：当前该字段由生产审计产出，
+  取值为 `exact-match` / `expand-with-confirmation` / `expand-declined` / `reject-no-delete` / `reject-strict-mismatch`，
+  且扩列已在真实 Word 三路径（接受/拒绝/注入失败）中验证通过。
 
-Expected: `Matrix.BatchInsert.ps1` 退出码为 0；结构闸门允许退出 `0`，或在 `continuation_recovery_validated=true` 时退出 `10`。严格列匹配降级分支启用时，报告必须明确 `column_policy=strict-match`，不能把自动加列标为通过。退出 `20` 时总体验收为 `BLOCKED`。
+  ```powershell
+  & automation\ps\Invoke-TableStructureGate.ps1
+  & automation\ps\Matrix.BatchInsert.ps1
+  ```
 
-- [ ] **Step 5: 真实 FlaUI**
+- [x] **Step 5: 真实 FlaUI**
 
-```powershell
-& automation\ps\Matrix.BatchInsertUI.ps1 -Direct $false
-```
+  证据（同 SHA）：`& automation\ps\Matrix.BatchInsertUI.ps1 -CaseIds "AC-UI-B03;AC-UI-B05;AC-UI-CONT-2;AC-UI-COLUMN-EXPAND" -Direct false -SkipBuild`
+  → 退出码 0、4/4 PASS，全部 `execution_mode=flaui`。
+  风险确认用例证据：`risk_confirm_enabled_before_3s=false`、
+  `risk_confirm_premature_blocked=true`（未满 3 秒无法触发）、
+  `risk_confirm_enabled_after_wait=true`、`risk_confirm_elapsed_ms≈4279/8005`；
+  失焦暂停由 `AC-UI-CONT-2` 的 `risk_confirm_blur_ms=4004` 与
+  `risk_confirm_enabled_while_blurred=false` 证明（字段名与计划措辞不同，语义等价）。
+  `AC-UI-COLUMN-EXPAND` 另证明确认框正文「表格将从 2 列增加到 4 列。」与执行后 **2→4**。
+  **注：** 完整 FlaUI 矩阵（全部 `AC-UI-*`）未运行，属 `NOT RUN`，见收据 §5。
 
-Expected: 退出码 0，所有结果均记录 `execution_mode=flaui`；结构风险用例还必须证明 `risk_confirm_enabled_before_3s=false`、`risk_confirm_enabled_after_3s=true`、`risk_confirm_elapsed_ms>=3000` 和 `risk_confirm_focus_pause_verified=true`。direct 模式结果不得替代该门禁。
+  ```powershell
+  & automation\ps\Matrix.BatchInsertUI.ps1 -Direct false
+  ```
 
-- [ ] **Step 6: 性能对比**
+- [x] **Step 6: 性能对比**
 
-在同一机器、同一 Word 版本、同一 Release 构建下分别运行旧 2 列兼容用例和新 4 列用例各三次，记录中位数。2 列路径的 `add_picture_count` 必须与图片数一致；不得出现额外全表扫描。若现有 `compare-benchmark.ps1` 缺少当前基线，先采集新的同提交 A/B 基线，不伪造 2026-06 历史基线。
+  证据（同 SHA）：`reports/perf-ab-remediation-2col-4col-expand.csv`（3 场景 × 3 次），
+  中位数：匹配 2 列 `total_seconds=0.807` / `insert_images_ms=568`；匹配 4 列 `0.784` / `480`；
+  确认后扩列 `0.634` / `433`。硬性条件：`add_picture_count` 9 次全为 4（= 图片数）；
+  `cell_availability_count` 9 次全为 0（无额外全表扫描；旧实现为 8）；
+  仅扩列运行出现 `column_add_count=2`（= 计划列增量）。未使用 `compare-benchmark.ps1` 的历史基线。
 
-- [ ] **Step 7: 写验收收据**
+- [x] **Step 7: 写验收收据**
 
-收据必须包含：Git SHA、机器、Word 版本、命令、退出码、测试数量、报告文件、列策略、失败/阻塞项、性能中位数和回滚证据。任一真实 Word/FlaUI 门禁未运行时结论写 `BLOCKED`，不得写“完成”。
+  证据：`reports/insert-photos-remediation-receipt.md`（含 SHA、DLL/E2E 指纹、Word 版本、命令、
+  退出码、测试数量、报告文件、列策略、失败/阻塞项、性能中位数与回滚证据），
+  并同步更新 `docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md`（§2.0a–§2.0d + §1 总体表重写）。
+  未运行的门禁（人工无障碍、完整 FlaUI 矩阵）明确记为 `BLOCKED` / `NOT RUN`，未写「完成」。
 
 - [ ] **Step 8: 更新规格状态**
 
-只有所有必需门禁 PASS 后，将规格改为“IMPLEMENTED AND VERIFIED”。严格列匹配分支下必须明确“自动加列未发布”。
+  **有意不勾选**：本步骤的条件是「所有必需门禁 PASS 后改为 IMPLEMENTED AND VERIFIED」，
+  而人工无障碍四项（DPI / Tab / 高对比度 / 屏幕阅读器）**未运行**，条件不成立。
+  已按条件的反面执行：`docs/specs/insert-photos-per-row-and-continue-feasibility.md`
+  更新为带勾选清单的**明确非发布状态**（6 项已满足、1 项未满足），未写 `IMPLEMENTED AND VERIFIED`。
+  待人工验收完成后，本步骤才具备勾选条件。
 
-- [ ] **Step 9: 提交收据**
+- [x] **Step 9: 提交收据**
 
-```powershell
-git add docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
-git commit -m "docs: record N-column continuation acceptance evidence"
-```
+  证据：本次文档提交与修复计划 Task 4.1 的最终提交（见修复计划台账 Task 4.1 Step 4）。
+  原始命令中的提交信息保留为历史文本；实际提交信息为
+  `docs: reconcile batch insertion release status`。
+
+  ```powershell
+  git add docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
+  git commit -m "docs: record N-column continuation acceptance evidence"
+  ```
 
 ---
 

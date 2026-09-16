@@ -1448,37 +1448,55 @@ git commit -m "docs: close insert photos accessibility acceptance"
 - Produces: 与代码、收据和当前 SHA 一致的唯一状态。
 - Consumes: Task 3.2–3.3 的自动化与人工证据。
 
-- [ ] **Step 1: 更新原计划复选框**
+- [x] **Step 1: 更新原计划复选框**
 
-逐项把有直接证据的 `- [ ]` 改为 `- [x]`，并在同一项下面写入：提交 SHA、命令、退出码、报告路径。没有证据的保持未勾选，禁止按阶段批量替换。
+  证据（文档提交见 Step 4；代码证据 SHA `f964992`）：
+  `docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md` 的
+  Task 4.1 验收步骤 1–7、9 已勾选，并在每项下写入提交 SHA、命令、退出码与报告路径
+  （单测 442/退出码 0、四项目 0 error、结构闸门 9/9、功能矩阵 45/45、FlaUI 4/4、
+  性能 9 次采样、收据路径）。
+  Phase 0–3 的 86 个实施步骤**保持未勾选**，因为它们的证据位于更早 SHA；文件顶部新增
+  「复选框口径」与「Task 4.1 Step 8 有意不勾选」的说明，并指向 `reports/insert-photos-remediation-receipt.md`。
+  未按阶段批量替换：`rg -c "^- \[ \]"` 该文件为 87（86 实施 + Step 8），逐项保留原始状态。
 
-- [ ] **Step 2: 清理收据矛盾**
+- [x] **Step 2: 清理收据矛盾**
 
-必须消除：顶部有效提交与 HEAD 不一致、Phase 1 同时 PARTIAL/PASS、“未完成项”表中混入大量 PASS、`Application.Undo` 未验证与 `Document.Undo` 已验证并存、产品 `strict-match` 与实际结构修改不一致。
+  证据：`docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md` 已消除计划列出的五类矛盾：
+  1. **顶部提交与 HEAD 不一致** → 顶部改为唯一「当前有效证据 SHA」`f964992`（代码）/`5b19e34`（文档），
+     并用「SHA 语义说明」声明正文各小节的更早 SHA 只是当时证据；
+  2. **Phase 1 同时 PARTIAL/PASS** → 统一为 PASS，并注明原 PARTIAL 的两处缺口已由
+     Task 1.2/1.3/2.1 闭合；
+  3. **「未完成项」表混入大量 PASS** → §5 重写为「真正未完成」6 项（人工无障碍四项、完整 FlaUI 矩阵、Phase 4），
+     已闭合项移入新的 §5.1 并标注各自证据位置；
+  4. **`Application.Undo` 未验证与 `Document.Undo` 已验证并存** → 保留一条澄清记录：
+     产品不使用 `Application.Undo`（PIA 中不存在），撤销走 `_Document.Undo(ref object)`，
+     由 `AC-CONT-CANCEL` / `AC-CONT-DESC-DEFAULT-ROLLBACK` 端到端验证；
+  5. **产品 `strict-match` 与实际结构修改不一致** → §2.6f/§2.6h 的 `strict-match` 表述标注为历史取值，
+     当前 `column_policy` 由生产审计产出（5 种取值），并在 §1/§6 标注各项「后续闭合」。
 
-- [ ] **Step 3: 更新规格状态**
+- [x] **Step 3: 更新规格状态**
 
-只有以下全部满足才写 `IMPLEMENTED AND VERIFIED`：
+  证据：`docs/specs/insert-photos-per-row-and-continue-feasibility.md` 顶部状态改为
+  「自动化验收全部 PASS，但人工无障碍检查未运行，因此不标记为可发布」，
+  并新增「发布判定」节，按计划的 7 条清单逐项标注：
+  6 项已满足（删列扫描 0 命中、4→2 拒绝零修改、2→4 三路径、扫描无副作用、
+  缺描述行默认样式、同 SHA 全部门禁），1 项未满足（DPI/Tab/高对比度/屏幕阅读器人工检查）。
+  因此**未写** `IMPLEMENTED AND VERIFIED`；文末两处实施前的历史结论也加了「历史表述说明」指向当前判定。
 
-```text
-Columns.Delete 生产扫描 0 命中
-4→2 拒绝且完整指纹不变
-2→4 接受/拒绝/注入失败三路径通过
-普通候选扫描无副作用
-接续缺描述行默认样式通过
-单测、pytest、生产 MSBuild、真实 Word、真实 FlaUI 全部同 SHA
-DPI、Tab、高对比度、屏幕阅读器人工检查完成
-```
+- [x] **Step 4: 最终状态检查并提交**
 
-- [ ] **Step 4: 最终状态检查并提交**
+  证据：本步的检查命令与实际结果：
+  `rg -n "^- \[ \]"`（两个计划）→ 修复计划剩 9 项（Task 3.3 人工 5 项 + Task 4.1 的 1 项未满足条件 + 本步自身），
+  旧计划剩 87 项（86 个实施步骤 + Task 4.1 Step 8），每项都有明确原因；
+  `rg -n "IMPLEMENTED AND VERIFIED"` 规格 → 仅出现在「不写 / 条件未满足」的语境；
+  `git status --short` → 仅本轮计划内的文档修改（`.vscode/` 为既有未跟踪目录，未触碰）。
+  提交信息：`docs: reconcile batch insertion release status`。
 
 ```powershell
 rg -n "^- \[ \]" docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md
 rg -n "PARTIAL|BLOCKED|NOT RUN|未验证|尚未|仍未" docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md
 git status --short
 ```
-
-Expected: 任何剩余项都有明确原因且发布状态与之匹配；工作区只包含计划内文档修改。
 
 ```powershell
 git add docs/superpowers/plans/2026-09-15-insert-photos-architecture-enablement.md docs/specs/insert-photos-per-row-and-continue-feasibility.md docs/superpowers/plans/2026-09-15-insert-photos-acceptance-receipt.md docs/superpowers/plans/2026-09-16-insert-photos-release-blocker-remediation.md
