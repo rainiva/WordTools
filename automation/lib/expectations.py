@@ -72,6 +72,34 @@ NEW_ROW_SHAPE_VALUES = frozenset(
     }
 )
 
+# 发布阻断修复计划 Task 5：四个生产 DLL headless 用例。
+# 三个接续/准备拒绝用例的期望列策略与「人话提示」片段（原因 + 下一步），
+# 片段同时由宿主断言与期望层独立核对，避免单侧伪造。
+STRICT_COLUMN_REJECT_EXPECTATIONS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    # case_id: (column_policy, 原因片段, 下一步片段)
+    "AC-COLUMN-MISMATCH-LOW-CONT": (
+        "reject-mismatch",
+        ("当前图片行有 3 列", "不会自动修改表格列数"),
+        ("请先调整表格或修改", "然后重试", "文档未被修改"),
+    ),
+    "AC-COLUMN-UNDETERMINED-CONT": (
+        "reject-undetermined",
+        ("无法安全确认当前图片行有几列",),
+        ("请把光标放到普通、未合并的图片行后重试",),
+    ),
+    "AC-NEW-ROW-NO-TEMPLATE": (
+        "reject-undetermined",
+        ("无法安全确认当前图片行有几列",),
+        ("请把光标放到普通、未合并的图片行后重试",),
+    ),
+}
+
+# AC-NEW-ROW-AFTER-MERGED：普通 4 列模板行（首行余 3 格）+ 5 张图片 + 需要描述行
+# → 生产接续必须新增 1 个默认描述行 + 1 个图片行 + 1 个描述行。
+NEW_ROW_AFTER_MERGED_EXPECTED_INSERTED_ROWS = 3
+NEW_ROW_AFTER_MERGED_EXPECTED_NEW_IMAGES = 5
+NEW_ROW_AFTER_MERGED_EXPECTED_ROW_CELLS = 4
+
 
 def assert_new_row_shape_is_consistent(result: dict[str, Any]) -> None:
     """核对新增行列形处置与其余审计字段是否自洽。"""
@@ -380,6 +408,104 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
                     result.get("guard_warning_seen"),
                     result.get("risk_confirmation_asked"),
                     result.get("production_column_capability_switch_absent")))
+        return base
+
+    if case_id in STRICT_COLUMN_REJECT_EXPECTATIONS:
+        # 发布阻断修复计划 Task 5 Step 2/4：接续（或无可信模板）的写前拒绝。
+        # 拒绝必须发生在任何写入之前：零写入、无风险确认、图片/行/列与完整指纹不变，
+        # 且提示同时含原因与下一步（宿主断言 + 期望层独立扫原文双保险）。
+        expected_policy, reason_fragments, next_step_fragments = STRICT_COLUMN_REJECT_EXPECTATIONS[case_id]
+        strict_warnings = result.get("strict_warnings")
+        if strict_warnings is None:
+            strict_warnings = result.get("warnings") or []
+        strict_warnings = [str(item) for item in strict_warnings]
+        reason_in_warnings = all(
+            any(fragment in warning for warning in strict_warnings) for fragment in reason_fragments
+        )
+        next_step_in_warnings = all(
+            any(fragment in warning for warning in strict_warnings) for fragment in next_step_fragments
+        )
+        reject_ok = (
+            result.get("strict_ok") is True
+            and result.get("column_policy") == expected_policy
+            and result.get("write_started") is False
+            and result.get("risk_confirmation_required") is False
+            and result.get("risk_confirmation_asked") is False
+            and result.get("document_unchanged") is True
+            and result.get("strict_rows_before") == result.get("strict_rows_after")
+            and bool(result.get("strict_row_cells_before"))
+            and result.get("strict_row_cells_before") == result.get("strict_row_cells_after")
+            and result.get("strict_shapes_before") == result.get("strict_shapes_after")
+            and int(result.get("success_count", -1)) == 0
+            and result.get("strict_reason_seen") is True
+            and result.get("strict_next_step_seen") is True
+            and reason_in_warnings
+            and next_step_in_warnings
+        )
+        reject_ok = reject_ok and _audit_is_consistent(result, base)
+        base["pass"] = reject_ok
+        if not reject_ok:
+            base["details"].append(
+                "expected a write-before continuation rejection for {0}: policy={1} writeStarted={2} "
+                "unchanged={3} rows={4}->{5} shapes={6}->{7} asked={8} reasonSeen={9} nextStepSeen={10}".format(
+                    case_id,
+                    result.get("column_policy"),
+                    result.get("write_started"),
+                    result.get("document_unchanged"),
+                    result.get("strict_rows_before"),
+                    result.get("strict_rows_after"),
+                    result.get("strict_shapes_before"),
+                    result.get("strict_shapes_after"),
+                    result.get("risk_confirmation_asked"),
+                    result.get("strict_reason_seen") and reason_in_warnings,
+                    result.get("strict_next_step_seen") and next_step_in_warnings))
+        return base
+
+    if case_id == "AC-NEW-ROW-AFTER-MERGED":
+        # 发布阻断修复计划 Task 5 Step 3：普通 4 列模板行 + 横向合并尾行。
+        # 生产接续必须新增 ≥2 行，且每个新增图片/描述行按模板列形恢复（4 格、宽度容差内），
+        # 既有行不变，风险确认确实被要求并真正询问过（3 秒门禁本体由真实 FlaUI 用例覆盖），
+        # 审计 new_row_shape 与新增行计数与事实一致。
+        new_row_cell_counts = [int(c) for c in (result.get("strict_new_row_cell_counts") or [])]
+        width_violations = [str(v) for v in (result.get("strict_new_row_width_violations") or []) if str(v)]
+        merged_ok = (
+            result.get("strict_ok") is True
+            and result.get("column_policy") == "exact-match"
+            and result.get("write_started") is True
+            and result.get("document_unchanged") is False
+            and result.get("risk_confirmation_required") is True
+            and result.get("risk_confirmation_asked") is True
+            and result.get("risk_confirmation_accepted") is True
+            and result.get("new_row_shape") in ("inherited-match", "normalized-owned-row")
+            and int(result.get("inserted_row_count", -1)) == NEW_ROW_AFTER_MERGED_EXPECTED_INSERTED_ROWS
+            and int(result.get("strict_rows_before", -1)) + NEW_ROW_AFTER_MERGED_EXPECTED_INSERTED_ROWS
+                == int(result.get("strict_rows_after", -2))
+            and int(result.get("success_count", -1)) == NEW_ROW_AFTER_MERGED_EXPECTED_NEW_IMAGES
+            and int(result.get("strict_shapes_before", -1)) + NEW_ROW_AFTER_MERGED_EXPECTED_NEW_IMAGES
+                == int(result.get("strict_shapes_after", -2))
+            and len(new_row_cell_counts) == NEW_ROW_AFTER_MERGED_EXPECTED_INSERTED_ROWS
+            and all(count == NEW_ROW_AFTER_MERGED_EXPECTED_ROW_CELLS for count in new_row_cell_counts)
+            and not width_violations
+            and result.get("strict_new_rows_ok") is True
+            and result.get("strict_preexisting_preserved") is True
+        )
+        merged_ok = merged_ok and _audit_is_consistent(result, base)
+        base["pass"] = merged_ok
+        if not merged_ok:
+            base["details"].append(
+                "expected production new-row shape recovery after a merged row: policy={0} "
+                "newRowShape={1} insertedRows={2} rows={3}->{4} success={5} cellCounts={6} "
+                "violations={7} preexisting={8} riskAsked={9}".format(
+                    result.get("column_policy"),
+                    result.get("new_row_shape"),
+                    result.get("inserted_row_count"),
+                    result.get("strict_rows_before"),
+                    result.get("strict_rows_after"),
+                    result.get("success_count"),
+                    new_row_cell_counts,
+                    width_violations,
+                    result.get("strict_preexisting_preserved"),
+                    result.get("risk_confirmation_asked")))
         return base
 
     if case_id == "AC-SCAN-READONLY":

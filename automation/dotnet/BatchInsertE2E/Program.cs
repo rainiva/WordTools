@@ -106,7 +106,7 @@ namespace BatchInsertE2E
                         var services = BuildServices(wordToolsAssembly, caseId);
                         // 替身是静态字段，必须逐用例重置，否则后续用例会读到上一个用例的询问记录。
                         _riskConfirmationStub = null;
-                        if (IsContinuationCase(caseId))
+                        if (IsContinuationCase(caseId) || IsStrictColumnCase(caseId))
                         {
                             // 生产默认是「确认服务缺失即拒绝」，因此自动化必须显式注入替身，
                             // 并记录是否真的被询问过，而不是让替身默默接受。
@@ -140,6 +140,12 @@ namespace BatchInsertE2E
                         {
                             // 发布阻断复现（Task 0.1）：列数不一致时的写前拒绝与零修改。
                             RunColumnGuardCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
+                        }
+                        else if (IsStrictColumnCase(caseId))
+                        {
+                            // 发布阻断修复计划 Task 5：严格列校验的生产链路用例
+                            // （接续拒绝、合并行后新行恢复、无可信模板拒绝）。
+                            RunStrictColumnCase(wordToolsAssembly, word, doc, caseId, assetsRoot, services, payload);
                         }
                         else if (IsScanReadOnlyCase(caseId))
                         {
@@ -205,6 +211,12 @@ namespace BatchInsertE2E
                         if (IsColumnGuardCase(caseId))
                         {
                             ApplyColumnGuardAssertions(payload);
+                        }
+                        // 严格列链路断言同样在生产审计填充之后：直接核对
+                        // column_policy / write_started / new_row_shape / 风险确认（Task 5）。
+                        if (IsStrictColumnCase(caseId))
+                        {
+                            ApplyStrictColumnAssertions(payload, caseId);
                         }
                     }
                     catch (Exception ex)
@@ -826,6 +838,38 @@ namespace BatchInsertE2E
                     Set("ContinueFromCursor", true);
                     break;
 
+                case "AC-COLUMN-MISMATCH-LOW-CONT":
+                case "AC-COLUMN-UNDETERMINED-CONT":
+                case "AC-NEW-ROW-NO-TEMPLATE":
+                    // Task 5 Step 2/4：接续（或无可信模板）的写前拒绝。
+                    // 参数最简：拒绝发生在任何写入之前，只关心列策略与提示文案。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", false);
+                    Set("UseFileNameAsDescription", false);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 4);
+                    Set("ContinueFromCursor", true);
+                    break;
+
+                case "AC-NEW-ROW-AFTER-MERGED":
+                    // Task 5 Step 3：普通 4 列模板行 + 横向合并尾行。
+                    // 起始列第 2 列 + 5 张图片 + 文件名描述：首行放 3 张，余 2 张需要
+                    // 1 个新图片行，且目标行下方是合并行 => 再新建默认描述行，
+                    // 生产接续共新增 3 行，每个新行都必须按模板列形恢复。
+                    Set("MinHeight", 30f);
+                    Set("NeedDescription", true);
+                    Set("UseFileNameAsDescription", true);
+                    Set("UseFolderNameAsDescription", false);
+                    Set("NeedAutoNumbering", false);
+                    Set("NumberAlignment", 2);
+                    Set("NumberPosition", 1);
+                    Set("ImagesPerRow", 4);
+                    Set("ContinueFromCursor", true);
+                    break;
+
                 case "AC-TARGET-DRIFT":
                     // 漂移复验只关心「写入是否落在已捕获的目标」，因此用最简参数：
                     // 不写描述、不编号、每行 2 张。
@@ -961,6 +1005,24 @@ namespace BatchInsertE2E
                     Path.Combine(folder, "01.jpg"),
                     CreateLockedImageFixture(profileCaseId, assetsRoot),
                 });
+            }
+            else if (string.Equals(profileCaseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase))
+            {
+                // 5 张图片、起始列第 2 列、每行 4 张：首行放 3 张，余 2 张需要
+                // 1 个新图片行（含描述行），加上合并尾行前的默认描述行共新增 3 行。
+                Set("SelectedFiles", new[]
+                {
+                    Path.Combine(folder, "01.jpg"),
+                    Path.Combine(folder, "02.jpg"),
+                    Path.Combine(folder, "03.jpg"),
+                    Path.Combine(folder, "04.jpg"),
+                    Path.Combine(assetsRoot, "images", "single", "01.jpg"),
+                });
+            }
+            else if (IsStrictColumnCase(profileCaseId))
+            {
+                // 接续拒绝路径：1 张有效图片即可，拒绝发生在任何写入之前。
+                Set("SelectedFiles", new[] { Path.Combine(folder, "01.jpg") });
             }
             else if (IsContinuationCase(profileCaseId))
             {
@@ -2745,6 +2807,429 @@ namespace BatchInsertE2E
             }
         }
 
+        // ---------------------------------------------------------------- Task 5
+        // 严格列校验的生产链路用例：两个接续写前拒绝（低列数不匹配 / 合并行不可判定）、
+        // 合并尾行后的新行列形恢复、无可信模板拒绝。
+        // 全部经过真实 WordTools.dll 的生产 Coordinator 与审计 sink，
+        // 观察字段只记录事实，判定集中在 ApplyStrictColumnAssertions。
+
+        /// <summary>AC-NEW-ROW-AFTER-MERGED 的夹具固定 2 行、生产接续新增 3 行、写入 5 张新图片。</summary>
+        private const int StrictColumnMergedCaseFixtureRows = 2;
+
+        private const int StrictColumnMergedCaseInsertedRows = 3;
+
+        private const int StrictColumnMergedCaseNewImages = 5;
+
+        private const int StrictColumnMergedCaseColumns = 4;
+
+        /// <summary>夹具捕获的可信模板行（第 1 行）逐格宽度，供新行宽度容差比对。</summary>
+        private static List<float> _strictTemplateWidths;
+
+        private static bool IsStrictColumnCase(string caseId)
+        {
+            return string.Equals(caseId, "AC-COLUMN-MISMATCH-LOW-CONT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-COLUMN-UNDETERMINED-CONT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-NEW-ROW-NO-TEMPLATE", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsStrictColumnRejectCase(string caseId)
+        {
+            return IsStrictColumnCase(caseId)
+                && !string.Equals(caseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string StrictColumnExpectedPolicy(string caseId)
+        {
+            if (string.Equals(caseId, "AC-COLUMN-MISMATCH-LOW-CONT", StringComparison.OrdinalIgnoreCase))
+            {
+                return "reject-mismatch";
+            }
+
+            return string.Equals(caseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase)
+                ? "exact-match"
+                : "reject-undetermined";
+        }
+
+        /// <summary>拒绝提示里「发生了什么」的部分；与生产 DescribeColumnAction 文案对齐。</summary>
+        private static string StrictColumnReasonFragment(string caseId)
+        {
+            return string.Equals(caseId, "AC-COLUMN-MISMATCH-LOW-CONT", StringComparison.OrdinalIgnoreCase)
+                ? "当前图片行有 3 列"
+                : "无法安全确认当前图片行有几列";
+        }
+
+        /// <summary>拒绝提示里「用户下一步做什么」的部分。</summary>
+        private static string StrictColumnNextStepFragment(string caseId)
+        {
+            return string.Equals(caseId, "AC-COLUMN-MISMATCH-LOW-CONT", StringComparison.OrdinalIgnoreCase)
+                ? "请先调整表格或修改"
+                : "请把光标放到普通、未合并的图片行后重试";
+        }
+
+        private static void RunStrictColumnCase(
+            Assembly wordToolsAssembly,
+            Application word,
+            Document doc,
+            string caseId,
+            string assetsRoot,
+            object services,
+            Dictionary<string, object> payload)
+        {
+            var table = doc.Tables[1];
+
+            // 1) 夹具：只构造文档状态，不经过生产写入路径。
+            PrepareStrictColumnFixture(doc, table, caseId, assetsRoot, payload);
+
+            // 2) 基线：行数、逐行物理格数、图片数、完整语义指纹。
+            payload["strict_rows_before"] = table.Rows.Count;
+            payload["strict_row_cells_before"] = ReadPhysicalCellCounts(table);
+            payload["strict_shapes_before"] = doc.InlineShapes.Count;
+            var beforeHash = DocumentAnalyzer.ComputeSha256(DocumentAnalyzer.CaptureSemanticSnapshot(doc));
+            payload["strict_fingerprint_before"] = beforeHash;
+
+            // 主流程在夹具就绪前已取过一次审计基线；这里以夹具就绪状态为准重取，
+            // 否则 inserted_row_count 会把夹具删掉的行也算进去。
+            _caseInitialRowCount = table.Rows.Count;
+            _caseInitialNaCount = CountNaCells(doc);
+
+            // 3) 光标就位，走生产 Orchestrator → Coordinator。
+            SelectStrictColumnTarget(table, caseId, payload);
+            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
+            ExecuteOrchestrator(wordToolsAssembly, word, request, services);
+
+            // 4) 观察：与基线同口径重读。
+            table = doc.Tables[1];
+            payload["strict_rows_after"] = table.Rows.Count;
+            payload["strict_row_cells_after"] = ReadPhysicalCellCounts(table);
+            payload["strict_shapes_after"] = doc.InlineShapes.Count;
+            var afterHash = DocumentAnalyzer.ComputeSha256(DocumentAnalyzer.CaptureSemanticSnapshot(doc));
+            payload["strict_fingerprint_after"] = afterHash;
+            payload["document_unchanged"] = string.Equals(beforeHash, afterHash, StringComparison.Ordinal);
+
+            var notificationService = services.GetType().GetProperty("NotificationService")?.GetValue(services, null);
+            var warnings = GetNotificationMessages(notificationService, "Warnings");
+            payload["strict_warnings"] = warnings;
+            payload["strict_reason_seen"] = AnyWarningContaining(warnings, StrictColumnReasonFragment(caseId));
+            payload["strict_next_step_seen"] = AnyWarningContaining(warnings, StrictColumnNextStepFragment(caseId));
+
+            if (string.Equals(caseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase))
+            {
+                ObserveNewRowAfterMerged(wordToolsAssembly, table, payload);
+            }
+        }
+
+        /// <summary>
+        /// 四个用例的文档夹具。列数调整复用 BuildColumnFixture（夹具不受生产禁删列约束），
+        /// 行裁剪与合并只发生在用例侧，生产路径只看到最终的文档状态。
+        /// </summary>
+        private static void PrepareStrictColumnFixture(
+            Document doc, Table table, string caseId, string assetsRoot, Dictionary<string, object> payload)
+        {
+            var imagePath = Path.Combine(assetsRoot, "images", "single", "01.jpg");
+            switch ((caseId ?? string.Empty).ToUpperInvariant())
+            {
+                case "AC-COLUMN-MISMATCH-LOW-CONT":
+                    // 目标行是可信普通行但只有 3 列，每行图片数设置为 4：不匹配拒绝。
+                    BuildColumnFixture(doc, 3);
+                    TrimTableRows(table, 3);
+                    table.Cell(1, 1).Range.InlineShapes.AddPicture(imagePath);
+                    break;
+
+                case "AC-COLUMN-UNDETERMINED-CONT":
+                    // 目标是横向合并行；下方仍有正常 4 列行，
+                    // 生产不得把后者当成「看起来差不多」的替代模板。
+                    BuildColumnFixture(doc, 4);
+                    TrimTableRows(table, 3);
+                    MergeTableRow(table, 1);
+                    table.Cell(1, 1).Range.InlineShapes.AddPicture(imagePath);
+                    break;
+
+                case "AC-NEW-ROW-NO-TEMPLATE":
+                    // 全表没有任何普通行，且各行合并方式不一致（整行合并 / 两段合并 / 部分合并），
+                    // 既不存在可信模板行，整表网格列数也无法可靠读取——
+                    // 注意：把每一行都整行合并会得到一张「真 1 列表」，
+                    // 那是不匹配（reject-mismatch）而不是不可判定。
+                    BuildColumnFixture(doc, 4);
+                    TrimTableRows(table, 3);
+                    MergeTableRow(table, 1);
+                    table.Cell(2, 1).Merge(table.Cell(2, 2));
+                    table.Cell(2, 2).Merge(table.Cell(2, 3));
+                    table.Cell(3, 1).Merge(table.Cell(3, 3));
+                    table.Cell(1, 1).Range.InlineShapes.AddPicture(imagePath);
+                    break;
+
+                case "AC-NEW-ROW-AFTER-MERGED":
+                    // 普通 4 列图片模板行 + 横向合并尾行：
+                    // 新增行只能按模板行的列形建立，合并尾行必须原样留在下游。
+                    BuildColumnFixture(doc, StrictColumnMergedCaseColumns);
+                    TrimTableRows(table, StrictColumnMergedCaseFixtureRows);
+                    table.Cell(1, 1).Range.InlineShapes.AddPicture(imagePath);
+                    MergeTableRow(table, 2);
+                    table.Cell(2, 1).Range.Text = "合并尾行";
+                    _strictTemplateWidths = ReadRowCellWidths(table, 1);
+                    payload["strict_merged_row_text_before"] = Normalize(table.Cell(2, 1).Range.Text);
+                    break;
+            }
+        }
+
+        /// <summary>夹具：把表格裁到 keepRows 行（从末尾删，仅在用例侧使用）。</summary>
+        private static void TrimTableRows(Table table, int keepRows)
+        {
+            while (table.Rows.Count > keepRows)
+            {
+                table.Rows[table.Rows.Count].Delete();
+            }
+        }
+
+        /// <summary>夹具：把指定行横向合并成一个单元格。</summary>
+        private static void MergeTableRow(Table table, int rowIndex)
+        {
+            var cells = table.Rows[rowIndex].Cells.Count;
+            if (cells > 1)
+            {
+                table.Cell(rowIndex, 1).Merge(table.Cell(rowIndex, cells));
+            }
+        }
+
+        private static void SelectStrictColumnTarget(Table table, string caseId, Dictionary<string, object> payload)
+        {
+            // 拒绝用例中合并目标的列号是 1；其余从已有图片行的第 2 列接续。
+            var column = string.Equals(caseId, "AC-COLUMN-MISMATCH-LOW-CONT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-NEW-ROW-AFTER-MERGED", StringComparison.OrdinalIgnoreCase)
+                ? 2
+                : 1;
+            table.Cell(1, column).Range.Select();
+            payload["target_row"] = 1;
+            payload["target_column"] = column;
+        }
+
+        /// <summary>
+        /// AC-NEW-ROW-AFTER-MERGED 的执行后观察：新增行是插入点（第 2 行）起、
+        /// 合并尾行之前的连续区间，逐行核对格数与模板宽度容差；
+        /// 既有行（模板图片行与合并尾行）必须原样保留。
+        /// </summary>
+        private static void ObserveNewRowAfterMerged(
+            Assembly wordToolsAssembly, Table table, Dictionary<string, object> payload)
+        {
+            var rowsAfter = table.Rows.Count;
+            var inserted = rowsAfter - StrictColumnMergedCaseFixtureRows;
+            payload["strict_expected_inserted_rows"] = StrictColumnMergedCaseInsertedRows;
+
+            var cellCounts = new List<int>();
+            var violations = new List<string>();
+            var newRowsOk = inserted >= 2;
+            for (var row = StrictColumnMergedCaseFixtureRows; row < rowsAfter; row++)
+            {
+                var cells = CountRowPhysicalCells(table, row);
+                cellCounts.Add(cells);
+                if (cells != StrictColumnMergedCaseColumns)
+                {
+                    newRowsOk = false;
+                    violations.Add("cell-count:" + cells);
+                    continue;
+                }
+
+                var violation = CheckWidthsWithinTemplate(wordToolsAssembly, _strictTemplateWidths, ReadRowCellWidths(table, row));
+                violations.Add(violation ?? string.Empty);
+                if (violation != null)
+                {
+                    newRowsOk = false;
+                }
+            }
+
+            payload["strict_new_row_cell_counts"] = cellCounts;
+            payload["strict_new_row_width_violations"] = violations;
+            payload["strict_new_rows_ok"] = newRowsOk;
+
+            string mergedTextAfter;
+            int mergedRowCells;
+            try
+            {
+                mergedRowCells = CountRowPhysicalCells(table, rowsAfter);
+                mergedTextAfter = Normalize(table.Cell(rowsAfter, 1).Range.Text);
+            }
+            catch (Exception ex)
+            {
+                mergedRowCells = -1;
+                mergedTextAfter = "<error " + ex.Message + ">";
+            }
+
+            var mergedBefore = payload.TryGetValue("strict_merged_row_text_before", out var beforeValue)
+                ? beforeValue as string
+                : null;
+            payload["strict_merged_row_text_after"] = mergedTextAfter;
+            var mergedPreserved = mergedRowCells == 1
+                && string.Equals(mergedBefore, mergedTextAfter, StringComparison.Ordinal);
+
+            bool templatePreserved;
+            try
+            {
+                templatePreserved = CountRowPhysicalCells(table, 1) == StrictColumnMergedCaseColumns
+                    && table.Cell(1, 1).Range.InlineShapes.Count > 0;
+            }
+            catch
+            {
+                templatePreserved = false;
+            }
+
+            payload["strict_merged_row_preserved"] = mergedPreserved;
+            payload["strict_template_row_preserved"] = templatePreserved;
+            payload["strict_preexisting_preserved"] = mergedPreserved && templatePreserved;
+        }
+
+        /// <summary>逐行物理格数（Row.Cells.Count），合并行会如实读出更少的格数。</summary>
+        private static List<int> ReadPhysicalCellCounts(Table table)
+        {
+            var counts = new List<int>();
+            for (var row = 1; row <= table.Rows.Count; row++)
+            {
+                counts.Add(CountRowPhysicalCells(table, row));
+            }
+
+            return counts;
+        }
+
+        private static int CountRowPhysicalCells(Table table, int rowIndex)
+        {
+            var count = 0;
+            foreach (var item in table.Rows[rowIndex].Cells)
+            {
+                _ = (Cell)item;
+                count++;
+            }
+
+            return count;
+        }
+
+        private static List<float> ReadRowCellWidths(Table table, int rowIndex)
+        {
+            var widths = new List<float>();
+            var cells = CountRowPhysicalCells(table, rowIndex);
+            for (var column = 1; column <= cells; column++)
+            {
+                widths.Add(table.Cell(rowIndex, column).Width);
+            }
+
+            return widths;
+        }
+
+        /// <summary>
+        /// 用生产 InsertedRowShapePolicy.WidthToleranceViolation 复核新行宽度，
+        /// 与执行器的后置条件同一把尺，不在自动化里复制容差常量。
+        /// </summary>
+        private static string CheckWidthsWithinTemplate(
+            Assembly wordToolsAssembly, List<float> templateWidths, List<float> actualWidths)
+        {
+            if (templateWidths == null || templateWidths.Count == 0 || actualWidths == null)
+            {
+                return "template-or-actual-widths-missing";
+            }
+
+            return InvokeStatic(
+                wordToolsAssembly,
+                "WordTools.Services.Tables.InsertedRowShapePolicy",
+                "WidthToleranceViolation",
+                new object[] { templateWidths, actualWidths }) as string;
+        }
+
+        private static bool AnyWarningContaining(string[] warnings, string fragment)
+        {
+            if (warnings == null || string.IsNullOrEmpty(fragment))
+            {
+                return false;
+            }
+
+            foreach (var warning in warnings)
+            {
+                if (warning != null && warning.IndexOf(fragment, StringComparison.Ordinal) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Task 5 四个用例的显式断言。拒绝用例：零写入、无确认、行/列/图片/指纹不变、
+        /// 提示含原因和下一步；新行恢复用例：新增行计数、每新行 4 格、宽度容差、
+        /// 既有行不变、风险确认确实被要求并询问过、审计 new_row_shape 与事实一致。
+        /// </summary>
+        private static void ApplyStrictColumnAssertions(Dictionary<string, object> payload, string caseId)
+        {
+            var rowsBefore = ReadInt(payload, "strict_rows_before");
+            var rowsAfter = ReadInt(payload, "strict_rows_after");
+            var shapesBefore = ReadInt(payload, "strict_shapes_before");
+            var shapesAfter = ReadInt(payload, "strict_shapes_after");
+            var policy = Convert.ToString(payload.TryGetValue("column_policy", out var p) ? p : null);
+            var writeStarted = GetBoolProperty(payload, "write_started");
+            var riskRequired = GetBoolProperty(payload, "risk_confirmation_required");
+            var riskAsked = RiskConfirmationWasAsked();
+            var unchanged = GetBoolProperty(payload, "document_unchanged");
+            var cellsBefore = payload.TryGetValue("strict_row_cells_before", out var cb) ? cb as List<int> : null;
+            var cellsAfter = payload.TryGetValue("strict_row_cells_after", out var ca) ? ca as List<int> : null;
+            var sameCells = cellsBefore != null && cellsAfter != null
+                && string.Join(",", cellsBefore) == string.Join(",", cellsAfter);
+
+            bool ok;
+            if (IsStrictColumnRejectCase(caseId))
+            {
+                ok = string.Equals(policy, StrictColumnExpectedPolicy(caseId), StringComparison.Ordinal)
+                    && !writeStarted
+                    && !riskRequired
+                    && !riskAsked
+                    && unchanged
+                    && rowsBefore > 0
+                    && rowsBefore == rowsAfter
+                    && shapesBefore == shapesAfter
+                    && sameCells
+                    && ReadInt(payload, "success_count") == 0
+                    && GetBoolProperty(payload, "strict_reason_seen")
+                    && GetBoolProperty(payload, "strict_next_step_seen");
+            }
+            else
+            {
+                var newRowShape = Convert.ToString(payload.TryGetValue("new_row_shape", out var ns) ? ns : null);
+                var shapeOk = string.Equals(newRowShape, "inherited-match", StringComparison.Ordinal)
+                    || string.Equals(newRowShape, "normalized-owned-row", StringComparison.Ordinal);
+                ok = string.Equals(policy, "exact-match", StringComparison.Ordinal)
+                    && writeStarted
+                    && !unchanged
+                    && riskRequired
+                    && riskAsked
+                    && RiskConfirmationWasAccepted()
+                    && shapeOk
+                    && ReadInt(payload, "inserted_row_count") == StrictColumnMergedCaseInsertedRows
+                    && rowsAfter == rowsBefore + StrictColumnMergedCaseInsertedRows
+                    && ReadInt(payload, "success_count") == StrictColumnMergedCaseNewImages
+                    && shapesAfter == shapesBefore + StrictColumnMergedCaseNewImages
+                    && GetBoolProperty(payload, "strict_new_rows_ok")
+                    && GetBoolProperty(payload, "strict_preexisting_preserved");
+            }
+
+            payload["strict_ok"] = ok;
+            if (!ok)
+            {
+                payload["pass"] = false;
+                payload["error"] = string.Format(
+                    "strict column assertion failed for {0}: policy={1} writeStarted={2} unchanged={3} rows={4}->{5} shapes={6}->{7} success={8} insertedRows={9} riskRequired={10} riskAsked={11} newRowShape={12}",
+                    caseId,
+                    policy,
+                    writeStarted,
+                    unchanged,
+                    rowsBefore,
+                    rowsAfter,
+                    shapesBefore,
+                    shapesAfter,
+                    ReadInt(payload, "success_count"),
+                    ReadInt(payload, "inserted_row_count"),
+                    riskRequired,
+                    riskAsked,
+                    payload.TryGetValue("new_row_shape", out var shape) ? shape : null);
+            }
+        }
+
         private static void ApplyNumberingAssertions(Dictionary<string, object> payload, string caseId)
         {
             if (!IsNumberingCase(caseId))
@@ -3163,10 +3648,10 @@ namespace BatchInsertE2E
                 payload["column_policy"] = "exact-match";
             }
 
-            var isContinuation = IsContinuationCase(caseId);
+            var isContinuation = IsContinuationCase(caseId) || IsStrictColumnCase(caseId);
             payload["continue_from_cursor"] = isContinuation;
             payload["images_per_row"] = isContinuation
-                ? 2
+                ? (IsStrictColumnCase(caseId) ? 4 : 2)
                 : (IsNColumnCase(caseId) ? ImagesPerRowForCase(caseId) : 2);
 
             // 漂移复验用例会先写入实际解析到的目标坐标与观察结论，这里不得覆盖。

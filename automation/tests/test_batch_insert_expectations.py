@@ -601,3 +601,178 @@ def test_column_guard_negative_controls(case_id, field, value):
     assert result["pass"] is False, result
     assert result["details"], result
 
+
+# --- 发布阻断修复计划 Task 5：四个生产 DLL headless 用例的期望层 ---
+
+
+_STRICT_UNDETERMINED_WARNING = (
+    "无法安全确认当前图片行有几列，可能存在合并单元格或复杂表格结构。"
+    "为避免改乱表格，本次没有插入图片。请把光标放到普通、未合并的图片行后重试。"
+)
+
+_STRICT_MISMATCH_WARNING = (
+    "当前图片行有 3 列，但“每行图片数”设置为 4。程序不会自动修改表格列数。"
+    "请先调整表格或修改“每行图片数”，然后重试。文档未被修改。"
+)
+
+
+def _strict_reject_payload(case_id, **overrides):
+    is_mismatch = case_id == "AC-COLUMN-MISMATCH-LOW-CONT"
+    warnings = [_STRICT_MISMATCH_WARNING if is_mismatch else _STRICT_UNDETERMINED_WARNING]
+    row_cells = [3, 3, 3] if is_mismatch else [1, 4, 4]
+    payload = {
+        "case_id": case_id,
+        "pass": True,
+        "strict_ok": True,
+        "column_policy": "reject-mismatch" if is_mismatch else "reject-undetermined",
+        "write_started": False,
+        "structure_changed": False,
+        "risk_confirmation_required": False,
+        "risk_confirmation_asked": False,
+        "risk_confirmation_accepted": None,
+        "rollback_required": False,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+        "new_row_shape": "not-needed",
+        "document_unchanged": True,
+        "strict_rows_before": 3,
+        "strict_rows_after": 3,
+        "strict_row_cells_before": list(row_cells),
+        "strict_row_cells_after": list(row_cells),
+        "strict_shapes_before": 1,
+        "strict_shapes_after": 1,
+        "success_count": 0,
+        "strict_reason_seen": True,
+        "strict_next_step_seen": True,
+        "strict_warnings": warnings,
+        "warnings": warnings,
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    ["AC-COLUMN-MISMATCH-LOW-CONT", "AC-COLUMN-UNDETERMINED-CONT", "AC-NEW-ROW-NO-TEMPLATE"],
+)
+def test_strict_column_reject_cases_pass(case_id):
+    result = evaluate_batch_insert_case(case_id, _strict_reject_payload(case_id))
+    assert result["pass"] is True, result
+
+
+@pytest.mark.parametrize(
+    ("case_id", "field", "value"),
+    [
+        # 策略字段被伪造或与事实不符。
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "column_policy", "reject-undetermined"),
+        ("AC-COLUMN-UNDETERMINED-CONT", "column_policy", "reject-mismatch"),
+        ("AC-NEW-ROW-NO-TEMPLATE", "column_policy", "exact-match"),
+        # 拒绝路径却已经开始写入或弹了风险确认。
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "write_started", True),
+        ("AC-COLUMN-UNDETERMINED-CONT", "write_started", True),
+        ("AC-NEW-ROW-NO-TEMPLATE", "risk_confirmation_required", True),
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "risk_confirmation_asked", True),
+        ("AC-COLUMN-UNDETERMINED-CONT", "risk_confirmation_asked", True),
+        # 文档被修改：指纹、行数、列数、图片数任一变化都必须判失败。
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "document_unchanged", False),
+        ("AC-COLUMN-UNDETERMINED-CONT", "document_unchanged", False),
+        ("AC-NEW-ROW-NO-TEMPLATE", "strict_rows_after", 4),
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "strict_row_cells_after", [3, 3, 4]),
+        ("AC-COLUMN-UNDETERMINED-CONT", "strict_shapes_after", 2),
+        ("AC-NEW-ROW-NO-TEMPLATE", "success_count", 1),
+        # 提示必须含原因和下一步（宿主断言与期望层独立扫描都不能缺）。
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "strict_reason_seen", False),
+        ("AC-COLUMN-UNDETERMINED-CONT", "strict_next_step_seen", False),
+        ("AC-NEW-ROW-NO-TEMPLATE", "strict_warnings", ["已停止。"]),
+        ("AC-COLUMN-MISMATCH-LOW-CONT", "strict_warnings", []),
+        # 宿主自身判定也必须为真。
+        ("AC-COLUMN-UNDETERMINED-CONT", "strict_ok", False),
+    ],
+)
+def test_strict_column_reject_negative_controls(case_id, field, value):
+    result = evaluate_batch_insert_case(case_id, _strict_reject_payload(case_id, **{field: value}))
+    assert result["pass"] is False, result
+    assert result["details"], result
+
+
+def _new_row_after_merged_payload(**overrides):
+    payload = {
+        "case_id": "AC-NEW-ROW-AFTER-MERGED",
+        "pass": True,
+        "strict_ok": True,
+        "column_policy": "exact-match",
+        "write_started": True,
+        "structure_changed": False,
+        "risk_confirmation_required": True,
+        "risk_confirmation_asked": True,
+        "risk_confirmation_accepted": True,
+        "rollback_required": True,
+        "rollback_attempted": False,
+        "rollback_succeeded": None,
+        "new_row_shape": "normalized-owned-row",
+        "document_unchanged": False,
+        "inserted_row_count": 3,
+        "strict_rows_before": 2,
+        "strict_rows_after": 5,
+        "strict_shapes_before": 1,
+        "strict_shapes_after": 6,
+        "success_count": 5,
+        "strict_new_row_cell_counts": [4, 4, 4],
+        "strict_new_row_width_violations": ["", "", ""],
+        "strict_new_rows_ok": True,
+        "strict_preexisting_preserved": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_new_row_after_merged_passes():
+    result = evaluate_batch_insert_case("AC-NEW-ROW-AFTER-MERGED", _new_row_after_merged_payload())
+    assert result["pass"] is True, result
+
+
+def test_new_row_after_merged_passes_with_inherited_match():
+    result = evaluate_batch_insert_case(
+        "AC-NEW-ROW-AFTER-MERGED", _new_row_after_merged_payload(new_row_shape="inherited-match")
+    )
+    assert result["pass"] is True, result
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        # 策略与列形处置不得伪造；rejected/not-needed 都不是成功恢复。
+        ("column_policy", "reject-undetermined"),
+        ("new_row_shape", "rejected"),
+        ("new_row_shape", "not-needed"),
+        # 没写就是没写：「成功恢复」不得由零写入冒充。
+        ("write_started", False),
+        ("document_unchanged", True),
+        ("success_count", 4),
+        ("strict_shapes_after", 5),
+        # 新增行计数必须与事实一致。
+        ("inserted_row_count", 2),
+        ("strict_rows_after", 4),
+        # 风险确认必须真的被要求并询问过。
+        ("risk_confirmation_required", False),
+        ("risk_confirmation_asked", False),
+        ("risk_confirmation_accepted", False),
+        # 新增行必须每行 4 格且宽度在容差内。
+        ("strict_new_row_cell_counts", [4, 1, 4]),
+        ("strict_new_row_cell_counts", [4, 4]),
+        ("strict_new_row_width_violations", ["", "第 2 格宽度偏差 3.5 pt", ""]),
+        ("strict_new_rows_ok", False),
+        # 既有行不得被改动。
+        ("strict_preexisting_preserved", False),
+        # 宿主自身判定也必须为真。
+        ("strict_ok", False),
+    ],
+)
+def test_new_row_after_merged_negative_controls(field, value):
+    result = evaluate_batch_insert_case(
+        "AC-NEW-ROW-AFTER-MERGED", _new_row_after_merged_payload(**{field: value})
+    )
+    assert result["pass"] is False, result
+    assert result["details"], result
+
+
