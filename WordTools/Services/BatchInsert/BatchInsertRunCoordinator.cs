@@ -263,13 +263,7 @@ namespace WordTools.Services
                 _progressReporter?.Show();
                 _appContext.DoEvents();
 
-                WdParagraphAlignment wdAlignment;
-                switch (options.NumberAlignment)
-                {
-                    case 1: wdAlignment = WdParagraphAlignment.wdAlignParagraphLeft; break;
-                    case 3: wdAlignment = WdParagraphAlignment.wdAlignParagraphRight; break;
-                    default: wdAlignment = WdParagraphAlignment.wdAlignParagraphCenter; break;
-                }
+                WdParagraphAlignment wdAlignment = ResolveNumberAlignment(options);
 
                 bool isFirstSeqField = true;
                 int startNumber = 1;
@@ -679,13 +673,7 @@ namespace WordTools.Services
                 startNumber = TableNumberingService.CalculateNextSequenceNumber(table, targetRow);
             }
 
-            WdParagraphAlignment alignment;
-            switch (options.NumberAlignment)
-            {
-                case 1: alignment = WdParagraphAlignment.wdAlignParagraphLeft; break;
-                case 3: alignment = WdParagraphAlignment.wdAlignParagraphRight; break;
-                default: alignment = WdParagraphAlignment.wdAlignParagraphCenter; break;
-            }
+            WdParagraphAlignment alignment = ResolveNumberAlignment(options);
 
             executionContext = new BatchInsertContext(
                 request,
@@ -817,6 +805,16 @@ namespace WordTools.Services
             catch (Exception ex)
             {
                 SafeIgnore(ex, "关闭进度窗口失败");
+            }
+        }
+
+        private static WdParagraphAlignment ResolveNumberAlignment(BatchInsertOptions options)
+        {
+            switch (options.NumberAlignment)
+            {
+                case 1: return WdParagraphAlignment.wdAlignParagraphLeft;
+                case 3: return WdParagraphAlignment.wdAlignParagraphRight;
+                default: return WdParagraphAlignment.wdAlignParagraphCenter;
             }
         }
 

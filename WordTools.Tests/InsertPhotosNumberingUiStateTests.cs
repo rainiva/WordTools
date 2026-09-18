@@ -60,5 +60,46 @@ namespace WordTools.Tests
             Assert.True(state.NumberAfterDescEnabled);
             Assert.Equal(2, state.EffectiveNumberPosition);
         }
+
+        [Fact]
+        public void Existing_native_numbering_only_seeds_initial_position_and_alignment()
+        {
+            var state = new InsertPhotosNumberingUiState
+            {
+                UseNativeNumbering = false,
+                NumberPosition = 2,
+                NumberAlignment = 2
+            };
+
+            state.ApplyExistingNativeNumberingDefaults(
+                hasExistingNativeNumbering: true,
+                existingAlignment: 1);
+
+            Assert.Equal(1, state.NumberPosition);
+            Assert.Equal(1, state.NumberAlignment);
+
+            state.NumberPosition = 2;
+            state.NumberAlignment = 2;
+
+            Assert.Equal(2, state.EffectiveNumberPosition);
+            Assert.Equal(2, state.NumberAlignment);
+        }
+
+        [Fact]
+        public void Missing_native_numbering_preserves_configured_defaults()
+        {
+            var state = new InsertPhotosNumberingUiState
+            {
+                NumberPosition = 2,
+                NumberAlignment = 2
+            };
+
+            state.ApplyExistingNativeNumberingDefaults(
+                hasExistingNativeNumbering: false,
+                existingAlignment: 1);
+
+            Assert.Equal(2, state.NumberPosition);
+            Assert.Equal(2, state.NumberAlignment);
+        }
     }
 }

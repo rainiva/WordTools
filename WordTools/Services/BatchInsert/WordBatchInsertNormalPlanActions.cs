@@ -300,6 +300,17 @@ namespace WordTools.Services
                     return false;
                 }
 
+                string numberingError;
+                if (!TableNumberingService.TryRemoveNumberingFromImageCell(cell, out numberingError))
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列无法清除图片格继承的编号：{2}",
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        numberingError ?? "未知错误");
+                    return false;
+                }
+
                 if (snapshot.HasImage)
                 {
                     BatchInsertExecutorHelpers.AddOverwriteWarning(

@@ -11,15 +11,23 @@ namespace WordTools.Tests
         private const string KeyName = "ImagesPerRow";
 
         [Fact]
-        public void GetImagesPerRow_defaults_to_two_when_missing()
+        public void New_word_session_defaults_to_two_and_ignores_old_registry_value()
         {
             DeleteKey();
             try
             {
-                Assert.Equal(2, ConfigService.GetImagesPerRowFromRegistry());
+                using (var key = Registry.CurrentUser.CreateSubKey(RegistryPath))
+                {
+                    key?.SetValue(KeyName, "4");
+                }
+
+                ConfigService.ResetImagesPerRowForSession();
+
+                Assert.Equal(2, ConfigService.GetImagesPerRow());
             }
             finally
             {
+                ConfigService.ResetImagesPerRowForSession();
                 DeleteKey();
             }
         }
@@ -29,41 +37,41 @@ namespace WordTools.Tests
         [InlineData(2)]
         [InlineData(3)]
         [InlineData(4)]
-        public void SaveImagesPerRow_persists_supported_values(int value)
+        public void SaveImagesPerRow_keeps_supported_values_only_in_current_session(int value)
         {
             DeleteKey();
             try
             {
-                ConfigService.SaveImagesPerRowToRegistry(value);
-                Assert.Equal(value, ConfigService.GetImagesPerRowFromRegistry());
+                ConfigService.ResetImagesPerRowForSession();
+                ConfigService.SaveImagesPerRow(value);
+
+                Assert.Equal(value, ConfigService.GetImagesPerRow());
+                using (var key = Registry.CurrentUser.OpenSubKey(RegistryPath))
+                {
+                    Assert.True(key == null || Array.IndexOf(key.GetValueNames(), KeyName) < 0);
+                }
             }
             finally
             {
+                ConfigService.ResetImagesPerRowForSession();
                 DeleteKey();
             }
         }
 
-        [Theory]
-        [InlineData("0")]
-        [InlineData("5")]
-        [InlineData("-1")]
-        [InlineData("abc")]
-        [InlineData("")]
-        public void GetImagesPerRow_falls_back_to_two_for_invalid_registry_values(string stored)
+        [Fact]
+        public void ResetImagesPerRowForSession_restores_two()
         {
-            DeleteKey();
             try
             {
-                using (var key = Registry.CurrentUser.CreateSubKey(RegistryPath))
-                {
-                    key?.SetValue(KeyName, stored);
-                }
+                ConfigService.SaveImagesPerRow(4);
 
-                Assert.Equal(2, ConfigService.GetImagesPerRowFromRegistry());
+                ConfigService.ResetImagesPerRowForSession();
+
+                Assert.Equal(2, ConfigService.GetImagesPerRow());
             }
             finally
             {
-                DeleteKey();
+                ConfigService.ResetImagesPerRowForSession();
             }
         }
 
@@ -76,47 +84,13 @@ namespace WordTools.Tests
             DeleteKey();
             try
             {
+                ConfigService.ResetImagesPerRowForSession();
                 Assert.Throws<ArgumentOutOfRangeException>(() => ConfigService.SaveImagesPerRow(value));
-                Assert.Equal(2, ConfigService.GetImagesPerRowFromRegistry());
+                Assert.Equal(2, ConfigService.GetImagesPerRow());
             }
             finally
             {
-                DeleteKey();
-            }
-        }
-
-        [Fact]
-        public void SaveImagesPerRow_accepts_valid_value_through_public_api()
-        {
-            DeleteKey();
-            try
-            {
-                ConfigService.SaveImagesPerRow(3);
-                Assert.Equal(3, ConfigService.GetImagesPerRow());
-            }
-            finally
-            {
-                DeleteKey();
-            }
-        }
-
-        [Fact]
-        public void Continuation_flag_is_not_persisted()
-        {
-            // 规格 D9：只持久化每行图片数；接续开关不得出现在配置键集合中。
-            DeleteKey();
-            try
-            {
-                ConfigService.SaveImagesPerRow(4);
-
-                using (var key = Registry.CurrentUser.OpenSubKey(RegistryPath))
-                {
-                    Assert.NotNull(key);
-                    Assert.DoesNotContain("ContinueFromCursor", key.GetValueNames());
-                }
-            }
-            finally
-            {
+                ConfigService.ResetImagesPerRowForSession();
                 DeleteKey();
             }
         }

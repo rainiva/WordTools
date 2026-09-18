@@ -9,6 +9,8 @@ namespace WordTools.Services.Numbering
     {
         private static readonly Regex LeadingNumberRegex = new Regex(@"^(\d+)\.", RegexOptions.Compiled);
         private static readonly Regex StripPrefixRegex = new Regex(@"^\d+\.\s*", RegexOptions.Compiled);
+        private static readonly Regex PlainNumberPrefixRegex = new Regex(
+            @"^\d+\.(?:\s+|$)", RegexOptions.Compiled);
 
         public static bool TryParseLeadingNumber(string text, out int number)
         {
@@ -40,6 +42,11 @@ namespace WordTools.Services.Numbering
         public static string PrepareCellTextForNativeNumbering(string text)
         {
             return StripPlainTextNumberPrefix(text ?? string.Empty).Trim();
+        }
+
+        public static string PrepareCellTextForPlainNumbering(string text)
+        {
+            return PlainNumberPrefixRegex.Replace(text ?? string.Empty, string.Empty).Trim();
         }
     }
 }

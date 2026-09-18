@@ -65,6 +65,35 @@ namespace WordTools.Services
             return NumberingScanService.CalculateNextSequenceNumber(tbl, startRow, tableColCount);
         }
 
+        internal static bool TryRemoveNumberingFromImageCell(Cell cell, out string error)
+        {
+            error = null;
+            if (cell == null)
+            {
+                error = "图片目标单元格为空";
+                return false;
+            }
+
+            try
+            {
+                Range range = cell.Range.Duplicate;
+                range.SetRange(range.Start, range.End - 1);
+                range.ListFormat.RemoveNumbers();
+                if (range.ListFormat.ListType == WdListType.wdListNoNumbering)
+                {
+                    return true;
+                }
+
+                error = "清除后目标单元格仍带有 Word 列表编号";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         public static bool InsertNativeNumber(
             Table tbl,
             int row,

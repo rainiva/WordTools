@@ -924,7 +924,8 @@ namespace WordTools.Forms
 
                 chkRemoveNumberPrefix.Checked = ConfigService.GetRemoveFilenameNumberPrefix(doc);
 
-                // 每行图片数持久化；接续开关每次打开窗体一律默认关闭（不持久化）。
+                // 每行图片数仅在当前 Word 会话内保留；重启 Word 后恢复为 2。
+                // 接续开关每次打开窗体一律默认关闭。
                 numImagesPerRow.Value = ConfigService.GetImagesPerRow();
                 chkContinueFromCursor.Checked = false;
 
@@ -936,6 +937,8 @@ namespace WordTools.Forms
                 optAlignCenter.Checked = !optAlignLeft.Checked;
                 optNumberAfterDesc.Checked = ConfigService.GetNumberPosition() == 2;
                 optNumberBeforeDesc.Checked = !optNumberAfterDesc.Checked;
+
+                ApplyExistingNativeNumberingDefaults();
 
                 if (InsertPhotosAutomationGate.IsEnabled)
                 {
@@ -1030,8 +1033,34 @@ namespace WordTools.Forms
             {
                 AutoNumbering = chkAutoNumbering.Checked,
                 UseNativeNumbering = chkUseNativeNumbering.Checked,
-                NumberPosition = optNumberAfterDesc.Checked ? 2 : 1
+                NumberPosition = optNumberAfterDesc.Checked ? 2 : 1,
+                NumberAlignment = optAlignCenter.Checked ? 2 : 1
             };
+        }
+
+        private void ApplyExistingNativeNumberingDefaults()
+        {
+            try
+            {
+                int existingAlignment;
+                bool found = InsertPhotosNumberingDefaultsReader.TryReadFromCurrentTable(
+                    _application,
+                    out existingAlignment);
+
+                var uiState = BuildNumberingUiState();
+                uiState.ApplyExistingNativeNumberingDefaults(
+                    found,
+                    existingAlignment);
+
+                optNumberBeforeDesc.Checked = uiState.NumberPosition == 1;
+                optNumberAfterDesc.Checked = uiState.NumberPosition == 2;
+                optAlignLeft.Checked = uiState.NumberAlignment == 1;
+                optAlignCenter.Checked = uiState.NumberAlignment != 1;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[InsertPhotosForm] ApplyExistingNativeNumberingDefaults error: {ex.Message}");
+            }
         }
 
         private void UpdateAutoNumberingState()

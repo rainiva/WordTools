@@ -284,6 +284,19 @@ namespace WordTools.Services
                             placement.RowIndex, placement.ColumnIndex, snapshot.Kind);
                         return false;
                 }
+
+                string numberingError;
+                if (!TableNumberingService.TryRemoveNumberingFromImageCell(
+                    table.Cell(placement.RowIndex, placement.ColumnIndex),
+                    out numberingError))
+                {
+                    error = string.Format(
+                        "第 {0} 行第 {1} 列无法清除图片格继承的编号：{2}",
+                        placement.RowIndex,
+                        placement.ColumnIndex,
+                        numberingError ?? "未知错误");
+                    return false;
+                }
             }
 
             return true;

@@ -39,5 +39,16 @@ namespace WordTools.Tests
         {
             Assert.Equal(expected, NumberingTextParser.PrepareCellTextForNativeNumbering(input));
         }
+
+        [Theory]
+        [InlineData("1.", "")]
+        [InlineData("12. 描述", "描述")]
+        [InlineData("描述", "描述")]
+        public void PrepareCellTextForPlainNumbering_removes_existing_number_only(
+            string input,
+            string expected)
+        {
+            Assert.Equal(expected, NumberingTextParser.PrepareCellTextForPlainNumbering(input));
+        }
     }
 }

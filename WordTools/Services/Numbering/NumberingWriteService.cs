@@ -262,9 +262,13 @@ namespace WordTools.Services.Numbering
                 // 获取现有文本内容（如果有）
                 string existingText = cellRange.Text ?? "";
                 existingText = existingText.Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
-                // 去掉可能的旧编号前缀（格式：数字+点号+空格，如 "1. "、"12. "）
-                // 注意：只匹配完整的编号格式，避免误删描述文本开头的数字
-                existingText = Regex.Replace(existingText, @"^\d+\.\s+", "");
+                existingText = NumberingTextParser.PrepareCellTextForPlainNumbering(existingText);
+
+                // 模板格可能已经带有 Word 原生列表编号。若直接写入纯文本编号，Word 会同时
+                // 显示原生列表标签和文本编号（例如“1.  1.”），因此必须先移除列表格式。
+                cellRange.ListFormat.RemoveNumbers();
+                cellRange = cell.Range;
+                cellRange.SetRange(cellRange.Start, cellRange.End - 1);
 
                 // 删除所有旧 SEQ 域（向后兼容，但新插入的行可跳过以提升性能）
                 if (!skipFieldCheck)
