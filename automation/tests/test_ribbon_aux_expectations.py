@@ -64,8 +64,8 @@ def test_evaluate_ac_r02_about_passes():
     result = evaluate_ac_r02_about(
         {
             "pass": True,
-            "expected_version": "1.3.3",
-            "about_dialog_text": "WordTools v1.3.3\n\nbatch insert",
+            "expected_version": "1.4.0",
+            "about_dialog_text": "WordTools v1.4.0\n\nbatch insert",
         }
     )
     assert result["pass"] is True

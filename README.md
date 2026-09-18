@@ -32,10 +32,10 @@ Word工具箱是一个 Word COM 加载项，安装后在 Word 功能区新增"Wo
 
 ### 方式一：安装包（推荐）
 
-从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载 `WordToolbox_Setup_<version>_x64.exe`（当前 **v1.3.3**），或本地构建产物位于 `dist/` 目录。
+从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载 `WordToolbox_Setup_<version>_x64.exe`（当前 **v1.4.0**），或本地构建产物位于 `dist/` 目录。
 
 1. 完全关闭 Microsoft Word（包括后台进程）
-2. 运行 `WordToolbox_Setup_1.3.3_x64.exe`
+2. 运行 `WordToolbox_Setup_1.4.0_x64.exe`
 3. 按安装向导完成安装
 4. 重新打开 Word，确认功能区出现"Word工具箱"选项卡
 
@@ -109,7 +109,7 @@ WordTools/
 
 ## 版本号
 
-单一来源：`version.json`（格式 **x.x.x**，当前 **1.3.3**）。
+单一来源：`version.json`（格式 **x.x.x**，当前 **1.4.0**）。
 
 | 命令 | 说明 |
 |------|------|
@@ -122,6 +122,13 @@ WordTools/
 程序集 `AssemblyVersion` / `AssemblyFileVersion` 自动写为四段 `x.x.x.0`；Ribbon「关于」对话框与安装包显示 `AssemblyInformationalVersion`（三段 semver）。
 
 ## 更新日志
+
+### v1.4.0
+
+- 批量插图支持每行 1–4 张，并支持从当前光标位置接续插图
+- 修复已有 Word 原生编号表格扩展新行时编号继承、重复编号和图片行异常
+- 已有原生编号的位置与对齐方式只作为默认值，用户手动设置优先
+- 每行图片数仅在当前 Word 会话保留，重新打开 Word 后恢复默认 2 张
 
 ### v1.3.3
 

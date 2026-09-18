@@ -3,7 +3,7 @@
 
 ; MyAppVersion is synced from version.json via sync-version.ps1.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.3"
+  #define MyAppVersion "1.4.0"
 #endif
 #define MyAppName "Word工具箱"
 #define MyAppPublisher "WordTools"
