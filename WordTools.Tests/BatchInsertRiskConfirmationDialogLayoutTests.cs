@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using WordTools.Forms;
 using WordTools.Services;
+using WordTools.Tests.TestInfrastructure;
 using Xunit;
 
 namespace WordTools.Tests
@@ -19,6 +20,10 @@ namespace WordTools.Tests
     ///
     /// 必须与其它显示顶层窗体的测试串行：并行时前台激活会被抢走，倒计时中途停表，
     /// 产生与产品无关的假失败。原因见 <see cref="WinFormsUiCollection"/>。
+    ///
+    /// 全部用例真实 <c>Show()</c> 对话框且依赖前台焦点/消息泵，属显式 UI 验收组
+    /// （<c>WORDTOOLS_UI_TESTS=1</c> 才执行），默认套件由 <c>NoUnexpectedPluginUiTests</c> 门禁挡下；
+    /// 其中倒计时用例存在已知前台计时抖动，时钟注入化留给 Task 14。
     /// </summary>
     [Collection(WinFormsUiCollection.Name)]
     public sealed class BatchInsertRiskConfirmationDialogLayoutTests
@@ -37,7 +42,7 @@ namespace WordTools.Tests
         /// 窗体的 <c>Focused</c> 为 false 而 <c>ContainsFocus</c> 为 true；
         /// 窗体若用 Focused 判定，Timer 会在第一次 Tick 就停表。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Dialog_reports_contained_focus_so_the_countdown_can_advance()
         {
             using (var dialog = new BatchInsertRiskConfirmationDialog(Summary()))
@@ -55,7 +60,7 @@ namespace WordTools.Tests
         /// 真实消息循环下走完 3 秒：主按钮必须从倒计时文案翻到「确认并开始」。
         /// 这条断言在修复前必然失败（FocusedTime 恒为 0）。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Primary_button_becomes_confirmable_after_three_seconds_of_focus()
         {
             using (var dialog = new BatchInsertRiskConfirmationDialog(Summary()))
@@ -82,7 +87,7 @@ namespace WordTools.Tests
         /// 这里刻意不断言「正文高度 >= 手工 MeasureText 的结果」：那等于用同一套
         /// 测量逻辑再算一遍，恰恰是上一轮在高 DPI 上误判的根源。改为锁定 DPI 安全的实现方式。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Body_label_autosizes_and_buttons_fit_their_widest_text()
         {
             using (var dialog = new BatchInsertRiskConfirmationDialog(Summary()))

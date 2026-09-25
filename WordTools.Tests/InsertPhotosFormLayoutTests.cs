@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 using WordTools.Forms;
+using WordTools.Tests.TestInfrastructure;
 using Xunit;
 
 namespace WordTools.Tests
@@ -18,6 +19,10 @@ namespace WordTools.Tests
     ///
     /// 必须与其它显示顶层窗体的测试串行：它会抢走确认框倒计时依赖的前台激活，
     /// 产生与产品无关的假失败。原因见 <see cref="WinFormsUiCollection"/>。
+    ///
+    /// 全部用例都经由 <c>CreateForm()</c> 真实 Show()（控件未随父窗体显示时 Visible
+    /// 一律为 false，纯状态断言无法覆盖版式联动），因此整组归入显式 UI 验收组
+    /// （WORDTOOLS_UI_TESTS=1），默认套件由 <c>NoUnexpectedPluginUiTests</c> 门禁挡下。
     /// </summary>
     [Collection(WinFormsUiCollection.Name)]
     public sealed class InsertPhotosFormLayoutTests
@@ -98,7 +103,7 @@ namespace WordTools.Tests
             return control is Label && control.Height <= 2;
         }
 
-        [Fact]
+        [PluginUiFact]
         public void Continue_hint_collapses_when_unchecked_and_expands_when_checked()
         {
             using (var form = CreateForm())
@@ -142,7 +147,7 @@ namespace WordTools.Tests
             }
         }
 
-        [Fact]
+        [PluginUiFact]
         public void Continue_hint_label_never_clips_its_wrapped_text()
         {
             using (var form = CreateForm())
@@ -183,7 +188,7 @@ namespace WordTools.Tests
         /// 被窗体右边框整段裁掉（现场表现为「提示文本太靠边框，显示不全」）。
         /// 这里用分隔线反推内容区边界，判据与 DPI 无关：100% 下同样会失败。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Continue_hint_wraps_inside_the_content_width()
         {
             using (var form = CreateForm())
@@ -206,7 +211,7 @@ namespace WordTools.Tests
         /// 200% DPI 下客户区只有 800px，而内容底边在 1165px——底部的「自动编号」、
         /// 「编号对齐」和三个按钮整段看不见，且勾选/取消接续时这个高度都不再随内容变化。
         /// </summary>
-        [Theory]
+        [PluginUiTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void No_control_falls_outside_the_client_area(bool continueFromCursor)
@@ -257,7 +262,7 @@ namespace WordTools.Tests
         /// 不认 <c>Size</c> 里写的高度，于是它比按 CTRL_HEIGHT 居中的标签矮一截、紧贴行顶，
         /// 现场看起来数字比「每行图片:」低半格。判据与 DPI 无关：100% 下差 4px 同样会失败。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Images_per_row_spinner_is_vertically_centered_with_its_label()
         {
             using (var form = CreateForm())
@@ -282,7 +287,7 @@ namespace WordTools.Tests
         /// 现场表现为「图片描述」与「自动编号」之间空出一整行。
         /// 行距基准取自「文件夹:」「范围:」两行的实际间距，与 DPI 无关。
         /// </summary>
-        [Theory]
+        [PluginUiTheory]
         [InlineData(false)]
         [InlineData(true)]
         public void Number_prefix_row_gives_back_its_whole_row_when_hidden(bool continueFromCursor)
@@ -312,7 +317,7 @@ namespace WordTools.Tests
         /// 提示的展开/收起必须是严格互逆的：反复切换不能累积漂移，
         /// 否则第二次勾选时控件会整体错位或与提示重叠。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Toggling_continue_is_reversible_without_drift()
         {
             using (var form = CreateForm())
@@ -343,7 +348,7 @@ namespace WordTools.Tests
         /// 勾选 / 取消接续只切换提示可见性、窗体高度与「插入文件夹」可用性；
         /// 未勾选时提示不得再占用任何高度（否则窗体留出一大块空白）。
         /// </summary>
-        [Fact]
+        [PluginUiFact]
         public void Collapsed_hint_does_not_reserve_blank_space()
         {
             using (var form = CreateForm())
@@ -393,7 +398,7 @@ namespace WordTools.Tests
         /// 而默认状态下被隐藏/禁用的控件根本不在 Tab 顺序里（变异验证：只跑默认状态时，
         /// 把「去除文件名前序号」的 TabIndex 改成 99 也能通过）。
         /// </summary>
-        [Theory]
+        [PluginUiTheory]
         [InlineData(false, false)]
         [InlineData(true, false)]
         [InlineData(false, true)]

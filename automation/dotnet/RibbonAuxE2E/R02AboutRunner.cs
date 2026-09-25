@@ -18,6 +18,12 @@ namespace RibbonAuxE2E
 
         public static int Run(Program.Options options, Dictionary<string, object> payload)
         {
+            // INV-TEST-HEADLESS：AC-R02 已从默认/standard 档位移除（见 automation/lib/e2e_tiers.py），
+            // 只有显式 ui_integration 命令 + 用户授权才会走到这里。执行前明确告知窗口可见性。
+            Console.WriteLine(
+                "[AC-R02] NOTICE: this case WILL SHOW real Word/plugin windows " +
+                "(Ribbon 关于 -> native MessageBox). 将显示 Word/插件窗口，仅限显式 UI 验收命令运行。");
+
             payload["case_id"] = "AC-R02";
             payload["pass"] = false;
             payload["execution_mode"] = "ribbon_flaui";

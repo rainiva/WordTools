@@ -60,7 +60,7 @@ def test_ui_standard_includes_guard_cases():
 
 
 def test_ribbon_standard_includes_ac_ribbon_b03():
-    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-R02", "AC-CFG-01"})
+    assert RIBBON_STANDARD == frozenset({"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-CFG-01"})
 
 
 def test_numbering_smoke_includes_ac_n01():
@@ -70,8 +70,13 @@ def test_numbering_smoke_includes_ac_n01():
 
 def test_ribbon_standard_includes_phase4_cases():
     assert "AC-R01" in RIBBON_STANDARD
-    assert "AC-R02" in RIBBON_STANDARD
     assert "AC-CFG-01" in RIBBON_STANDARD
+
+
+def test_ribbon_standard_excludes_window_showing_about_case():
+    # INV-TEST-HEADLESS：AC-R02 点击 Ribbon「关于」会弹原生 MessageBox（真实 Word/插件窗口），
+    # 不得进入任何默认档位；其 pytest 用例挂 ui_integration，由显式授权命令执行。
+    assert "AC-R02" not in RIBBON_STANDARD
 
 
 def test_numbering_standard_includes_guard_cases():

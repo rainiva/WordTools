@@ -223,6 +223,12 @@ namespace WordTools.Tests
         [Fact]
         public void Form_surfaces_save_failure_through_injected_notification_without_messagebox()
         {
+            // 默认无界面门禁（INV-TEST-HEADLESS）：本用例不 Show()，保持默认执行。
+            // 注意不能用 PerformClick 触发未显示窗体上的按钮：.NET 8 WinForms 的
+            // ButtonBase.PerformClick 在 Visible=false（子控件可见性随父窗体，窗体未显示恒为
+            // false；实测 enabled=True/visible=False 时事件不触发）时直接短路。
+            // 改为反射调用 Control.OnClick——即 PerformClick 通过守卫后的同一出口，
+            // 走真实的 Click 订阅链（生产处理器仍由窗体自身注册），行为合同不变。
             var notification = new CapturingNotificationService();
             var service = new InsertPhotosSettingsService(
                 new ThrowingUserStore("registry denied"),
@@ -231,14 +237,13 @@ namespace WordTools.Tests
 
             using (var form = new InsertPhotosForm(null, notification, service))
             {
-                form.Show();
-                Application.DoEvents();
-
                 GetField(form, "txtFolderPath").Text = Path.GetTempPath();
                 GetField(form, "txtImageHeight").Text = "2";
 
                 var insertButton = (Button)form.Controls.Find("btnInsertFromFolder", true).Single();
-                insertButton.PerformClick();
+                typeof(Control)
+                    .GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .Invoke(insertButton, new object[] { EventArgs.Empty });
                 Application.DoEvents();
 
                 Assert.Contains(notification.Errors, e => e.Message.Contains("registry denied"));

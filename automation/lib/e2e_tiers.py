@@ -125,8 +125,11 @@ NUMBERING_STANDARD: frozenset[str] = (
     | NUMBERING_COM
 )
 
+# INV-TEST-HEADLESS：AC-R02（Ribbon「关于」）会经 MessageBoxNotificationService 弹
+# 原生窗口，不属于任何默认档位；其 pytest 用例本就挂 ui_integration 标记，
+# 由显式 `-m ui_integration` 命令 + 用户授权执行（RibbonAuxE2E 执行路径会打印窗口提示）。
 RIBBON_STANDARD: frozenset[str] = frozenset(
-    {"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-R02", "AC-CFG-01"}
+    {"AC-RIBBON-B03", "AC-RIBBON-N01", "AC-R01", "AC-CFG-01"}
 )
 
 
