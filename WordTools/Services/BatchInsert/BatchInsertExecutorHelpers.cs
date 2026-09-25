@@ -62,6 +62,11 @@ namespace WordTools.Services
             error = null;
             if (useNativeNumbering)
             {
+                // 上游必经 NumberingOptionsPolicy，native 时 position 必为「在前」；
+                // 原生编号无位置概念，这里断言合法输入而非静默忽略越界的 after 选项。
+                Debug.Assert(
+                    numberPosition == NumberingOptionsPolicy.PositionBefore,
+                    "执行器收到 native 且编号在描述后的非法选项：options 未经 NumberingOptionsPolicy 归一。");
                 if (doc != null)
                 {
                     return NumberingWriteService.TryInsertNativeNumber(

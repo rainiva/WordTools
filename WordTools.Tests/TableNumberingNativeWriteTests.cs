@@ -14,10 +14,12 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Resolve_rejects_native_with_number_after()
+        public void Native_with_number_after_is_normalized_to_before()
         {
-            var policy = NativeNumberingPolicy.Resolve(true, 2);
-            Assert.False(policy.Allowed);
+            var result = NumberingOptionsPolicy.Normalize(
+                useNativeNumbering: true, numberAlignment: 2, numberPosition: 2);
+            Assert.True(result.WasNormalized);
+            Assert.Equal(1, result.NumberPosition);
         }
     }
 }

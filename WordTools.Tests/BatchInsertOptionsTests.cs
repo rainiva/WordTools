@@ -54,6 +54,36 @@ namespace WordTools.Tests
             Assert.False(options.NeedDescription);
         }
 
+        [Fact]
+        public void Create_normalizes_native_numbering_with_after_to_before()
+        {
+            // headless/自动化是绕过 UI 的关键关口：native+after 必须在 Create 处归一，
+            // 否则执行器会收到自相矛盾的选项并静默忽略 position。
+            var options = BatchInsertOptions.Create(
+                2, false, -1f,
+                needAutoNumbering: true,
+                useNativeNumbering: true,
+                numberAlignment: 2,
+                numberPosition: 2);
+
+            Assert.Equal(1, options.NumberPosition);
+            Assert.True(options.NumberingWasNormalized);
+        }
+
+        [Fact]
+        public void Create_leaves_plain_text_position_untouched()
+        {
+            var options = BatchInsertOptions.Create(
+                2, false, -1f,
+                needAutoNumbering: true,
+                useNativeNumbering: false,
+                numberAlignment: 1,
+                numberPosition: 2);
+
+            Assert.Equal(2, options.NumberPosition);
+            Assert.False(options.NumberingWasNormalized);
+        }
+
         [Theory]
         [InlineData((int)BatchDescriptionMode.None, false, false, false)]
         [InlineData((int)BatchDescriptionMode.Manual, true, false, false)]

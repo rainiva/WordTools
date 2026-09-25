@@ -163,7 +163,7 @@
     <Compile Include="Services\Numbering\NumberingFormat.cs" />
     <Compile Include="Services\Numbering\NumberingFormatSignals.cs" />
     <Compile Include="Services\Numbering\NumberingFormatClassifier.cs" />
-    <Compile Include="Services\Numbering\NativeNumberingPolicy.cs" />
+    <Compile Include="Services\Numbering\NumberingOptionsPolicy.cs" />
     <Compile Include="Services\Numbering\NumberingClearService.cs" />
     <Compile Include="Services\Numbering\NumberingWriteService.cs" />
     <Compile Include="Services\Numbering\NumberingScanService.cs" />

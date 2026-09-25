@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using WordTools.Forms;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
@@ -47,6 +49,16 @@ namespace WordTools.Services
                 || preset.UseFileNameAsDescription
                 || preset.UseFolderNameAsDescription;
 
+            // 自动化与 UI 共用同一编号策略：native+「编号在描述后」在此归一为「在前」，
+            // 并把是否归一写入日志供诊断；保持请求字段类型兼容。
+            var numbering = NumberingOptionsPolicy.Normalize(
+                preset.UseNativeNumbering, preset.NumberAlignment, preset.NumberPosition);
+            if (numbering.WasNormalized)
+            {
+                Debug.WriteLine(
+                    "[InsertPhotosAutomation] 原生编号不支持编号在描述后，已归一为在描述前。");
+            }
+
             return new InsertPhotosRequest
             {
                 MinHeight = minHeight,
@@ -61,8 +73,8 @@ namespace WordTools.Services
                 // 与窗体一致：每行图片数与接续开关都来自本次表单预设，不再固定两列。
                 ImagesPerRow = preset.ImagesPerRow,
                 ContinueFromCursor = preset.ContinueFromCursor,
-                NumberAlignment = preset.NumberAlignment,
-                NumberPosition = preset.NumberPosition,
+                NumberAlignment = numbering.NumberAlignment,
+                NumberPosition = numbering.NumberPosition,
             };
         }
     }

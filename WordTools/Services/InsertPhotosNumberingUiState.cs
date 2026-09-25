@@ -1,11 +1,14 @@
 using System;
 using Microsoft.Office.Interop.Word;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
     /// <summary>
     /// 插图窗体编号选项的纯逻辑状态机（便于单元测试）。
+    /// 数值有效性规则本身不在这里维护：native⇒before 归一与范围校验唯一来自
+    /// <see cref="NumberingOptionsPolicy"/>，本类只保留控件启用/勾选的展示投影。
     /// </summary>
     public sealed class InsertPhotosNumberingUiState
     {
@@ -20,25 +23,12 @@ namespace WordTools.Services
 
         public bool NumberAfterDescEnabled => AutoNumbering && !UseNativeNumbering;
 
-        public int EffectiveNumberPosition
-        {
-            get
-            {
-                if (AutoNumbering && UseNativeNumbering)
-                {
-                    return 1;
-                }
-
-                return NumberPosition == 2 ? 2 : 1;
-            }
-        }
+        public int EffectiveNumberPosition => NumberingOptionsPolicy.Normalize(
+            UseNativeNumbering, NumberAlignment, NumberPosition).NumberPosition;
 
         public void ApplyNativeNumberingConstraints()
         {
-            if (AutoNumbering && UseNativeNumbering && NumberPosition == 2)
-            {
-                NumberPosition = 1;
-            }
+            NumberPosition = EffectiveNumberPosition;
         }
 
         public void ApplyExistingNativeNumberingDefaults(

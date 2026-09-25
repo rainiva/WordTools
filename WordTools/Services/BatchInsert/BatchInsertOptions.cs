@@ -1,4 +1,5 @@
 using System;
+using WordTools.Services.Numbering;
 
 namespace WordTools.Services
 {
@@ -31,7 +32,8 @@ namespace WordTools.Services
             bool needAutoNumbering,
             bool useNativeNumbering,
             int numberAlignment,
-            int numberPosition)
+            int numberPosition,
+            bool numberingWasNormalized)
         {
             ImagesPerRow = imagesPerRow;
             ContinueFromCursor = continueFromCursor;
@@ -42,6 +44,7 @@ namespace WordTools.Services
             UseNativeNumbering = useNativeNumbering;
             NumberAlignment = numberAlignment;
             NumberPosition = numberPosition;
+            NumberingWasNormalized = numberingWasNormalized;
         }
 
         /// <summary>图片行的目标图片列数，合法范围 1..4。</summary>
@@ -63,6 +66,9 @@ namespace WordTools.Services
         public int NumberAlignment { get; }
 
         public int NumberPosition { get; }
+
+        /// <summary>由 <see cref="NumberingOptionsPolicy"/> 标记：native+「编号在描述后」是否被归一为「在前」，供诊断使用。</summary>
+        public bool NumberingWasNormalized { get; }
 
         /// <summary>是否需要描述行；由 <see cref="DescriptionMode"/> 单一推导。</summary>
         public bool NeedDescription => DescriptionMode != BatchDescriptionMode.None;
@@ -87,15 +93,10 @@ namespace WordTools.Services
                 throw new ArgumentOutOfRangeException(nameof(imagesPerRow));
             }
 
-            if (numberAlignment < 1 || numberAlignment > 3)
-            {
-                throw new ArgumentOutOfRangeException(nameof(numberAlignment));
-            }
-
-            if (numberPosition < 1 || numberPosition > 2)
-            {
-                throw new ArgumentOutOfRangeException(nameof(numberPosition));
-            }
+            // 编号选项的范围校验与 native⇒before 归一唯一由 NumberingOptionsPolicy 负责；
+            // 这是 headless/自动化无法经过 UI 时的必经关口，避免执行器收到自相矛盾的选项。
+            var numbering = NumberingOptionsPolicy.Normalize(
+                useNativeNumbering, numberAlignment, numberPosition);
 
             if (!Enum.IsDefined(typeof(BatchDescriptionMode), descriptionMode))
             {
@@ -110,8 +111,9 @@ namespace WordTools.Services
                 removeFilenameNumberPrefix,
                 needAutoNumbering,
                 useNativeNumbering,
-                numberAlignment,
-                numberPosition);
+                numbering.NumberAlignment,
+                numbering.NumberPosition,
+                numbering.WasNormalized);
         }
     }
 }
