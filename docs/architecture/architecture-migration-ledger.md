@@ -1,0 +1,70 @@
+# WordTools 架构迁移台账
+
+> 配套 `wordtools-governance-baseline.md`。每个治理项一行，跟踪「旧所有者 -> 新所有者」的权威转移、旧写入者清零与证据闭环。
+> 状态取值：`NOT_STARTED` / `FROZEN`（仅冻结恶化）/ `IN_PROGRESS` / `DELETE_DONE` / `ACCEPTED`（三层证据齐备）/ `BLOCKED`。
+> 例外租约取值：`无` 或 `EX-ARCH-00N（失效版本 / 责任人 / 删除条件）`。
+
+| ID | Concept | Old owner | New owner | Old writers | New writer | Adapter callers | Delete condition | Evidence | Status | Exception lease |
+|---|---|---|---|---|---|---|---|---|---|---|
+| REG-001 | Word/WPS 注册计划与写入 | `Setup.iss` + `RegisterPlugin.ps1` + `RegisterPlugin.bat` + `Installer.Core.ps1` + `automation/scripts/register-release-noninteractive.ps1`（5 套独立 RegAsm/注册表写入，V2 全仓扫描修正） | `installer/Registration/WordTools.Registration.psm1`（metadata/plan/execution 分文件） | 5 | 1（仅 `Registration.Execution.ps1`） | iss/ps1/bat/core/automation 降为传参适配器；`UnregisterPlugin.ps1`、`automation/ps/Matrix.Register/Unregister.ps1` 为纯消费者 | 静态：全仓扫描只有 canonical 模块含写原语；动态：真实 register->verify->unregister->verify absent（x86/x64）；文档：core 内旧写入函数删除清单+净删除行 | 静态待测（V2 Task 0 冻结为 5，元数据中/英分歧为 RED 依据） | NOT_STARTED | 无 |
+| CFG-001 | 文档插图设置 | `ConfigService.cs`（文档属性读写混在通用服务） | `WordDocumentInsertPhotosSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` 读投影 | 文档属性写入仅此 store；窗体零直读直写 | Task 6：源文件删除、store 为唯一写入者（链接生产工程编译通过）；**真实 Word 属性往返待 Task 18** | DELETE_DONE | 无 |
+| CFG-002 | 用户插图默认值 | `ConfigService.cs`（`HKCU\Software\WordTools`） | `RegistryInsertPhotosSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` | 除 store 外无服务访问该注册表键 | Task 6：`RegistryInsertPhotosSettingsStoreTests` 打真实 HKCU 验证逐键读写 | DELETE_DONE | 无 |
+| CFG-003 | Word 会话布局状态（ImagesPerRow） | `ConfigService.cs`（会话内存） | `InsertPhotosSessionSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` | 注册表不再持久化 `ImagesPerRow` | Task 6：`InsertPhotosSessionSettingsStoreTests` 验证内存持有、默认 2、1..4、越界抛出、不落注册表 | DELETE_DONE | 无 |
+| CFG-004 | 有效设置逐键解析 | 各调用方 fallback 条件分散 | `InsertPhotosSettingsResolver` + 逐键 `ResolutionPolicy` | 分散 | 1 | `InsertPhotosSettingsService.LoadEffective` | 无调用方自写 fallback；保持 BLK-02 现有可观察语义 | Task 4/5/6：`InsertPhotosSettingsResolverTests` 逐键复刻语义；窗体经 `LoadEffective` 取投影，无自写 fallback | DELETE_DONE | 无 |
+| CFG-ALL | 删除 `ConfigService` | `ConfigService.cs` | `InsertPhotosSettingsService` + `LoggingSettingsService` | 5 生产调用文件 | 0 | 组合根 `WordToolsRuntime` 注入 | `rg ConfigService` 生产零命中；文件不存在 | Task 6：`ConfigService.cs` 及两处 csproj 项删除；棘轮 `ConfigService_is_deleted_and_unreferenced` 解除 Skip 转绿，生产调用上限降至 0；残余 “ConfigService” 文本仅存于测试/文档注释（无代码符号） | DELETE_DONE | 无 |
+| LOG-001 | 日志设置持久化 | `ConfigService` 直读注册表 | `RegistryLoggingSettingsStore` + `LoggingSettingsService` | 混合 | 1 | Ribbon/结果呈现/自动化 | 联动规则仍唯一由 `LoggingOptionsStateController` 拥有（BLK-04） | Task 5/6：Ribbon/结果呈现/自动化状态读取全部改走 `WordToolsRuntime.Logging`；`ConfigService` 的日志方法随文件删除；`LoggingSettingsServiceTests` 验证 BLK-04 联动仍由 controller 独占 | DELETE_DONE | 无 |
+| NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
+| NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支） | `NumberingRefreshPlanner` + snapshot reader + plan executor + use case | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无 |
+| REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`WordTools.Services.InsertPhotos`） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无（发布前须查外部消费者，若有另登记带版本兼容适配器） |
+| RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession` + `BatchInsertModeExecution` | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口 | 共同生命周期每步只出现一次；coordinator <= 350 行 | Task 12/13 | NOT_STARTED | 无 |
+| UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（1391 行混合） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 窗体 <= 550 且只剩视图/事件/控件同步 | Task 11 | NOT_STARTED | 无 |
+| TBL-001 | 表格职责拆分 | `TableService.cs`（1018 行，读/判定/结构/描述/编号混合） | `WordTableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | Task 14 | NOT_STARTED | EX-ARCH-001（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
+| IMG-001 | 图片职责拆分 | `ImageService.cs`（820 行，换算/验证/COM 写入/批处理混合） | `ImageDimensionPolicy`/`WordImageCellWriter`/`WordImageBatchOperations` | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `ImageService` <= 200 且无分支/循环/COM 写入，或直接删除 | Task 15 | NOT_STARTED | EX-ARCH-002（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
+
+## 采集记录
+
+- 基线提交：`194b038`（HEAD）；治理功能基线 `000f128`。
+- xUnit 实测（Task 0 基线）：首跑 514 通过 / 1 flaky 焦点计时失败；复跑 515 / 0。
+- xUnit 实测（Task 1 加入棘轮后）：528 通过 / 0 失败 / 5 Skip / 533 总。
+- pytest 实测：388 通过 / 32 errors / 59 deselected。
+- CodeGraph：本环境不可用，调用图证据降级为源码引用扫描。
+- 未跟踪 `.superpowers/`、`.vscode/` 不纳入任何治理提交。
+
+## Task 1 棘轮落地记录
+
+- 新增 `WordTools.Tests/Architecture/ArchitectureSourceInventory.cs`（只读，以 csproj `<Compile Include>` 为权威解析生产源码，UTF-8 无 BOM 读取，行数与 `wc -l` 对齐）与 `ArchitectureConvergenceTests.cs`（13 冻结断言 + 5 Skip 最终目标）。
+- **csproj 未修改**：`WordTools.Tests` 为 SDK 风格默认通配编译，新测试文件自动纳入测试项目；因其位于测试目录下，不进入 `WordTools.csproj` 的显式 VSTO 生产清单。计划中「Modify: WordTools.Tests.csproj」一步对本任务实际无需。
+- 冻结闸门已被实证：行数 off-by-one 期间 6 个 ceiling 断言在 ceiling+1 处失败，证明棘轮能识别超预算，非空断言。
+- 冻结基线值（棘轮通过态）：注册写入口=4、`ConfigService.` 调用文件=5、非适配器 Service→Forms 依赖=2、编号刷新分支=3、`new InsertPhotosRequest`=3；`InsertPhotosForm`=1391、`BatchInsertRunCoordinator`=921、`NumberingRefreshPipeline`=934、`ConfigService`=535、`TableService`=1018、`ImageService`=820 行。
+- 最终目标 5 个测试处于 Skip，分别绑 REG-001 / CFG-ALL / NUM-OPT / NUM-REF / REQ-001，对应波次落地后方可解除。
+- 台账 REG/CFG/NUM/REQ/TBL/IMG 各行的「静态待测」证据现升级为「已由 Task 1 棘轮冻结」。
+
+## Task 4/5/6 配置波次落地记录（M1，纯 C#）
+
+- **Task 4（RED）**：先写分作用域特征测试（`InsertPhotosSettingsResolverTests` / `InsertPhotosSettingsContractTests` / `LoggingSettingsServiceTests`），逐键锁定 BLK-02 语义（文档覆盖 / 显式空值阻断回退 / 缺失回退用户默认，描述类默认 false 走 KeyDefault 不回退，include 类默认 true，编号仅用户级，会话仅内存）与 BLK-04 日志联动。
+- **Task 5（GREEN）**：新增 `WordTools/Services/Settings/*`（模型 / 解析器 / 三 store 端口 / 注册表·文档·会话 store 实现 / `InsertPhotosSettingsService` / `LoggingSettingsService` / `RegistryLoggingSettingsStore`）。文档 store 以 `object document` 解耦 COM，使 service 可脱 Word 单测。
+- **Task 6（删除闸门）**：新建组合根 `WordToolsRuntime`（`InsertPhotosSettings` + `Logging` 唯一实例）；迁移全部 5 个生产调用方（`InsertPhotosForm`/`RibbonController`/`ThisAddIn`/`InsertionResultPresenter`/`BatchInsertRunCoordinator`）改走服务；删除 `ConfigService.cs` 及 `WordTools.csproj`、`WordTools.Tests.csproj` 两处编译项；3 个 `ConfigService*Tests` 更名为面向新 owner 的 store 测试。
+- **棘轮变化**：`ConfigService.` 生产调用文件 5→0；`ConfigService_is_deleted_and_unreferenced`（CFG-ALL）解除 Skip 转绿；退役「ConfigService 调用方上限」与 God 模块 ConfigService 行。`InsertPhotosForm` 冻结上限 1391→1394（内联显式保存命令 +3，同步删除 535 行 god 模块，净降 532，已在第 4 节登记）。
+- **验证**：`dotnet test` 全绿 546 通过 / 4 跳过 / 0 失败；剩余 4 Skip 绑 REG-001 / NUM-OPT / NUM-REF / REQ-001（后续波次）。生产 `WordTools.csproj` 以完整 MSBuild Release 编译通过（含真实 Word PIA 的窗体/Ribbon/协调器改动）。
+- **未验证 / 边界**：真实 Word 宿主下的文档自定义属性往返、跨用户/文档/会话作用域的端到端行为属行为闸门（Task 18），本环境无法如实认证，故 CFG/LOG 各行记 `DELETE_DONE` 而非 `ACCEPTED`。
+- **禁区遵守**：未触碰 `Setup.iss`/`Installer.Core.ps1`/`RegisterPlugin.*`/`build-installer.ps1`（REG-001 仍 `NOT_STARTED`）；未执行任何 `git commit`。
+
+## Task 7 编号选项落地记录（M1，纯 C#）
+
+- **Task 7（RED→GREEN→删除闸门）**：编号选项有效性原由 3 处矛盾决策（UI state 修正、生产未调用的 `NativeNumberingPolicy`、`BatchInsertOptions.Create` 各自校验）拥有。新建唯一 owner `NumberingOptionsPolicy`（`Services/Numbering/`）：范围校验（alignment 1..3、position 1..2 越界抛 `ArgumentOutOfRangeException`）+ `native⇒编号在描述前` 归一 + `WasNormalized` 标记。
+- **全部决策点委托新 owner**：`BatchInsertOptions.Create` 必经 `Normalize` 并暴露 `NumberingWasNormalized`（headless/自动化必经关口）；UI `InsertPhotosNumberingUiState.EffectiveNumberPosition`/`ApplyNativeNumberingConstraints` 委托；`InsertPhotosAutomationRequestBuilder` 委托并对归一写 `Debug.WriteLine` 提示；`BatchInsertExecutorHelpers` native 分支加 `Debug.Assert` 防守未经归一的非法选项。
+- **删除闸门**：删除 `NativeNumberingPolicy.cs` 与其单测；`NumberingOptionsPolicy` 取代旧的原生编号独立策略；csproj 编译项同步更新。NUM-OPT 棘轮 `Numbering_options_policy_has_production_callers_and_legacy_dead` 解除 Skip 转绿（断言新 policy 有生产调用、旧 policy 生产零命中）。
+- **行为保持论证**：`useNativeNumbering` 为唯一归一键；执行器 native 分支本就忽略 `numberPosition`，且编号仅在 auto-on 时运行，故 native⇒before 归一不改变现有写入行为。BLK-04 日志联动仍归 `LoggingOptionsStateController`，未波及。
+- **验证**：`dotnet test` 全绿 555 通过 / 3 跳过 / 0 失败（新增 5 个编号 policy 测试、移除 NUM-OPT Skip）；生产 `WordTools.csproj` 完整 MSBuild Release 编译通过；`rg NativeNumberingPolicy` 生产源码零命中（仅存于棘轮守卫字符串与测试注释）。剩余 3 Skip 绑 REG-001 / NUM-REF / REQ-001。
+- **未验证 / 边界**：真实 Word 宿主下原生编号写入的最终行为属行为闸门（Task 18），本环境无法如实认证，NUM-OPT 记 `DELETE_DONE` 而非 `ACCEPTED`。
+- **禁区遵守**：未触碰安装/注册脚本禁区；未执行任何 `git commit`。
+
+## V2 Task 0 实时采集记录（2026-09-25，对应 V2 计划）
+
+- 基线 `main @ 194b038`；工作树含 9-18 计划配置/编号波次的**未提交**改动（含删除与未跟踪文件），V2 Task 1/2 分两个原子提交收编；文件归属见 `wordtools-governance-baseline.md` 第 7.4 节。
+- 实时验证：MSBuild Release 通过；架构测试 13 通过 / 3 Skip（REG-001、NUM-REF、REQ-001）；全量 xUnit 554 通过 / 1 失败 / 3 跳过——flaky 焦点计时用例**本轮实时复现**；历史「555 通过」仅保留为 9-18 记录。
+- HKCU 冲突证据如实登记：当前可写环境下 `RegistryInsertPhotosSettingsStoreTests` 等直写生产 `HKCU\Software\WordTools` 通过（= 污染用户状态实锤），V2 计划记录的受限环境 9 失败源于写权限差异；两者都指向 INV-TEST-ISOLATION 违规，Task 1 用 `IRegistryValueStore` 内存端口 + 显式 `RegistryIntegrationFact` 消除。
+- 注册入口全仓扫描：写原语入口 = 5（新增 `automation/scripts/register-release-noninteractive.ps1` 确认独立 RegAsm + Addins 写入）；REG-001 行 Old writers 由 4 修正为 **5**，`adapter callers` 增补 `UnregisterPlugin.ps1`、`automation/ps/Matrix.Register/Unregister.ps1`（纯消费者）。中文/英文元数据分歧已锁定为 Task 4 特征测试 RED 依据。
+- Form 预算违规现场：1394 > V2 上限 1391，Task 1 步骤 5 必须下降，禁止放宽。
+- `WordTools.Tests/Architecture/` 未跟踪目录协调归入 Task 2 提交（填补计划 add 清单缺口）。
+- CodeGraph 持续不可用，维持 csproj 清单 + 文本扫描降级证据。
