@@ -6,7 +6,7 @@
 
 | ID | Concept | Old owner | New owner | Old writers | New writer | Adapter callers | Delete condition | Evidence | Status | Exception lease |
 |---|---|---|---|---|---|---|---|---|---|---|
-| REG-001 | Word/WPS 注册计划与写入 | `Setup.iss` + `RegisterPlugin.ps1` + `RegisterPlugin.bat` + `Installer.Core.ps1` + `automation/scripts/register-release-noninteractive.ps1`（5 套独立 RegAsm/注册表写入，V2 全仓扫描修正） | `installer/Registration/WordTools.Registration.psm1`（metadata/plan/execution 分文件） | 5 | 1（仅 `Registration.Execution.ps1`） | iss/ps1/bat/core/automation 降为传参适配器；`UnregisterPlugin.ps1`、`automation/ps/Matrix.Register/Unregister.ps1` 为纯消费者 | 静态：全仓扫描只有 canonical 模块含写原语；动态：真实 register->verify->unregister->verify absent（x86/x64）；文档：core 内旧写入函数删除清单+净删除行 | 静态待测（V2 Task 0 冻结为 5，元数据中/英分歧为 RED 依据） | NOT_STARTED | 无 |
+| REG-001 | Word/WPS 注册计划与写入 | `Setup.iss` + `RegisterPlugin.ps1` + `RegisterPlugin.bat` + `Installer.Core.ps1` + `automation/scripts/register-release-noninteractive.ps1`（5 套独立 RegAsm/注册表写入，V2 全仓扫描修正） | `installer/Registration/WordTools.Registration.psm1`（metadata/plan/execution 分文件） | 5 | 1（仅 `Registration.Execution.ps1`） | iss/ps1/bat/core/automation 降为传参适配器；`UnregisterPlugin.ps1`、`automation/ps/Matrix.Register/Unregister.ps1` 为纯消费者 | 静态：全仓扫描只有 canonical 模块含写原语；动态：真实 register->verify->unregister->verify absent（x86/x64）；文档：core 内旧写入函数删除清单+净删除行 | 静态待测（V2 Task 0 冻结为 5，元数据中/英分歧为 RED 依据）；V2 Task 4 已建立无副作用特征集（3 条 strict-xfail 钉住分歧 + 分歧快照钉桩） | NOT_STARTED | 无 |
 | CFG-001 | 文档插图设置 | `ConfigService.cs`（文档属性读写混在通用服务） | `WordDocumentInsertPhotosSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` 读投影 | 文档属性写入仅此 store；窗体零直读直写 | Task 6：源文件删除、store 为唯一写入者（链接生产工程编译通过）；**真实 Word 属性往返待 Task 18** | DELETE_DONE | 无 |
 | CFG-002 | 用户插图默认值 | `ConfigService.cs`（`HKCU\Software\WordTools`） | `RegistryInsertPhotosSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` | 除 store 外无服务访问该注册表键 | Task 6：`RegistryInsertPhotosSettingsStoreTests` 打真实 HKCU 验证逐键读写 | DELETE_DONE | 无 |
 | CFG-003 | Word 会话布局状态（ImagesPerRow） | `ConfigService.cs`（会话内存） | `InsertPhotosSessionSettingsStore` | 混合 | 1 | `InsertPhotosSettingsService` | 注册表不再持久化 `ImagesPerRow` | Task 6：`InsertPhotosSessionSettingsStoreTests` 验证内存持有、默认 2、1..4、越界抛出、不落注册表 | DELETE_DONE | 无 |
@@ -68,3 +68,17 @@
 - Form 预算违规现场：1394 > V2 上限 1391，Task 1 步骤 5 必须下降，禁止放宽。
 - `WordTools.Tests/Architecture/` 未跟踪目录协调归入 Task 2 提交（填补计划 add 清单缺口）。
 - CodeGraph 持续不可用，维持 csproj 清单 + 文本扫描降级证据。
+
+## V2 Task 4 注册入口特征集落地记录（RED，2026-09-25）
+
+- 新增 `automation/tests/test_registration_contract.py`（21 用例）与 `installer/Registration/Registration.Contract.ps1`（只读计划提取器：仅 `File.ReadAllText` + 正则，**绝不**调用 RegAsm、**绝不**读写注册表）。未修改任何入口脚本。
+- 提取接口为纯 `RegistrationPlan`，字段固定 `Operation` / `Host` / `Bitness` / `RegAsmPath` / `DllPath` / `RegistryPath` / `Values`，另附 RegAsm 调用形状 `Operation` / `Bitness` / `RegAsmPath` / `Arguments`；路径经 token 归一（`<windows>` / `<repo>` / `<app>` / `<configuration>`）以便跨入口比较。pwsh7 存在时交叉校验 PS 与 Python 两套提取逐字段一致，无 pwsh7 按仓内先例跳过（禁止降级 powershell 5.1）。
+- 写入口发现方式是**全仓扫描写原语**（`RegAsm.exe` / `New-ItemProperty` / `Set-ItemProperty` / `Remove-ItemProperty` / `reg add "HK` / `Registry.SetValue`），命中集合恰为五个入口，而非固定白名单。守卫测试同时钉住 7 个纯消费者脚本零写原语（`UnregisterPlugin.ps1/.bat`、`Matrix.Register/Unregister/VerifyRegistration/VerifyCleanup.ps1`、以及合同提取器自身——其写原语字面量一律拼接构造，避免被扫描误判）。
+- 实测分歧（Task 5 必须消除的 RED 依据，逐字锁定在 `EXPECTED_CHARACTERIZATION`）：
+  - FriendlyName/Description：`Setup.iss`、`RegisterPlugin.ps1`、`RegisterPlugin.bat`、`register-release-noninteractive.ps1` 写中文「Word工具箱 / Word工具箱插件」；`Installer.Core.ps1` 写英文 `WordTools` / `WordTools COM Add-in for Microsoft Word`，WPS 另写 `WordTools COM Add-in for WPS`。
+  - 能力覆盖：只有 `Installer.Core.ps1` 声明 Word x86（`HKLM\Software\WOW6432Node\...`）与 WPS x86（`HKCU\Software\Kingsoft\Office\WPS\AddinsWl\WordTools.ThisAddIn`，由核心实执行门控「WPS 仅 x86」佐证）；其余四个入口只有 Word x64，且 `register-release-noninteractive.ps1` 只用 Framework64。
+  - 卸载目标：只有 `Setup.iss`（`/unregister {app}\WordTools.dll` + `uninsdeletekey`）与 `Installer.Core.ps1`（`/unregister` + `Remove-Word/WpsAddInRegistry`）有卸载计划；三个 RegisterPlugin 系入口注册后自身无卸载路径。
+  - DLL 寻址：安装版 `{app}\WordTools.dll` 与仓库版 `WordTools\bin\<configuration>\WordTools.dll` 并存。
+  - 已一致维度（今天即为 GREEN）：ProgID 键名全部 `WordTools.ThisAddIn`、`LoadBehavior=3`、`CommandLineSafe=0`、RegAsm 参数只有 `/codebase` 与 `/unregister`。
+- RED 表达方式（协调者决定）：3 条跨入口一致性用例标 `xfail(strict=True)`，默认全量 pytest 保持绿色同时把分歧钉成已知红；Task 5 真正收敛时会以 XPASS 失败强制翻正为通过断言，不得静默放宽。REG-001 的 xUnit 结构 Skip 未触碰，`ArchitectureConvergenceTests.cs` 无需登记改动（未修改）。
+- 验证：`python -m pytest automation/tests/test_registration_contract.py -q -p no:cacheprovider` → 18 passed / 3 xfailed；`python -m pytest automation/tests -q -p no:cacheprovider` → 439 passed / 3 xfailed / 0 failed（基线 421 passed，新增 21 用例）。
