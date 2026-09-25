@@ -41,12 +41,12 @@ if /I not "%HOST%"=="Word" (
     exit /b 1
 )
 
-set "REGASM_PATH=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe"
 set "NGEN_PATH=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\ngen.exe"
 set "DLL_PATH=%~dp0WordTools\bin\%CONFIGURATION%\WordTools.dll"
+set "REGISTRATION_CLI=%~dp0installer\Registration\Invoke-WordToolsRegistration.ps1"
 
-if not exist "%REGASM_PATH%" (
-    echo [错误] 找不到 regasm.exe: %REGASM_PATH%
+if not exist "%REGISTRATION_CLI%" (
+    echo [错误] 找不到唯一注册执行器: %REGISTRATION_CLI%
     pause
     exit /b 1
 )
@@ -60,11 +60,11 @@ if not exist "%DLL_PATH%" (
 
 echo 当前版本仅支持 64 位 Microsoft Word。
 echo DLL 路径: %DLL_PATH%
-echo 使用 regasm: %REGASM_PATH%
+echo 唯一注册执行器: %REGISTRATION_CLI%
 echo.
 
-echo [1/3] 正在注册 COM 组件...
-"%REGASM_PATH%" /codebase "%DLL_PATH%"
+echo [1/2] 正在通过唯一注册执行器注册 COM 组件与加载项键...
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%REGISTRATION_CLI%" -Operation Register -Host Word -Bitness x64 -DllPath "%DLL_PATH%"
 if %errorLevel% neq 0 (
     echo.
     echo [错误] COM 注册失败！
@@ -73,21 +73,7 @@ if %errorLevel% neq 0 (
 )
 
 echo.
-echo [2/3] 正在写入 Word Addins 注册项...
-reg add "HKLM\Software\Microsoft\Office\Word\Addins\WordTools.ThisAddIn" /v FriendlyName /t REG_SZ /d "Word工具箱" /f
-reg add "HKLM\Software\Microsoft\Office\Word\Addins\WordTools.ThisAddIn" /v Description /t REG_SZ /d "Word工具箱插件" /f
-reg add "HKLM\Software\Microsoft\Office\Word\Addins\WordTools.ThisAddIn" /v LoadBehavior /t REG_DWORD /d 3 /f
-reg add "HKLM\Software\Microsoft\Office\Word\Addins\WordTools.ThisAddIn" /v CommandLineSafe /t REG_DWORD /d 0 /f
-
-if %errorLevel% neq 0 (
-    echo.
-    echo [错误] 注册表项写入失败！
-    pause
-    exit /b 1
-)
-
-echo.
-echo [3/3] 正在执行 NGen 预编译...
+echo [2/2] 正在执行 NGen 预编译...
 if exist "%NGEN_PATH%" (
     "%NGEN_PATH%" install "%DLL_PATH%"
     if %errorlevel% equ 0 (

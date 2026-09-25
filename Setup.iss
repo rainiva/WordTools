@@ -7,7 +7,6 @@
 #endif
 #define MyAppName "Word工具箱"
 #define MyAppPublisher "WordTools"
-#define MyAppProgId "WordTools.ThisAddIn"
 #define MyAppDLL "WordTools.dll"
 
 #if !Defined(SourceConfiguration)
@@ -32,7 +31,6 @@
   #define OutputBaseName "WordToolbox_Setup_" + MyAppVersion + "_x64"
   #define DefaultDirNameValue "{autopf64}\WordToolbox"
   #define ArchitecturesAllowedValue "x64compatible"
-  #define RegAsmDirectory "{win}\Microsoft.NET\Framework64\v4.0.30319"
 #endif
 
 [Setup]
@@ -66,25 +64,19 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "WordTools\bin\{#SourceConfiguration}\{#MyAppDLL}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WordTools\bin\{#SourceConfiguration}\Extensibility.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WordTools\bin\{#SourceConfiguration}\stdole.dll"; DestDir: "{app}"; Flags: ignoreversion
+; REG-001: the single registration executor ships as an install resource; the installer itself never writes the registry.
+Source: "installer\Registration\*"; DestDir: "{app}\Registration"; Flags: ignoreversion
 Source: "INSTALLATION.md"; DestDir: "{app}"; DestName: "安装说明.txt"; Flags: ignoreversion
-#endif
-
-[Registry]
-#if Defined(ARCH_X64)
-Root: HKLM; Subkey: "Software\Microsoft\Office\Word\Addins\{#MyAppProgId}"; ValueType: string; ValueName: "FriendlyName"; ValueData: "Word工具箱"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\Microsoft\Office\Word\Addins\{#MyAppProgId}"; ValueType: string; ValueName: "Description"; ValueData: "Word工具箱插件"
-Root: HKLM; Subkey: "Software\Microsoft\Office\Word\Addins\{#MyAppProgId}"; ValueType: dword; ValueName: "LoadBehavior"; ValueData: "3"
-Root: HKLM; Subkey: "Software\Microsoft\Office\Word\Addins\{#MyAppProgId}"; ValueType: dword; ValueName: "CommandLineSafe"; ValueData: "0"
 #endif
 
 [Run]
 #if Defined(ARCH_X64)
-Filename: "{#RegAsmDirectory}\RegAsm.exe"; Parameters: "/codebase ""{app}\{#MyAppDLL}"""; StatusMsg: "正在注册 COM 组件..."; Flags: runhidden
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\Registration\Invoke-WordToolsRegistration.ps1"" -Operation Register -Host Word -Bitness x64 -DllPath ""{app}\{#MyAppDLL}"""; StatusMsg: "正在注册 COM 组件..."; Flags: runhidden
 #endif
 
 [UninstallRun]
 #if Defined(ARCH_X64)
-Filename: "{#RegAsmDirectory}\RegAsm.exe"; Parameters: "/unregister ""{app}\{#MyAppDLL}"""; StatusMsg: "正在反注册 COM 组件..."; Flags: runhidden; RunOnceId: "WordTools.Unregister"
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\Registration\Invoke-WordToolsRegistration.ps1"" -Operation Unregister -Host Word -Bitness x64 -DllPath ""{app}\{#MyAppDLL}"""; StatusMsg: "正在反注册 COM 组件..."; Flags: runhidden; RunOnceId: "WordTools.Unregister"
 #endif
 
 [Code]

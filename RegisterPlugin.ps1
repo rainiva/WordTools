@@ -55,10 +55,9 @@ if ($Host -ne "Word") {
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dllPath = Join-Path $scriptDir "WordTools\bin\$Configuration\WordTools.dll"
-$regAsmPath = Join-Path $env:SystemRoot "Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe"
 $ngenPath = Join-Path $env:SystemRoot "Microsoft.NET\Framework64\v4.0.30319\ngen.exe"
-$progId = "WordTools.ThisAddIn"
-$registryPath = "HKLM:\Software\Microsoft\Office\Word\Addins\$progId"
+# REG-001 收敛：本脚本只是参数适配器；COM 注册与 Addins 键写入一律交给唯一注册执行器 CLI。
+$registrationCli = Join-Path $scriptDir "installer\Registration\Invoke-WordToolsRegistration.ps1"
 
 if (-not (Test-Path $dllPath)) {
     Write-Host "[错误] 找不到 DLL 文件: $dllPath" -ForegroundColor Red
@@ -67,8 +66,8 @@ if (-not (Test-Path $dllPath)) {
     exit 1
 }
 
-if (-not (Test-Path $regAsmPath)) {
-    Write-Host "[错误] 找不到 regasm.exe: $regAsmPath" -ForegroundColor Red
+if (-not (Test-Path $registrationCli)) {
+    Write-Host "[错误] 找不到唯一注册执行器: $registrationCli" -ForegroundColor Red
     Read-Host "按回车退出"
     exit 1
 }
@@ -79,11 +78,11 @@ Write-Host "========================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "当前版本仅支持 64 位 Microsoft Word。" -ForegroundColor Cyan
 Write-Host "DLL 路径: $dllPath" -ForegroundColor Cyan
-Write-Host "使用 regasm: $regAsmPath" -ForegroundColor Cyan
+Write-Host "唯一注册执行器: $registrationCli" -ForegroundColor Cyan
 Write-Host ""
 
-Write-Host "正在注册 COM 加载项..." -ForegroundColor Yellow
-& $regAsmPath /codebase $dllPath
+Write-Host "正在通过唯一注册执行器注册 COM 组件与加载项键..." -ForegroundColor Yellow
+& $registrationCli -Operation Register -Host Word -Bitness x64 -DllPath $dllPath
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""
@@ -91,15 +90,6 @@ if ($LASTEXITCODE -ne 0) {
     Read-Host "按回车退出"
     exit 1
 }
-
-if (-not (Test-Path $registryPath)) {
-    New-Item -Path $registryPath -Force | Out-Null
-}
-
-New-ItemProperty -Path $registryPath -Name "FriendlyName" -Value "Word工具箱" -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $registryPath -Name "Description" -Value "Word工具箱插件" -PropertyType String -Force | Out-Null
-New-ItemProperty -Path $registryPath -Name "LoadBehavior" -Value 3 -PropertyType DWORD -Force | Out-Null
-New-ItemProperty -Path $registryPath -Name "CommandLineSafe" -Value 0 -PropertyType DWORD -Force | Out-Null
 
 Write-Host ""
 Write-Host "正在执行 NGen 预编译..." -ForegroundColor Yellow

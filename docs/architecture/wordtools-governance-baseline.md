@@ -44,7 +44,7 @@
 
 | 概念 | 唯一权威/所有者 | 允许的读取投影 | 禁止旁路 |
 |---|---|---|---|
-| Word/WPS 注册计划与写入 | `installer/Registration/WordTools.Registration.psm1`（内部按 metadata/plan/execution 分文件） | `Setup.iss`、`RegisterPlugin.ps1/.bat`、`Installer.Core.ps1` 只传参并消费统一结果 | 适配器直接执行 RegAsm 或写 Office Addins 键 |
+| Word/WPS 注册计划与写入 | `installer/Registration/Registration.*.ps1`（按 `Metadata` 元数据 / `Plan` 纯规划 / `Execution` 唯一写入 分文件；`Invoke-WordToolsRegistration.ps1` 为唯一 CLI 适配器） | `Setup.iss`、`RegisterPlugin.ps1/.bat`、`Installer.Core.ps1`、`register-release-noninteractive.ps1` 只传参并消费统一结果 | 适配器直接执行 RegAsm 或写 Office Addins 键 |
 | 文档插图设置 | `WordDocumentInsertPhotosSettingsStore` | `InsertPhotosSettingsService` 读取文档覆盖 | 窗体直接读写自定义文档属性 |
 | 用户插图默认值 | `RegistryInsertPhotosSettingsStore` | `InsertPhotosSettingsService` 读取/写入用户默认 | 其他服务直接访问 `HKCU\Software\WordTools` |
 | Word 会话布局状态 | `InsertPhotosSessionSettingsStore` | `InsertPhotosSettingsService` | 注册表持久化 `ImagesPerRow` |
@@ -62,7 +62,7 @@
 
 | 指标 | 当前实测 | 冻结上限 | 最终目标 | 测量方式 |
 |---|---:|---:|---:|---|
-| 注册写实现入口文件 | 4（`Setup.iss`/`RegisterPlugin.ps1`/`RegisterPlugin.bat`/`Installer.Core.ps1` 各含独立 RegAsm/注册表写入） | 4 | 1 | 扫描安装/脚本文件中的 RegAsm 与 Office Addins 写入原语 |
+| 注册写实现入口文件 | **1**（仅 `installer/Registration/Registration.Execution.ps1`，V2 Task 5 收敛：五个入口的 RegAsm / Office Addins 写入与安装状态记录写入全部内聚于此） | 1 | 1 | 扫描安装/脚本文件中的 RegAsm 与 Office Addins 写入原语（`RegAsm\.exe` / `New-ItemProperty` / `Set-ItemProperty` / `Remove-ItemProperty` / `reg add "HK` / `Registry.SetValue`），命中集合恰为唯一执行器 |
 | `ConfigService.` 生产调用文件 | 0（Task 6 已全部迁移到 `WordToolsRuntime` 下的 `InsertPhotosSettingsService`/`LoggingSettingsService`） | 0 | 0，并删除 `ConfigService.cs`（**已达成**） | 从 `WordTools.csproj` 编译输入扫描 |
 | 编号刷新语义分支 | 3（planner / 正则快速 / InlineShapes 回退，均在 `NumberingRefreshPipeline.cs`） | 3 | 1 | 结构测试 + pipeline 删除证据 |
 | UI/自动化请求构造点 | 3 | 3 | 1（`InsertPhotosRequestFactory`） | 源码结构断言 |
@@ -77,6 +77,8 @@
 **预算执行规则：** 每个提交指标只能持平或下降；临时上升即不得合并，除非本文件已登记带到期波次的例外租约。LOC 只是报警器，最终验收以所有权、依赖方向和旧路径删除为准。
 
 > **V2 修订（2026-09-25）：** `InsertPhotosForm.cs` 冻结上限由本表第 4 节的 1394 **收紧为 1391，禁止再放宽**（V2 计划 §5）；Task 1 必须通过 `InsertPhotosSettingsCommandMapper` 把 Form 降回 ≤1391，不得以 ConfigService 删除抵消 Form 增长。注册写入口实测为 **5**（见第 7 节），本表第 4 节旧值 4 为 9-18 快照，已被 V2 全仓扫描证据取代。
+
+> **V2 Task 5 修订（2026-09-25，INV-RATCHET 下调）：** 注册写实现入口冻结上限 **4 → 1**，实测同为 **1**。全仓唯一含写原语文件为 `installer/Registration/Registration.Execution.ps1`；`Setup.iss`、`RegisterPlugin.ps1`、`RegisterPlugin.bat`、`Installer.Core.ps1`、`automation/scripts/register-release-noninteractive.ps1` 五个入口降级为纯参数适配器，只构造 `RegistrationPlan` 并消费统一结果，不再自带 RegAsm/注册表写入。REG-001 结构 Skip 已解除，第 7.2 节的 13 通过 / 3 跳过为 Task 0 历史快照。
 
 ## 5. 执行闸门（每个波次依次通过）
 

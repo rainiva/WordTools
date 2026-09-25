@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -16,7 +17,12 @@ namespace WordTools.Tests.Architecture
     public class ArchitectureConvergenceTests
     {
         // ---- 冻结上限（来自 wordtools-governance-baseline.md 第 4 节，只可下调）----
-        private const int RegistrationWriterEntryCeiling = 4;
+        // V2 Task 5（REG-001 收敛）：唯一注册执行器落地后，全仓含写原语的脚本文件上限由 4 降为 1
+        // （仅 installer/Registration/Registration.Execution.ps1）。INV-RATCHET：只可下调。
+        private const int RegistrationWriterEntryCeiling = 1;
+
+        // 全仓唯一允许含写原语的注册执行器（REG-001）。
+        private const string CanonicalRegistrationWriter = "installer/Registration/Registration.Execution.ps1";
         private const int NonAdapterServicesFormsDepCeiling = 2;
         private const int NumberingRefreshBranchCeiling = 3;
         private const int InsertPhotosRequestConstructionCeiling = 3;
@@ -59,11 +65,11 @@ namespace WordTools.Tests.Architecture
         [Fact]
         public void Registration_write_implementations_do_not_exceed_frozen_ceiling()
         {
-            string[] entryFiles = { "Setup.iss", "RegisterPlugin.ps1", "RegisterPlugin.bat", "Installer.Core.ps1" };
-            int writers = entryFiles.Count(ContainsRegistrationWritePrimitive);
-            Assert.True(writers > 0, "测量器应至少检测到一个注册写入入口，否则检测逻辑失效");
-            Assert.True(writers <= RegistrationWriterEntryCeiling,
-                $"注册写入入口文件从 {writers} 增长，超过冻结上限 {RegistrationWriterEntryCeiling}（REG-001）。");
+            // V2 Task 5（REG-001）：扫描集合来自仓库脚本文件清单（不再使用固定 entryFiles 数组）。
+            var writers = EnumerateRepoScriptFiles().Where(ContainsRegistrationWritePrimitive).ToList();
+            Assert.True(writers.Count > 0, "测量器应至少检测到一个注册写入入口，否则检测逻辑失效");
+            Assert.True(writers.Count <= RegistrationWriterEntryCeiling,
+                $"注册写入入口文件从 {writers.Count} 增长，超过冻结上限 {RegistrationWriterEntryCeiling}（REG-001）。[{string.Join(", ", writers)}]");
         }
 
         [Fact]
@@ -135,16 +141,22 @@ namespace WordTools.Tests.Architecture
 
         // ================= 最终目标测试（治理完成后解除 Skip）=================
 
-        [Fact(Skip = "REG-001: Task 3 建立唯一注册权威后解除；预期仅 Registration.Execution.ps1 含写原语")]
+        [Fact]
         public void Only_canonical_registration_module_contains_write_primitives()
         {
-            string[] adapterFiles = { "Setup.iss", "RegisterPlugin.ps1", "RegisterPlugin.bat", "Installer.Core.ps1" };
-            Assert.All(adapterFiles, f => Assert.False(ContainsRegistrationWritePrimitive(f),
-                $"适配器 {f} 仍含独立 RegAsm/Office Addins 写入，未降为纯适配器。"));
+            // V2 Task 5（REG-001）已解除 Skip：全仓扫描语义 —— 唯一含写原语的脚本文件是
+            // installer/Registration/Registration.Execution.ps1，其余所有脚本（含五个入口适配器）均为零。
             string canonical = Path.Combine(ArchitectureSourceInventory.RepoRoot,
                 "installer", "Registration", "Registration.Execution.ps1");
             Assert.True(File.Exists(canonical), "唯一执行器尚未落地。");
-            Assert.True(ContainsRegistrationWritePrimitive(Path.GetFullPath(canonical)));
+
+            var offenders = EnumerateRepoScriptFiles()
+                .Where(path => !path.Equals(CanonicalRegistrationWriter, StringComparison.OrdinalIgnoreCase))
+                .Where(ContainsRegistrationWritePrimitive)
+                .ToList();
+            Assert.Empty(offenders);
+            Assert.True(ContainsRegistrationWritePrimitive(CanonicalRegistrationWriter),
+                "唯一执行器不含写原语，说明执行逻辑未落在 canonical 模块。");
         }
 
         [Fact]
@@ -188,21 +200,77 @@ namespace WordTools.Tests.Architecture
             Assert.Equal(0, constructions);
         }
 
+        // 全仓脚本清单扫描（V2 Task 5，REG-001）：只扫脚本扩展名，跳过构建产物/文档/隐藏目录；
+        // 不依赖 git 是否安装（C.3 可移植性要求）。
+        private static readonly string[] RepoScriptExtensions = { ".ps1", ".bat", ".iss", ".cmd" };
+
+        private static readonly HashSet<string> RepoScanSkipDirectoryParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin", "obj", ".git", ".superpowers", ".vs", ".vscode", ".pytest_cache",
+            "__pycache__", "graphify-out", "node_modules", "docs",
+        };
+
+        private static IEnumerable<string> EnumerateRepoScriptFiles()
+        {
+            return WalkDirectory(new DirectoryInfo(ArchitectureSourceInventory.RepoRoot));
+        }
+
+        private static IEnumerable<string> WalkDirectory(DirectoryInfo directory)
+        {
+            foreach (var file in directory.GetFiles())
+            {
+                if (RepoScriptExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase))
+                {
+                    yield return GetRepoRelativePath(file.FullName);
+                }
+            }
+
+            foreach (var child in directory.GetDirectories())
+            {
+                if (child.Name.StartsWith(".") || RepoScanSkipDirectoryParts.Contains(child.Name))
+                {
+                    continue;
+                }
+                foreach (var path in WalkDirectory(child))
+                {
+                    yield return path;
+                }
+            }
+        }
+
+        private static string GetRepoRelativePath(string absolutePath)
+        {
+            var full = Path.GetFullPath(absolutePath);
+            var root = Path.GetFullPath(ArchitectureSourceInventory.RepoRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return full.Substring(root.Length + 1).Replace('\\', '/');
+        }
+
+        // 写原语 = 会把 COM 注册或 Addins 键值落到注册表的调用形式；
+        // 与 automation/tests/test_registration_contract.py 的 WRITE_PRIMITIVE_PATTERNS 保持一致（同一合同两侧镜像）。
+        // 仅提及 RegAsm 标识符/字段名不构成写入，旧版对 "regasm" 的裸文本匹配已废弃。
+        private static readonly string[] RegistrationWritePrimitivePatterns =
+        {
+            @"RegAsm\.exe",
+            @"\bNew-ItemProperty\b",
+            @"\bSet-ItemProperty\b",
+            @"\bRemove-ItemProperty\b",
+            @"\breg\s+add\s+""?HK",
+            @"Registry\.SetValue",
+        };
+
         private static bool ContainsRegistrationWritePrimitive(string repoRelativeOrAbsolute)
         {
             string path = Path.IsPathRooted(repoRelativeOrAbsolute)
                 ? repoRelativeOrAbsolute
-                : Path.Combine(ArchitectureSourceInventory.RepoRoot, repoRelativeOrAbsolute);
+                : Path.Combine(ArchitectureSourceInventory.RepoRoot, repoRelativeOrAbsolute.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(path))
             {
                 return false;
             }
 
             string text = File.ReadAllText(path, new System.Text.UTF8Encoding(false));
-            bool regasm = Regex.IsMatch(text, "regasm", RegexOptions.IgnoreCase);
-            bool addinsWrite = text.Contains("New-ItemProperty") || text.Contains("reg add")
-                || text.Contains("LoadBehavior") || Regex.IsMatch(text, "Office.{0,3}Addins", RegexOptions.IgnoreCase);
-            return regasm || addinsWrite;
+            return RegistrationWritePrimitivePatterns.Any(pattern => Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase));
         }
     }
 }

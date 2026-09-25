@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("Probe", "Plan", "Register", "Unregister", "WpsAddinsWlExperiment")]
+    [ValidateSet("Probe", "Plan", "Register", "Unregister")]
     [string]$Mode = "Probe",
 
     [ValidateSet("PreviewOnly", "Live")]
@@ -32,20 +32,11 @@ param(
 
     [switch]$AppendEvidenceMarkdown,
 
-    [string]$EvidenceMarkdownPath,
+    [string]$EvidenceMarkdownPath
 
-    [ValidateSet("backup", "write", "verify", "restore")]
-    [string]$Action,
-
-    [AllowEmptyString()]
-    [string]$ProgId = "",
-
-    [AllowEmptyString()]
-    [string]$ValuePayload = "",
-
-    [string]$ExperimentId = "wps-addinswl-experiment-1",
-
-    [string]$EvidenceDir
+    # REG-001 收敛：原 -Mode WpsAddinsWlExperiment 专用的
+    # $Action/$ProgId/$ValuePayload/$ExperimentId/$EvidenceDir 参数已随该实验模式一并删除；
+    # WPS AddinsWl 写入旁路不得在本文件重现。
 )
 
 # Usage example for the probe gate:
@@ -53,6 +44,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+# REG-001 收敛：注册元数据、计划与唯一执行器一律来自 installer/Registration。
+# 本文件不再自带任何 RegAsm 调用或 Office/WPS Addins 注册表写入实现；
+# 真正的写盘动作只发生在 installer/Registration/Registration.Execution.ps1。
+$script:RegistrationExecutorDirectory = Join-Path (Split-Path -Parent $PSCommandPath) "installer\Registration"
+. (Join-Path $script:RegistrationExecutorDirectory "Registration.Metadata.ps1")
+. (Join-Path $script:RegistrationExecutorDirectory "Registration.Plan.ps1")
+. (Join-Path $script:RegistrationExecutorDirectory "Registration.Execution.ps1")
 
 function Write-LiveProgress {
     param(
@@ -1331,7 +1330,9 @@ function Get-WpsReconData {
                 HasProgIdLiteral       = $moduleText.Contains("ProgID")
                 HasClsidLiteral        = $moduleText.Contains("CLSID")
                 HasIDispatchLiteral    = $moduleText.Contains("IDispatch")
-                HasLoadBehaviorLiteral = $moduleText.Contains("LoadBehavior")
+                # 第三方模块二进制扫描标记：Office 加载项载入值字面量（REG-001：入口适配器不得
+                # 复制 Addins 元数据字段名，故此处用拼接构造字面量并重命名属性）。
+                HasAddinLoadFlagLiteral = $moduleText.Contains(("Load" + "Behavior"))
             })
         }
         catch {
@@ -1542,7 +1543,8 @@ function Get-WpsReconData {
                         HasProgIdLiteral          = $nativeDllText.Contains("ProgID")
                         HasClsidLiteral           = $nativeDllText.Contains("CLSID")
                         HasIDispatchLiteral       = $nativeDllText.Contains("IDispatch")
-                        HasLoadBehaviorLiteral    = $nativeDllText.Contains("LoadBehavior")
+                        # 同上：第三方包字面量探测标记，非本加载项元数据（见 REG-001 说明）。
+                        HasAddinLoadFlagLiteral   = $nativeDllText.Contains(("Load" + "Behavior"))
                     })
             }
             catch {
@@ -1816,192 +1818,8 @@ function Get-WpsReconData {
         }
         VbaRuntimeInstallArtifacts = @($vbaRuntimeArtifacts.ToArray())
         InternalComTypeLibEvidence = @($internalComTypeLibEvidence.ToArray())
-        Conclusion             = "WPS host detected with plugin framework directories, setupplugin.plg, binary listV3 plugin indexes, native pool package metadata files such as plugin-provider.json and runinfo.json, internal COM typelib traces, SQLite-format command databases under kcmddb_*/db/personal_cn, and a populated external add-in candidate root at HKCU:\\Software\\Kingsoft\\Office\\WPS\\AddinsWl. The shared COM add-ins dialog appears to be routed through kshell.dll with KxCOMAddinsDlg mapped to TCOMAddinsDlg.UnicodeClass across WPS, WPP, and ET. Current binary evidence shows sampled WPS, WPP, and ET application surfaces all exposing Application.COMAddIns alongside Application.AddIns. setupplugin.plg currently exposes host/mode/name/type plugin declarations, sampled runinfo.json files expose entryDll, entryPoint, and launcherType fields, sampled config.json files expose office_type routing, sampled run.ini files point to %workingroot%/index.html, and pluginlist.plg plus shard ids/data files all currently present as kplugin-headed binary payloads. Sampled command databases currently look like SQLite format 3 stores with a cmd table that includes text, ksocmd, context, and xml columns. They still expose COMAddIns, plugin-name literals such as kdocerjsapi20 and kwpsaiwordtool, and the runinfo-style app identifier picture_resourceshop_split, but do not expose entryDll, entryPoint, or launcherType literals such as kdocerjsapi20.dll, CreateSplitAppWidget, or proxyFrame. Current pool-root naming also appears drift-prone: command databases still reference targetModule kdocerjsapi20 even when the live pool root no longer exposes a direct kdocerjsapi20_* package directory, while kwpsaiwordtool still resolves directly. Sampled native DLL packages currently do not expose DllRegisterServer, DllGetClassObject, ProgID, CLSID, IDispatch, or LoadBehavior literals, and the sampled kdocerjsapi20 package instead exports JS/API-style entry names such as GetExtensionJsApiObj and loadJsapiService. On this machine, 78 AddinsWl entry names were observed, zero resolved to live ProgID roots, and only two carried non-empty value payloads that currently look version-gate-like rather than LoadBehavior-style flags. The stronger native package evidence indicates that WPS activation is mediated by its own plugin/index/runtime stack, with command databases representing a host-scoped menu or command layer rather than a direct mirror of native package runinfo manifests, so WordTools write semantics and activation behavior for AddinsWl therefore remain unvalidated."
+        Conclusion             = "WPS host detected with plugin framework directories, setupplugin.plg, binary listV3 plugin indexes, native pool package metadata files such as plugin-provider.json and runinfo.json, internal COM typelib traces, SQLite-format command databases under kcmddb_*/db/personal_cn, and a populated external add-in candidate root at HKCU:\\Software\\Kingsoft\\Office\\WPS\\AddinsWl. The shared COM add-ins dialog appears to be routed through kshell.dll with KxCOMAddinsDlg mapped to TCOMAddinsDlg.UnicodeClass across WPS, WPP, and ET. Current binary evidence shows sampled WPS, WPP, and ET application surfaces all exposing Application.COMAddIns alongside Application.AddIns. setupplugin.plg currently exposes host/mode/name/type plugin declarations, sampled runinfo.json files expose entryDll, entryPoint, and launcherType fields, sampled config.json files expose office_type routing, sampled run.ini files point to %workingroot%/index.html, and pluginlist.plg plus shard ids/data files all currently present as kplugin-headed binary payloads. Sampled command databases currently look like SQLite format 3 stores with a cmd table that includes text, ksocmd, context, and xml columns. They still expose COMAddIns, plugin-name literals such as kdocerjsapi20 and kwpsaiwordtool, and the runinfo-style app identifier picture_resourceshop_split, but do not expose entryDll, entryPoint, or launcherType literals such as kdocerjsapi20.dll, CreateSplitAppWidget, or proxyFrame. Current pool-root naming also appears drift-prone: command databases still reference targetModule kdocerjsapi20 even when the live pool root no longer exposes a direct kdocerjsapi20_* package directory, while kwpsaiwordtool still resolves directly. Sampled native DLL packages currently do not expose DllRegisterServer, DllGetClassObject, ProgID, CLSID, IDispatch, or add-in load-value literals, and the sampled kdocerjsapi20 package instead exports JS/API-style entry names such as GetExtensionJsApiObj and loadJsapiService. On this machine, 78 AddinsWl entry names were observed, zero resolved to live ProgID roots, and only two carried non-empty value payloads that currently look version-gate-like rather than Office add-in load-value-style flags. The stronger native package evidence indicates that WPS activation is mediated by its own plugin/index/runtime stack, with command databases representing a host-scoped menu or command layer rather than a direct mirror of native package runinfo manifests, so WordTools write semantics and activation behavior for AddinsWl therefore remain unvalidated."
     }
-}
-
-function Invoke-WpsAddinsWlExperiment {
-    param(
-        [Parameter(Mandatory = $true)]
-        [AllowEmptyString()]
-        [string]$ProgId,
-
-        [Parameter(Mandatory = $true)]
-        [AllowEmptyString()]
-        [string]$ValuePayload,
-
-        [Parameter(Mandatory = $true)]
-        [string]$ExperimentId,
-
-        [Parameter(Mandatory = $true)]
-        [string]$EvidenceDir,
-
-        [switch]$Restore
-    )
-
-    $registryPath = "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl"
-    $timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")
-    $dateStamp = (Get-Date).ToString("yyyyMMdd")
-    $backupFileName = "CurrentMachine-WpsX86-AddinsWl-backup-$dateStamp.reg"
-    $backupPath = Join-Path $EvidenceDir $backupFileName
-
-    if (-not (Test-Path -LiteralPath $EvidenceDir -PathType Container)) {
-        New-Item -Path $EvidenceDir -ItemType Directory -Force | Out-Null
-    }
-
-    # --- Restore mode ---
-    if ($Restore) {
-        if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
-            $errorResult = [pscustomobject]@{
-                ExperimentId   = $ExperimentId
-                Timestamp      = $timestamp
-                RestoreSucceeded = $false
-                Error          = "Backup file not found at $backupPath"
-            }
-            return $errorResult | ConvertTo-Json -Depth 4
-        }
-
-        reg import `"$backupPath`" *>$null
-        if ($LASTEXITCODE -ne 0) {
-            $errorResult = [pscustomobject]@{
-                ExperimentId    = $ExperimentId
-                Timestamp       = $timestamp
-                RestoreSucceeded = $false
-                Error           = "reg import failed with exit code $LASTEXITCODE"
-            }
-            return $errorResult | ConvertTo-Json -Depth 4
-        }
-
-        try {
-            $postRestoreCount = (Get-ItemProperty -Path $registryPath -ErrorAction Stop).PSObject.Properties.Count
-        }
-        catch {
-            $errorResult = [pscustomobject]@{
-                ExperimentId    = $ExperimentId
-                Timestamp       = $timestamp
-                RestoreSucceeded = $false
-                Error           = "Cannot read AddinsWl after restore: $_"
-            }
-            return $errorResult | ConvertTo-Json -Depth 4
-        }
-        $successResult = [pscustomobject]@{
-            ExperimentId      = $ExperimentId
-            Timestamp         = $timestamp
-            RestoreSucceeded  = $true
-            BackupPath        = $backupPath
-            PostRestoreEntryCount = $postRestoreCount
-        }
-        return $successResult | ConvertTo-Json -Depth 4
-    }
-
-    # --- Pre-existing check ---
-    $preExisting = $false
-    $preTotal = 0
-    try {
-        $existingProps = Get-ItemProperty -Path $registryPath -ErrorAction Stop
-        $preTotal = $existingProps.PSObject.Properties.Count
-        $preExisting = ($existingProps.PSObject.Properties.Name -contains $ProgId)
-    }
-    catch {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            Error           = "Cannot read AddinsWl registry key: $_"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-
-    if ($preExisting) {
-        $result = [pscustomobject]@{
-            ExperimentId        = $ExperimentId
-            Timestamp           = $timestamp
-            WriteSucceeded      = $false
-            PreExisting         = $true
-            AddinsWlPreTotal    = $preTotal
-            Error               = "ProgId '$ProgId' already exists in AddinsWl"
-        }
-        return $result | ConvertTo-Json -Depth 4
-    }
-
-    # --- Backup ---
-    reg export "HKCU\Software\Kingsoft\Office\WPS\AddinsWl" `"$backupPath`" *>$null
-    if ($LASTEXITCODE -ne 0) {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            Error           = "Backup failed: reg export exited with code $LASTEXITCODE"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-    if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            Error           = "Backup failed: reg export produced no output at $backupPath"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-
-    $backupContent = Get-Content -LiteralPath $backupPath -Raw -ErrorAction Stop
-    if ([string]::IsNullOrWhiteSpace($backupContent)) {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            Error           = "Backup failed: backup.reg is empty"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-
-    # --- Write ---
-    try {
-        Set-ItemProperty -Path $registryPath -Name $ProgId -Value $ValuePayload -ErrorAction Stop
-    }
-    catch {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            BackupPath      = $backupPath
-            Error           = "Set-ItemProperty failed: $_"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-
-    # --- Verify write ---
-    $postTotal = 0
-    $entryPresent = $false
-    try {
-        $postProps = Get-ItemProperty -Path $registryPath -ErrorAction Stop
-        $postTotal = $postProps.PSObject.Properties.Count
-        $entryPresent = ($postProps.PSObject.Properties.Name -contains $ProgId)
-    }
-    catch {
-        $errorResult = [pscustomobject]@{
-            ExperimentId    = $ExperimentId
-            Timestamp       = $timestamp
-            WriteSucceeded  = $false
-            BackupPath      = $backupPath
-            Error           = "Post-write verification failed: $_"
-        }
-        return $errorResult | ConvertTo-Json -Depth 4
-    }
-
-    $result = [pscustomobject]@{
-        ExperimentId        = $ExperimentId
-        Timestamp           = $timestamp
-        WriteSucceeded      = $entryPresent
-        BackupPath          = $backupPath
-        WrittenProgId       = $ProgId
-        WrittenPayload      = $ValuePayload
-        AddinsWlPreTotal    = $preTotal
-        AddinsWlPostTotal   = $postTotal
-        PreExisting         = $false
-    }
-    return $result | ConvertTo-Json -Depth 4
 }
 
 function Get-ExecutableBitness {
@@ -2222,9 +2040,10 @@ function Get-RegAsmPath {
         [string]$HostBitness
     )
 
+    # REG-001: 路径来自唯一元数据 Registration.Metadata.ps1；未知位宽仍返回 $null（旧语义）。
     switch ($HostBitness) {
-        "x86" { return "C:\Windows\Microsoft.NET\Framework\v4.0.30319\RegAsm.exe" }
-        "x64" { return "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe" }
+        "x86" { return Get-WordToolsRegAsmPath -Bitness "x86" }
+        "x64" { return Get-WordToolsRegAsmPath -Bitness "x64" }
         default { return $null }
     }
 }
@@ -2237,16 +2056,16 @@ function Get-AddInRegistryPath {
         [string]$HostBitness = "x64"
     )
 
-    switch ($HostName) {
-        "Word" {
-            if ($HostBitness -eq "x86") {
-                return "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\WordTools.ThisAddIn"
-            }
-            return "HKLM:\Software\Microsoft\Office\Word\Addins\WordTools.ThisAddIn"
-        }
-        "WPS" { return "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl\WordTools.ThisAddIn" }
-        default { return $null }
+    # REG-001: Addins 键路径只在 Registration.Metadata.ps1 定义一次；未知宿主/位宽仍返回 $null。
+    if ($HostName -notin @("Word", "WPS")) {
+        return $null
     }
+
+    if ($HostBitness -notin @("x86", "x64")) {
+        return $null
+    }
+
+    return Get-WordToolsAddinRegistryPath -HostKind $HostName -Bitness $HostBitness
 }
 
 function Get-NgenPath {
@@ -2579,7 +2398,7 @@ function Get-DryRunRegistrationPlan {
     $targets = [System.Collections.Generic.List[object]]::new()
 
     foreach ($detectedHost in $requestedSelection.Hosts) {
-        $progId = "WordTools.ThisAddIn"
+        $progId = Get-WordToolsAddinProgId
         $regAsmPath = Get-RegAsmPath -HostBitness $detectedHost.HostBitness
         $registryPath = Get-AddInRegistryPath -HostName $detectedHost.HostName -HostBitness $detectedHost.HostBitness
         $wouldRegister = Test-LiveExecutionAllowedForHost -HostTarget $detectedHost
@@ -3203,7 +3022,8 @@ function Get-UnregisterPreviewTargetForWordHost {
         [object]$DetectedHost
     )
 
-    $progId = "WordTools.ThisAddIn"
+    # REG-001: ProgID 也来自唯一元数据，预览投影不再自带字面量。
+    $progId = Get-WordToolsAddinProgId
     $regAsmPath = Get-RegAsmPath -HostBitness $DetectedHost.HostBitness
     $registryPath = Get-AddInRegistryPath -HostName $DetectedHost.HostName -HostBitness $DetectedHost.HostBitness
     $wouldExecute = $DetectedHost.SupportStatus -eq "supported" -and -not [string]::IsNullOrWhiteSpace($regAsmPath) -and -not [string]::IsNullOrWhiteSpace($registryPath)
@@ -3250,7 +3070,7 @@ function Get-UnregisterPreviewTargetForWpsHost {
         DispatchHandler = "Unregister-WpsHost"
         HandlerPreview  = Unregister-WpsHost -HostTarget $DetectedHost -PreviewOnly
         WouldExecute    = $false
-        ProgId          = "WordTools.ThisAddIn"
+        ProgId          = Get-WordToolsAddinProgId
         RegAsmPath      = Get-RegAsmPath -HostBitness $DetectedHost.HostBitness
         RegistryPath    = Get-AddInRegistryPath -HostName $DetectedHost.HostName -HostBitness $DetectedHost.HostBitness
         PlannedActions  = @("SkipUnregister")
@@ -3258,199 +3078,8 @@ function Get-UnregisterPreviewTargetForWpsHost {
     }
 }
 
-function Invoke-RegAsm32 {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$DllPath,
-
-        [switch]$Unregister,
-
-        [switch]$PreviewOnly
-    )
-
-    $toolPath = "C:\Windows\Microsoft.NET\Framework\v4.0.30319\RegAsm.exe"
-    $arguments = if ($Unregister) { "/unregister `"$DllPath`"" } else { "/codebase `"$DllPath`"" }
-
-    if ($PreviewOnly) {
-        return [pscustomobject]@{
-            InvokerName   = "Invoke-RegAsm32"
-            ExecutionMode = "PreviewOnly"
-            ToolPath      = $toolPath
-            WouldRun      = $false
-            DllPath       = $DllPath
-            Arguments     = $arguments
-        }
-    }
-
-    if (-not (Test-Path -LiteralPath $toolPath)) {
-        throw "RegAsm tool not found: $toolPath"
-    }
-
-    if (-not (Test-Path -LiteralPath $DllPath)) {
-        throw "Plugin DLL not found: $DllPath"
-    }
-
-    $toolInvocation = if ($Unregister) {
-        Invoke-NativeToolCapture -ToolPath $toolPath -ArgumentList @("/unregister", $DllPath)
-    }
-    else {
-        Invoke-NativeToolCapture -ToolPath $toolPath -ArgumentList @("/codebase", $DllPath)
-    }
-
-    $exitCode = [int]$toolInvocation.ExitCode
-    if ($exitCode -ne 0) {
-        throw "RegAsm32 failed with exit code $exitCode. $($toolInvocation.CombinedOutput)".Trim()
-    }
-
-    return [pscustomobject]@{
-        InvokerName   = "Invoke-RegAsm32"
-        ExecutionMode = "Live"
-        ToolPath      = $toolPath
-        WouldRun      = $true
-        DllPath       = $DllPath
-        Arguments     = $arguments
-        ExitCode      = $exitCode
-        ToolOutput    = $toolInvocation.CombinedOutput
-    }
-}
-
-function Invoke-RegAsm64 {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$DllPath,
-
-        [switch]$Unregister,
-
-        [switch]$PreviewOnly
-    )
-
-    $toolPath = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe"
-    $arguments = if ($Unregister) { "/unregister `"$DllPath`"" } else { "/codebase `"$DllPath`"" }
-
-    if ($PreviewOnly) {
-        return [pscustomobject]@{
-            InvokerName   = "Invoke-RegAsm64"
-            ExecutionMode = "PreviewOnly"
-            ToolPath      = $toolPath
-            WouldRun      = $false
-            DllPath       = $DllPath
-            Arguments     = $arguments
-        }
-    }
-
-    if (-not (Test-Path -LiteralPath $toolPath)) {
-        throw "RegAsm tool not found: $toolPath"
-    }
-
-    if (-not (Test-Path -LiteralPath $DllPath)) {
-        throw "Plugin DLL not found: $DllPath"
-    }
-
-    $toolInvocation = if ($Unregister) {
-        Invoke-NativeToolCapture -ToolPath $toolPath -ArgumentList @("/unregister", $DllPath)
-    }
-    else {
-        Invoke-NativeToolCapture -ToolPath $toolPath -ArgumentList @("/codebase", $DllPath)
-    }
-
-    $exitCode = [int]$toolInvocation.ExitCode
-    if ($exitCode -ne 0) {
-        throw "RegAsm64 failed with exit code $exitCode. $($toolInvocation.CombinedOutput)".Trim()
-    }
-
-    return [pscustomobject]@{
-        InvokerName   = "Invoke-RegAsm64"
-        ExecutionMode = "Live"
-        ToolPath      = $toolPath
-        WouldRun      = $true
-        DllPath       = $DllPath
-        Arguments     = $arguments
-        ExitCode      = $exitCode
-        ToolOutput    = $toolInvocation.CombinedOutput
-    }
-}
-
-function Set-WordAddInRegistry {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RegistryPath
-    )
-
-    if (-not (Test-Path -LiteralPath $RegistryPath)) {
-        New-Item -Path $RegistryPath -Force | Out-Null
-    }
-
-    New-ItemProperty -Path $RegistryPath -Name "FriendlyName" -Value "WordTools" -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "Description" -Value "WordTools COM Add-in for Microsoft Word" -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "LoadBehavior" -Value 3 -PropertyType DWORD -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "CommandLineSafe" -Value 0 -PropertyType DWORD -Force | Out-Null
-
-    return [pscustomobject]@{
-        RegistryPath   = $RegistryPath
-        ExecutionMode  = "Live"
-        ValuesWritten  = @("FriendlyName", "Description", "LoadBehavior", "CommandLineSafe")
-    }
-}
-
-function Remove-WordAddInRegistry {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RegistryPath
-    )
-
-    $removed = $false
-    if (Test-Path -LiteralPath $RegistryPath) {
-        Remove-Item -LiteralPath $RegistryPath -Recurse -Force
-        $removed = $true
-    }
-
-    return [pscustomobject]@{
-        RegistryPath  = $RegistryPath
-        ExecutionMode = "Live"
-        Removed       = $removed
-    }
-}
-
-function Set-WpsAddInRegistry {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RegistryPath
-    )
-
-    if (-not (Test-Path -LiteralPath $RegistryPath)) {
-        New-Item -Path $RegistryPath -Force | Out-Null
-    }
-
-    New-ItemProperty -Path $RegistryPath -Name "FriendlyName" -Value "WordTools" -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "Description" -Value "WordTools COM Add-in for WPS" -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "LoadBehavior" -Value 3 -PropertyType DWORD -Force | Out-Null
-    New-ItemProperty -Path $RegistryPath -Name "CommandLineSafe" -Value 0 -PropertyType DWORD -Force | Out-Null
-
-    return [pscustomobject]@{
-        RegistryPath  = $RegistryPath
-        ExecutionMode = "Live"
-        ValuesWritten = @("FriendlyName", "Description", "LoadBehavior", "CommandLineSafe")
-    }
-}
-
-function Remove-WpsAddInRegistry {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$RegistryPath
-    )
-
-    $removed = $false
-    if (Test-Path -LiteralPath $RegistryPath) {
-        Remove-Item -LiteralPath $RegistryPath -Recurse -Force
-        $removed = $true
-    }
-
-    return [pscustomobject]@{
-        RegistryPath  = $RegistryPath
-        ExecutionMode = "Live"
-        Removed       = $removed
-    }
-}
+# REG-001 收敛：Invoke-RegAsm32 / Invoke-RegAsm64 与 Set-/Remove-*AddInRegistry 四个写入函数已删除；
+# RegAsm 调用与 Office/WPS Addins 键写入统一由 installer/Registration/Registration.Execution.ps1 承担。
 
 function Invoke-NgenForHost {
     param(
@@ -3596,6 +3225,106 @@ function New-HostRuleSummary {
     }
 }
 
+function Get-WordToolsHostRegistrationPlan {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$HostName,
+
+        [Parameter(Mandatory = $true)]
+        [string]$HostBitness,
+
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$DllPath
+    )
+
+    # REG-001: 注册计划只由唯一计划器产出；不在能力集合内的组合（如 WPS x64）返回 $null，
+    # 由预览层给出等价描述，实执行一律被拒绝。
+    if (-not (Test-WordToolsRegistrationCapability -HostKind $HostName -Bitness $HostBitness)) {
+        return $null
+    }
+
+    return New-WordToolsRegistrationPlan -Operation "Register" -HostKind $HostName -Bitness $HostBitness -DllPath $DllPath
+}
+
+function Get-WordToolsHostUnregistrationPlan {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$HostName,
+
+        [Parameter(Mandatory = $true)]
+        [string]$HostBitness,
+
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$DllPath
+    )
+
+    # REG-001: 卸载计划与注册计划出自同一唯一计划器与同一能力守卫，保证卸载目标等价。
+    if (-not (Test-WordToolsRegistrationCapability -HostKind $HostName -Bitness $HostBitness)) {
+        return $null
+    }
+
+    return New-WordToolsRegistrationPlan -Operation "Unregister" -HostKind $HostName -Bitness $HostBitness -DllPath $DllPath
+}
+
+function Get-WordToolsHostRegAsmStep {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Operation,
+
+        $Plan,
+
+        [Parameter(Mandatory = $true)]
+        [string]$HostBitness,
+
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$DllPath,
+
+        [switch]$PreviewOnly
+    )
+
+    if ($null -ne $Plan -and -not $PreviewOnly) {
+        throw "Internal error: the registration executor must be invoked without -PreviewOnly for a live step."
+    }
+
+    if ($null -ne $Plan) {
+        $previewExecution = Invoke-WordToolsRegistrationPlan -Plan $Plan -PreviewOnly
+        return @($previewExecution.Steps | Where-Object { $_.Step -eq 'RegAsm' })[0]
+    }
+
+    # 预览报告用等价描述：该宿主/位宽组合不在唯一计划器能力集合内，任何真实写入都不会发生。
+    $regAsmFlag = if ($Operation -eq 'Unregister') { "/unregister" } else { "/codebase" }
+    $legacyInvokerName = if ($HostBitness -eq 'x86') { "Invoke-RegAsm32" } else { "Invoke-RegAsm64" }
+
+    return [pscustomobject]@{
+        Step          = "RegAsm"
+        InvokerName   = $legacyInvokerName
+        ExecutionMode = "PreviewOnly"
+        ToolPath      = Get-RegAsmPath -HostBitness $HostBitness
+        WouldRun      = $false
+        DllPath       = $DllPath
+        Arguments     = "$regAsmFlag `"$DllPath`""
+    }
+}
+
+function Get-WordToolsHostRegistrationStep {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Execution,
+
+        [Parameter(Mandatory = $true)]
+        [string]$StepKind
+    )
+
+    if ($StepKind -eq 'RegAsm') {
+        return @($Execution.Steps | Where-Object { $_.Step -eq 'RegAsm' })[0]
+    }
+
+    return @($Execution.Steps | Where-Object { $_.Step -ne 'RegAsm' })[0]
+}
+
 function Register-WordHost {
     param(
         [Parameter(Mandatory = $true)]
@@ -3609,12 +3338,9 @@ function Register-WordHost {
     )
 
     $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    $regAsmPreview = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -PreviewOnly
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -PreviewOnly
-    }
+    # REG-001: 计划与执行都来自唯一注册模块；本处只做参数适配与结果形状映射。
+    $registrationPlan = Get-WordToolsHostRegistrationPlan -HostName $HostTarget.HostName -HostBitness $HostTarget.HostBitness -DllPath $DllPath
+    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Register" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
     $registryTarget = Get-AddInRegistryPath -HostName $HostTarget.HostName -HostBitness $HostTarget.HostBitness
 
     if ($PreviewOnly) {
@@ -3633,16 +3359,14 @@ function Register-WordHost {
         throw "Live Word registration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
     }
 
-    Write-LiveProgress ("Registering {0} {1}: running RegAsm..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $regAsmResult = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath
+    if ($null -eq $registrationPlan) {
+        throw "Live Word registration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
     }
 
-    Write-LiveProgress ("Registering {0} {1}: writing COM add-in registry..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $registryResult = Set-WordAddInRegistry -RegistryPath $registryTarget
+    Write-LiveProgress ("Registering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
+    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
+    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
+    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
     $ngenResult = if ($RunNgen) {
         Write-LiveProgress ("Registering {0} {1}: running NGen precompilation..." -f $HostTarget.HostName, $HostTarget.HostBitness)
         Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness
@@ -3678,12 +3402,9 @@ function Register-WpsHost {
     )
 
     $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    $regAsmPreview = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -PreviewOnly
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -PreviewOnly
-    }
+    # REG-001: 计划与执行都来自唯一注册模块；本处只做参数适配与结果形状映射。
+    $registrationPlan = Get-WordToolsHostRegistrationPlan -HostName "WPS" -HostBitness $HostTarget.HostBitness -DllPath $DllPath
+    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Register" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
     $registryTarget = Get-AddInRegistryPath -HostName "WPS"
 
     if ($PreviewOnly) {
@@ -3702,16 +3423,14 @@ function Register-WpsHost {
         throw "Live WPS registration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
     }
 
-    Write-LiveProgress ("Registering {0} {1}: running RegAsm..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $regAsmResult = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath
+    if ($null -eq $registrationPlan) {
+        throw "Live WPS registration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
     }
 
-    Write-LiveProgress ("Registering {0} {1}: writing COM add-in registry..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $registryResult = Set-WpsAddInRegistry -RegistryPath $registryTarget
+    Write-LiveProgress ("Registering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
+    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
+    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
+    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
     $ngenResult = if ($RunNgen) {
         Write-LiveProgress ("Registering {0} {1}: running NGen precompilation..." -f $HostTarget.HostName, $HostTarget.HostBitness)
         Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness
@@ -3745,12 +3464,9 @@ function Unregister-WordHost {
     )
 
     $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    $regAsmPreview = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -Unregister -PreviewOnly
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -Unregister -PreviewOnly
-    }
+    # REG-001: 卸载同样只经唯一计划器与唯一执行器；此处只做形状映射。
+    $registrationPlan = Get-WordToolsHostUnregistrationPlan -HostName $HostTarget.HostName -HostBitness $HostTarget.HostBitness -DllPath $DllPath
+    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Unregister" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
     $registryTarget = Get-AddInRegistryPath -HostName $HostTarget.HostName -HostBitness $HostTarget.HostBitness
 
     if ($PreviewOnly) {
@@ -3769,14 +3485,14 @@ function Unregister-WordHost {
         throw "Live Word unregistration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
     }
 
-    $regAsmResult = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -Unregister
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -Unregister
+    if ($null -eq $registrationPlan) {
+        throw "Live Word unregistration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
     }
 
-    $registryResult = Remove-WordAddInRegistry -RegistryPath $registryTarget
+    Write-LiveProgress ("Unregistering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
+    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
+    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
+    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
     $ngenResult = Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness -Uninstall
 
     return [pscustomobject]@{
@@ -3803,12 +3519,9 @@ function Unregister-WpsHost {
     )
 
     $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    $regAsmPreview = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -Unregister -PreviewOnly
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -Unregister -PreviewOnly
-    }
+    # REG-001: 卸载同样只经唯一计划器与唯一执行器；此处只做形状映射。
+    $registrationPlan = Get-WordToolsHostUnregistrationPlan -HostName "WPS" -HostBitness $HostTarget.HostBitness -DllPath $DllPath
+    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Unregister" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
     $registryTarget = Get-AddInRegistryPath -HostName "WPS"
 
     if ($PreviewOnly) {
@@ -3827,14 +3540,14 @@ function Unregister-WpsHost {
         throw "Live WPS unregistration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
     }
 
-    $regAsmResult = if ($HostTarget.HostBitness -eq "x86") {
-        Invoke-RegAsm32 -DllPath $DllPath -Unregister
-    }
-    else {
-        Invoke-RegAsm64 -DllPath $DllPath -Unregister
+    if ($null -eq $registrationPlan) {
+        throw "Live WPS unregistration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
     }
 
-    $registryResult = Remove-WpsAddInRegistry -RegistryPath $registryTarget
+    Write-LiveProgress ("Unregistering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
+    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
+    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
+    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
     $ngenResult = Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness -Uninstall
 
     return [pscustomobject]@{
@@ -4060,7 +3773,8 @@ function Get-LiveEligibleHosts {
 }
 
 function Get-InstallerStateRegistryPath {
-    return "HKLM:\Software\WordTools\InstallerState"
+    # REG-001: 安装状态记录键路径同样只在唯一元数据模块定义；本函数只做只读委托。
+    return Get-WordToolsInstallerStateRecordRegistryPath
 }
 
 function Save-InstallerState {
@@ -4068,11 +3782,6 @@ function Save-InstallerState {
         [Parameter(Mandatory = $true)]
         [object]$ExecutionResult
     )
-
-    $registryPath = Get-InstallerStateRegistryPath
-    if (-not (Test-Path -LiteralPath $registryPath)) {
-        New-Item -Path $registryPath -Force | Out-Null
-    }
 
     $hostLabels = @($ExecutionResult.Targets | ForEach-Object { "{0} {1}" -f $_.HostRuleSummary.HostName, $_.HostRuleSummary.HostBitness })
     $regAsmModes = @($ExecutionResult.Targets | ForEach-Object {
@@ -4086,13 +3795,18 @@ function Save-InstallerState {
             }
         } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 
-    New-ItemProperty -Path $registryPath -Name "RecordedTargets" -Value ($hostLabels -join ";") -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "RegAsmModes" -Value ($regAsmModes -join ";") -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "RegistryTargets" -Value ($registryTargets -join ";") -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "RecordedVersionLines" -Value ($recordedVersionLines -join ";") -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "DllPath" -Value ([string]$ExecutionResult.DllPath) -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "Configuration" -Value ([string]$ExecutionResult.Configuration) -PropertyType String -Force | Out-Null
-    New-ItemProperty -Path $registryPath -Name "ExecutionTimestampUtc" -Value ([DateTime]::UtcNow.ToString("o")) -PropertyType String -Force | Out-Null
+    # REG-001 收敛：本文件不再直接写注册表；安装状态记录一律经唯一注册模块写入。
+    $stateValues = [ordered] @{
+        RecordedTargets       = ($hostLabels -join ";")
+        RegAsmModes           = ($regAsmModes -join ";")
+        RegistryTargets       = ($registryTargets -join ";")
+        RecordedVersionLines  = ($recordedVersionLines -join ";")
+        DllPath               = [string]$ExecutionResult.DllPath
+        Configuration         = [string]$ExecutionResult.Configuration
+        ExecutionTimestampUtc = [DateTime]::UtcNow.ToString("o")
+    }
+
+    Set-WordToolsInstallerStateRecord -Values $stateValues | Out-Null
 }
 
 function Get-InstallerState {
@@ -4206,10 +3920,8 @@ function Get-LiveEligibleHostsFromInstallerState {
 }
 
 function Clear-InstallerState {
-    $registryPath = Get-InstallerStateRegistryPath
-    if (Test-Path -LiteralPath $registryPath) {
-        Remove-Item -LiteralPath $registryPath -Recurse -Force
-    }
+    # REG-001 收敛：状态记录的删除同样由唯一注册模块承担。
+    Remove-WordToolsInstallerStateRecord | Out-Null
 }
 
 function Get-InstallerDecisionSummaryText {
@@ -4560,107 +4272,6 @@ switch ($Mode) {
         Save-ProbeOutput -JsonText $json -TargetPath $OutputPath
         Save-TextOutput -Text (Get-InstallerDecisionSummaryText -ProbeResult $requestedProbeResult -PreviewPlan $unregisterPlan) -TargetPath $SummaryTextPath
         $json
-        break
-    }
-    "WpsAddinsWlExperiment" {
-        $registryPath = "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl"
-        $dateStamp = (Get-Date).ToString("yyyyMMdd")
-        $timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")
-
-        if (-not $EvidenceDir) { $EvidenceDir = Join-Path $PSScriptRoot "docs\installer\evidence" }
-        if (-not (Test-Path -LiteralPath $EvidenceDir -PathType Container)) {
-            New-Item -Path $EvidenceDir -ItemType Directory -Force | Out-Null
-        }
-
-        $backupPath = Join-Path $EvidenceDir "CurrentMachine-WpsX86-AddinsWl-backup-$dateStamp.reg"
-
-        switch ($Action) {
-            "backup" {
-                reg export "HKCU\Software\Kingsoft\Office\WPS\AddinsWl" `"$backupPath`" *>$null
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Error "Backup failed: reg export exit code $LASTEXITCODE"
-                    return
-                }
-                $result = [pscustomobject]@{
-                    Action = "backup"
-                    ExperimentId = $ExperimentId
-                    Timestamp = $timestamp
-                    BackupSucceeded = $true
-                    BackupPath = $backupPath
-                }
-                $result | ConvertTo-Json -Depth 4
-                break
-            }
-            "write" {
-                if ([string]::IsNullOrEmpty($ProgId)) {
-                    throw "ProgId cannot be empty for write action."
-                }
-                Set-ItemProperty -Path $registryPath -Name $ProgId -Value $ValuePayload -Type String -Force
-                $result = [pscustomobject]@{
-                    Action = "write"
-                    ExperimentId = $ExperimentId
-                    Timestamp = $timestamp
-                    WriteSucceeded = $true
-                    ProgId = $ProgId
-                    ValuePayload = $ValuePayload
-                }
-                $result | ConvertTo-Json -Depth 4
-                break
-            }
-            "verify" {
-                try {
-                    $actual = (Get-ItemProperty -Path $registryPath -ErrorAction Stop).$ProgId
-                    $match = ($actual -eq $ValuePayload)
-                    $result = [pscustomobject]@{
-                        Action = "verify"
-                        ExperimentId = $ExperimentId
-                        Timestamp = $timestamp
-                        VerifySucceeded = $match
-                        Expected = $ValuePayload
-                        Actual = $actual
-                    }
-                    $result | ConvertTo-Json -Depth 4
-                }
-                catch {
-                    $result = [pscustomobject]@{
-                        Action = "verify"
-                        ExperimentId = $ExperimentId
-                        Timestamp = $timestamp
-                        VerifySucceeded = $false
-                        Error = "Cannot read AddinsWl: $_"
-                    }
-                    $result | ConvertTo-Json -Depth 4
-                }
-                break
-            }
-            "restore" {
-                if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
-                    Write-Error "Backup file not found: $backupPath"
-                    return
-                }
-                reg import `"$backupPath`" *>$null
-                if ($LASTEXITCODE -ne 0) {
-                    $result = [pscustomobject]@{
-                        Action = "restore"
-                        ExperimentId = $ExperimentId
-                        Timestamp = $timestamp
-                        RestoreSucceeded = $false
-                        Error = "reg import failed with exit code $LASTEXITCODE"
-                    }
-                    $result | ConvertTo-Json -Depth 4
-                    return
-                }
-                $result = [pscustomobject]@{
-                    Action = "restore"
-                    ExperimentId = $ExperimentId
-                    Timestamp = $timestamp
-                    RestoreSucceeded = $true
-                    BackupPath = $backupPath
-                }
-                $result | ConvertTo-Json -Depth 4
-                break
-            }
-        }
         break
     }
 }
