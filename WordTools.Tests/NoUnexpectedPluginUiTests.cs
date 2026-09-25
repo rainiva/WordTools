@@ -27,7 +27,8 @@ namespace WordTools.Tests
     /// </summary>
     public sealed class NoUnexpectedPluginUiTests
     {
-        /// <summary>会弹真实窗口的四个生产 UI 适配器全名（测试里以任何方式触碰都视为弹窗路径）。</summary>
+        /// <summary>会弹真实窗口的四个生产 UI 适配器全名（测试里调用其弹窗方法即视为弹窗路径；
+        /// 仅 newobj 构造不弹窗，见 <see cref="DescribeHardViolation"/> 的精度规则）。</summary>
         private static readonly string[] RealUiAdapterTypeNames =
         {
             "WordTools.Services.Adapters.MessageBoxNotificationService",
@@ -41,6 +42,8 @@ namespace WordTools.Tests
         {
             var module = typeof(NoUnexpectedPluginUiTests).Module;
             var offenders = new List<string>();
+            var decodeFailures = new List<string>();
+            int scannedTestMethods = 0;
 
             foreach (var type in GetLoadableTypes(module.Assembly))
             {
@@ -55,6 +58,8 @@ namespace WordTools.Tests
                         continue;
                     }
 
+                    scannedTestMethods++;
+
                     // 带 Skip（含环境门闩默认值）的用例在默认命令下不会执行，豁免。
                     if (factAttributes.All(a => !string.IsNullOrEmpty(a.Skip)))
                     {
@@ -62,12 +67,14 @@ namespace WordTools.Tests
                     }
 
                     // 显式 UI 验收组（PluginUiFact/PluginUiTheory）是合规出口，豁免。
-                    if (factAttributes.Any(a => a.GetType().Name.StartsWith("PluginUi", StringComparison.Ordinal)))
+                    // 必须按精确类型判定：StartsWith("PluginUi") 的字符串嗅探会被同名前缀的
+                    // 任意 FactAttribute 派生类意外绕过。
+                    if (factAttributes.Any(a => a is PluginUiFactAttribute || a is PluginUiTheoryAttribute))
                     {
                         continue;
                     }
 
-                    var violation = FindShowPathFrom(method, module);
+                    var violation = FindShowPathFrom(method, module, decodeFailures);
                     if (violation != null)
                     {
                         offenders.Add((method.DeclaringType == null ? "?" : method.DeclaringType.FullName)
@@ -75,6 +82,18 @@ namespace WordTools.Tests
                     }
                 }
             }
+
+            // 解码失败必须响亮报错：静默截断会让门禁在最需要它时（IL 错位）变成永真检查。
+            Assert.True(
+                decodeFailures.Count == 0,
+                "INV-TEST-HEADLESS 门禁的 IL 解码失败（扫描不可信，必须先修解码器再谈用例合规）：\n"
+                + string.Join("\n", decodeFailures));
+
+            // 枚举健全性锚点：GetMethods 标志位回归（如丢失 DeclaredOnly/NonPublic）不得让门禁空转。
+            Assert.True(
+                scannedTestMethods > 300,
+                "INV-TEST-HEADLESS 门禁枚举到的 Fact/Theory 测试方法仅 " + scannedTestMethods
+                + " 个（预期 > 300）：反射枚举可能回归，门禁已失去覆盖面。");
 
             Assert.True(
                 offenders.Count == 0,
@@ -100,7 +119,27 @@ namespace WordTools.Tests
                 .GetMethod(nameof(ShowProbeForGateSelfCheck), BindingFlags.NonPublic | BindingFlags.Static);
 
             Assert.NotNull(probe);
-            Assert.NotNull(FindShowPathFrom(probe, typeof(NoUnexpectedPluginUiTests).Module));
+            var decodeFailures = new List<string>();
+            var violation = FindShowPathFrom(probe, typeof(NoUnexpectedPluginUiTests).Module, decodeFailures);
+            Assert.True(decodeFailures.Count == 0, "探针方法 IL 解码失败：\n" + string.Join("\n", decodeFailures));
+            Assert.NotNull(violation);
+        }
+
+        [Fact]
+        public void Detector_itself_has_discriminating_power_on_branch_guarded_show_probe()
+        {
+            // 测量器自检（分支防护 + 浮点常量形态）：探针从未被执行。方法 IL 含
+            // `if (guard) return;`（br/br.s 跳转）与 double 字面量（ldc.r8，InlineR 8 字节操作数）；
+            // 若操作码长度表把 InlineR/短跳转算错，IL 流会错位并静默截断扫描，导致弹窗路径漏检（假绿）。
+            // 此探针锁死「解码错位=必须失败」的回归。
+            var probe = typeof(NoUnexpectedPluginUiTests)
+                .GetMethod(nameof(BranchGuardedShowProbeForGateSelfCheck), BindingFlags.NonPublic | BindingFlags.Static);
+
+            Assert.NotNull(probe);
+            var decodeFailures = new List<string>();
+            var violation = FindShowPathFrom(probe, typeof(NoUnexpectedPluginUiTests).Module, decodeFailures);
+            Assert.True(decodeFailures.Count == 0, "探针方法 IL 解码失败：\n" + string.Join("\n", decodeFailures));
+            Assert.NotNull(violation);
         }
 
         private static void ShowProbeForGateSelfCheck()
@@ -109,6 +148,18 @@ namespace WordTools.Tests
             {
                 form.Show();
             }
+        }
+
+        private static void BranchGuardedShowProbeForGateSelfCheck(bool guard)
+        {
+            if (guard)
+            {
+                return;
+            }
+
+            var form = new Form();
+            form.Opacity = 1.75 / 2.5;
+            form.Show();
         }
 
         // ===================== 抛错 UI 替身契约 =====================
@@ -191,12 +242,18 @@ namespace WordTools.Tests
         }
 
         /// <summary>
-        /// 从用例方法出发做调用闭包 BFS。硬违规（真实 UI 适配器、原生 MessageBox.Show）即刻返回；
+        /// 从用例方法出发做调用闭包 BFS。硬违规（真实 UI 适配器**方法调用**、原生 MessageBox.Show）即刻返回；
         /// 「窗体显示」= 闭包内构造过 Form 派生类型 且 闭包内出现窗体语义的 Show/ShowDialog 调用
         /// ——Form 并不声明无参 Show 重写，C# 把 <c>form.Show()</c> 编译到 <c>Control.Show</c>，
         /// 只按声明类型判断会漏检，只见 Show 又无法区分游离控件与真实窗体。
+        /// 两个精度规则（防止把「无窗口可弹」的构造路径误判为违规）：
+        /// ① 适配器类型的 <c>.ctor</c> token 不算硬违规——构造不弹窗，UI 只在方法调用时出现；
+        ///    构造体本身仍会被 BFS 展开，弹窗逻辑若藏在构造体里照样被抓。
+        /// ② Form 派生类 <c>InitializeComponent</c> 里经 ldftn/ldvirtftn 挂接的事件处理器不再展开——
+        ///    未显示的窗体永远触发不了处理器；而测试方法里同步执行的 lambda（如 Assert.Throws 探针）
+        ///    从 call 边可达，检测力不受影响。
         /// </summary>
-        private static string FindShowPathFrom(MethodBase testMethod, Module module)
+        private static string FindShowPathFrom(MethodBase testMethod, Module module, List<string> decodeFailures)
         {
             var visited = new HashSet<MethodBase> { testMethod };
             var parents = new Dictionary<MethodBase, MethodBase>();
@@ -209,16 +266,18 @@ namespace WordTools.Tests
             while (queue.Count > 0)
             {
                 var current = queue.Dequeue();
+                bool currentIsFormInitializeComponent = IsFormInitializeComponent(current);
 
-                foreach (var token in EnumerateTokenOperands(current))
+                foreach (var reference in EnumerateTokenReferences(current, decodeFailures))
                 {
-                    var member = SafeResolveMember(module, token);
+                    var member = SafeResolveMember(module, reference.Token);
                     if (member == null)
                     {
                         continue;
                     }
 
-                    string hardViolation = DescribeHardViolation(member);
+                    bool isMemberFunctionPointer = reference.IsFunctionPointer;
+                    string hardViolation = DescribeHardViolation(member, isMemberFunctionPointer);
                     if (hardViolation != null)
                     {
                         return DescribePath(testMethod, current, parents) + " -> " + hardViolation;
@@ -239,10 +298,19 @@ namespace WordTools.Tests
                         }
                     }
 
+                    // 静态构造器不由调用链触发（运行时保证），不进入闭包。
                     if (member is MethodBase callee
+                        && callee.Name != ".cctor"
                         && SafeIsInModule(callee, module)
                         && visited.Add(callee))
                     {
+                        if (isMemberFunctionPointer && currentIsFormInitializeComponent)
+                        {
+                            // 规则②：设计器挂接的事件处理器只在用户点击时执行，默认 headless 用例
+                            // 不 Show 就永远不可达，不作为可执行闭包展开。
+                            continue;
+                        }
+
                         parents[callee] = current;
                         queue.Enqueue(callee);
                     }
@@ -255,6 +323,14 @@ namespace WordTools.Tests
             }
 
             return null;
+        }
+
+        private static bool IsFormInitializeComponent(MethodBase method)
+        {
+            var declaringType = method.DeclaringType;
+            return declaringType != null
+                && typeof(Form).IsAssignableFrom(declaringType)
+                && method.Name == "InitializeComponent";
         }
 
         private static bool SafeIsInModule(MethodBase method, Module module)
@@ -362,9 +438,18 @@ namespace WordTools.Tests
                 && typeof(Form).IsAssignableFrom(declaringType);
         }
 
-        /// <summary>无条件违规：触碰真实 UI 适配器，或原生 MessageBox.Show。</summary>
-        private static string DescribeHardViolation(MemberInfo member)
+        /// <summary>
+        /// 无条件违规：调用真实 UI 适配器方法，或原生 MessageBox.Show。
+        /// 精度规则：① 适配器类型的 <c>.ctor</c> 不算违规（构造不弹窗，方法调用才弹窗）；
+        /// ② 仅作函数指针引用（ldftn/ldvirtftn 挂处理器/委托）不构成"执行了弹窗"。
+        /// </summary>
+        private static string DescribeHardViolation(MemberInfo member, bool isFunctionPointerReference)
         {
+            if (isFunctionPointerReference)
+            {
+                return null;
+            }
+
             Type declaringType = null;
             string name = member.Name;
 
@@ -390,24 +475,39 @@ namespace WordTools.Tests
 
             string fullName = declaringType.FullName ?? string.Empty;
 
-            if (RealUiAdapterTypeNames.Contains(fullName))
-            {
-                return "触碰真实 UI 适配器 " + declaringType.Name + "." + name;
-            }
-
             if (fullName == "System.Windows.Forms.MessageBox" && name == "Show")
             {
                 return "原生 MessageBox.Show 弹窗";
             }
 
+            if (RealUiAdapterTypeNames.Contains(fullName))
+            {
+                if (member is MethodBase adapterMember && adapterMember.Name == ".ctor")
+                {
+                    // newobj 适配器本身不显示任何 UI；其构造体会被 BFS 继续展开核对。
+                    return null;
+                }
+
+                return "触碰真实 UI 适配器 " + declaringType.Name + "." + name;
+            }
+
             return null;
+        }
+
+        /// <summary>token 型操作数引用：token 值 + 是否仅作函数指针（ldftn/ldvirtftn）引用。</summary>
+        private struct TokenReference
+        {
+            public int Token;
+            public bool IsFunctionPointer;
         }
 
         /// <summary>
         /// 线性解码方法体 IL，产出所有 token 型操作数（InlineMethod / InlineType / InlineTok）。
-        /// 操作数字节长度表在运行时由 <see cref="OpCodes"/> 反射构建，避免手抄 ECMA 表出错。
+        /// 操作码长度表在运行时由 <see cref="OpCodes"/> 反射构建，避免手抄 ECMA 表出错。
+        /// 任何解码失败（未知操作码、字节流截断、switch 表越界）都记入 <paramref name="decodeFailures"/>
+        /// 并终止本方法扫描——绝不允许静默截断造成漏检假绿；调用方必须把失败清单当硬错误断言。
         /// </summary>
-        private static IEnumerable<int> EnumerateTokenOperands(MethodBase method)
+        private static IEnumerable<TokenReference> EnumerateTokenReferences(MethodBase method, List<string> decodeFailures)
         {
             MethodBody body;
             byte[] il;
@@ -416,8 +516,9 @@ namespace WordTools.Tests
                 body = method.GetMethodBody();
                 il = body == null ? null : body.GetILAsByteArray();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                decodeFailures.Add(DescribeMethod(method) + ": 无法读取方法体 IL（" + ex.GetType().Name + "）");
                 yield break;
             }
 
@@ -427,16 +528,19 @@ namespace WordTools.Tests
             }
 
             var table = OpcodeOperandTable;
+            string owner = DescribeMethod(method);
 
             int i = 0;
             while (i < il.Length)
             {
+                int offset = i;
                 int first = il[i++];
                 int code;
                 if (first == 0xFE)
                 {
                     if (i >= il.Length)
                     {
+                        decodeFailures.Add(owner + ": IL 偏移 " + offset + " 处 0xFE 前缀后无第二字节（流截断）");
                         yield break;
                     }
 
@@ -449,27 +553,77 @@ namespace WordTools.Tests
 
                 if (!table.TryGetValue(code, out var operand))
                 {
-                    // 未知操作码说明已错位（理论上不应发生）；保守终止本方法扫描。
+                    // 未知操作码说明已错位：响亮记录并终止本方法扫描。
+                    decodeFailures.Add(owner + ": IL 偏移 " + offset + " 处出现未知操作码 0x"
+                        + code.ToString("X4") + "（解码错位，扫描已中止）");
                     yield break;
                 }
 
-                if (operand.HasToken && i + 4 <= il.Length)
+                if (operand.IsSwitch)
                 {
-                    yield return BitConverter.ToInt32(il, i);
+                    if (i + 4 > il.Length)
+                    {
+                        decodeFailures.Add(owner + ": IL 偏移 " + offset + " 处 inline switch 缺少 4 字节跳表长度（流截断）");
+                        yield break;
+                    }
+
+                    long count = BitConverter.ToInt32(il, i);
+                    i += 4;
+                    if (count < 0 || i + count * 4 > il.Length)
+                    {
+                        decodeFailures.Add(owner + ": IL 偏移 " + offset + " 处 inline switch 跳表（" + count
+                            + " 项）超出方法体范围（解码错位或流截断）");
+                        yield break;
+                    }
+
+                    i += (int)(count * 4);
+                    continue;
+                }
+
+                if (i + operand.Size > il.Length)
+                {
+                    decodeFailures.Add(owner + ": IL 偏移 " + offset + " 处操作码 0x" + code.ToString("X4")
+                        + " 的操作数（" + operand.Size + " 字节）超出方法体范围（流截断）");
+                    yield break;
+                }
+
+                if (operand.HasToken)
+                {
+                    yield return new TokenReference
+                    {
+                        Token = BitConverter.ToInt32(il, i),
+                        IsFunctionPointer = code == LdftnOpcode || code == LdvirtftnOpcode,
+                    };
                 }
 
                 i += operand.Size;
             }
         }
 
+        // ldftn=0xFE06、ldvirtftn=0xFE05（ECMA-335 II.26.5，双字节操作码低 16 位）。
+        private static readonly int LdftnOpcode = OpCodes.Ldftn.Value & 0xFFFF;
+        private static readonly int LdvirtftnOpcode = OpCodes.Ldvirtftn.Value & 0xFFFF;
+
+        private static string DescribeMethod(MethodBase method)
+        {
+            return (method.DeclaringType == null ? "?" : method.DeclaringType.Name) + "." + method.Name;
+        }
+
         private struct OperandInfo
         {
             public int Size;
             public bool HasToken;
+            public bool IsSwitch;
         }
 
         private static readonly Dictionary<int, OperandInfo> OpcodeOperandTable = BuildOpcodeTable();
 
+        /// <summary>
+        /// 由 <see cref="OpCodes"/> 全量反射构建操作数长度表。按 ECMA-335 逐值显式覆盖
+        /// <see cref="OperandType"/>，禁止兜底默认值——历史上的 <c>default: 4</c> 曾把
+        /// ShortInlineBrTarget（br.s，1 字节）、ShortInlineR（ldc.r4，4 字节）、InlineR（ldc.r8，8 字节）、
+        /// InlineVar（2 字节）全部算错，导致 IL 错位后静默截断扫描。
+        /// </summary>
         private static Dictionary<int, OperandInfo> BuildOpcodeTable()
         {
             var map = new Dictionary<int, OperandInfo>();
@@ -485,42 +639,64 @@ namespace WordTools.Tests
 
                 int size;
                 bool hasToken;
+                bool isSwitch;
                 switch (opCode.OperandType)
                 {
                     case OperandType.InlineNone:
-                        size = 0;
-                        hasToken = false;
+                        size = 0; hasToken = false; isSwitch = false;
                         break;
                     case OperandType.ShortInlineI:
                     case OperandType.ShortInlineVar:
-                    case OperandType.ShortInlineR:
-                        size = 1;
-                        hasToken = false;
+                    case OperandType.ShortInlineBrTarget:
+                        size = 1; hasToken = false; isSwitch = false;
                         break;
-                    case OperandType.InlineI8:
-                        size = 8;
-                        hasToken = false;
+                    case OperandType.InlineVar:
+                        size = 2; hasToken = false; isSwitch = false;
                         break;
-                    case OperandType.InlineSwitch:
-                        size = 4;
-                        hasToken = false;
+                    case OperandType.InlineI:
+                    case OperandType.InlineBrTarget:
+                    case OperandType.InlineField:
+                    case OperandType.InlineString:
+                    case OperandType.InlineSig:
+                        size = 4; hasToken = false; isSwitch = false;
                         break;
                     case OperandType.InlineMethod:
                     case OperandType.InlineType:
                     case OperandType.InlineTok:
-                        size = 4;
-                        hasToken = true;
+                        size = 4; hasToken = true; isSwitch = false;
+                        break;
+                    case OperandType.ShortInlineR: // ldc.r4：4 字节 float 字面量
+                        size = 4; hasToken = false; isSwitch = false;
+                        break;
+                    case OperandType.InlineI8:
+                        size = 8; hasToken = false; isSwitch = false;
+                        break;
+                    case OperandType.InlineR: // ldc.r8：8 字节 double 字面量
+                        size = 8; hasToken = false; isSwitch = false;
+                        break;
+                    case OperandType.InlineSwitch: // 4 字节跳表长度 + count*4 跳转目标（变长，解码器特判）
+                        size = 0; hasToken = false; isSwitch = true;
                         break;
                     default:
-                        size = 4;
-                        hasToken = false;
-                        break;
+                        throw new NotSupportedException(
+                            "未覆盖的 OperandType：" + opCode.OperandType + "（操作码 "
+                            + opCode.Name + "）。禁止兜底猜测长度，必须显式处理。");
                 }
 
-                map[opCode.Value] = new OperandInfo { Size = size, HasToken = hasToken };
+                map[NormalizeOpcodeValue(opCode.Value)] = new OperandInfo { Size = size, HasToken = hasToken, IsSwitch = isSwitch };
             }
 
             return map;
+        }
+
+        /// <summary>
+        /// ECMA 定义的双字节操作码为 <c>0xFE00 | second</c>，但 CLR 反射给出的 <see cref="OpCode.Value"/>
+        /// 是 16 位有符号值（如 ceq=0xFE01 报为 int 0xFFFFFE01）。统一压回低 16 位无符号，
+        /// 否则解码器（0xFE00|字节）与长度表键永不匹配，所有双字节操作码都会被判为未知而截断扫描。
+        /// </summary>
+        private static int NormalizeOpcodeValue(int value)
+        {
+            return value & 0xFFFF;
         }
     }
 }

@@ -40,7 +40,6 @@ def test_ribbon_logging_ac_r01():
 
 
 @pytest.mark.ui_integration
-@pytest.mark.standard
 def test_ribbon_about_ac_r02():
     repo_root = _repo_root()
     release_dll = repo_root / "WordTools" / "bin" / "Release" / "WordTools.dll"
