@@ -14,8 +14,10 @@
 #   * The only other registry write kept here is the HKLM installer-state bookkeeping record
 #     (Set-/Remove-WordToolsInstallerStateRecord below). Its key path is fixed in
 #     Registration.Metadata.ps1, values are plain strings supplied by the shared core, and it
-#     never touches add-in registration. REG-001 requires every registry write primitive in the
-#     repository to live inside this single module.
+#     never touches add-in registration. Set-WordToolsInstallerStateRecord additionally rejects
+#     any value name outside the closed 7-key whitelist defined in Registration.Metadata.ps1, so
+#     this canonical module cannot be used as a general-purpose registry writer. REG-001 requires
+#     every registry write primitive in the repository to live inside this single module.
 #
 # Source is ASCII-only for the same PowerShell 5.1 / no-BOM reason documented in
 # Registration.Metadata.ps1.
@@ -281,6 +283,17 @@ function Set-WordToolsInstallerStateRecord {
 
     # Installer-state bookkeeping writer (see the header contract): fixed key path from
     # Registration.Metadata.ps1, string values only, no add-in registration involvement.
+    # The key-name whitelist is defined in Registration.Metadata.ps1; reject any key outside
+    # it BEFORE touching the registry so this canonical module can never be used to write
+    # arbitrary value names.
+    $allowedKeys = Get-WordToolsInstallerStateRecordKeyNames
+    $unknownKeys = @($Values.Keys | ForEach-Object { [string] $_ } | Where-Object { $allowedKeys -notcontains $_ })
+
+    if ($unknownKeys.Count -gt 0) {
+        throw ("Set-WordToolsInstallerStateRecord received unknown installer-state key(s): {0}. Allowed keys: {1}" -f `
+            ($unknownKeys -join ', '), ($allowedKeys -join ', '))
+    }
+
     $registryPath = Get-WordToolsInstallerStateRecordRegistryPath
 
     if (-not (Test-Path -LiteralPath $registryPath)) {

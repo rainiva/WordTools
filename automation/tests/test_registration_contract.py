@@ -31,6 +31,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_SCRIPT = REPO_ROOT / "installer" / "Registration" / "Registration.Contract.ps1"
 CLI_SCRIPT = REPO_ROOT / "installer" / "Registration" / "Invoke-WordToolsRegistration.ps1"
+METADATA_SCRIPT = REPO_ROOT / "installer" / "Registration" / "Registration.Metadata.ps1"
+EXECUTION_SCRIPT = REPO_ROOT / "installer" / "Registration" / "Registration.Execution.ps1"
 
 CANONICAL_WRITER = "installer/Registration/Registration.Execution.ps1"
 
@@ -533,3 +535,94 @@ def test_contract_ps1_plans_match_expected_matrix():
     assert _canonical_plans(plans) == _canonical_plans(EXPECTED_CANONICAL_MATRIX), json.dumps(
         plans, ensure_ascii=False, indent=2
     )
+
+
+# --------------------------------------------------------------------------
+# 6) 能力守卫负分支 + 安装状态写入白名单（评审修复 I5/M1）
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("host,bitness", [("WPS", "x64")])
+def test_cli_rejects_unsupported_capability_combination(host, bitness):
+    """能力守卫负分支必须真实生效：不受支持的 (Host,Bitness) 组合经 CLI 以非零退出 +
+    stderr 含 "Supported capabilities:" 失败，且绝不产出任何可执行计划（零副作用）。
+
+    WPS x64 不在唯一计划器能力集合内（见 Registration.Plan.ps1 的
+    Test-WordToolsRegistrationCapability 守卫）；守卫在 New-WordToolsRegistrationPlan 内、
+    任何 IO 之前 throw，因此该负向用例本身不触碰注册表/RegAsm/宿主。
+    """
+    if POWERSHELL is None:
+        pytest.skip("powershell.exe 不可用；CLI 负向合同仅适用于 Windows 环境")
+    completed = subprocess.run(
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(CLI_SCRIPT),
+            "-Operation",
+            "Register",
+            "-Host",
+            CLI_HOST[host],
+            "-Bitness",
+            bitness,
+            "-DllPath",
+            CONTRACT_DLL,
+            "-PreviewOnly",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert completed.returncode != 0, (
+        f"不受支持的能力组合未被守卫拒绝（退出码 {completed.returncode}）：{completed.stdout[:400]}"
+    )
+    assert "Supported capabilities:" in completed.stderr, completed.stderr[:600]
+    # 零副作用：拒绝路径不得产出任何计划 JSON。
+    assert "WouldRun" not in completed.stdout, completed.stdout[:400]
+
+
+def test_installer_state_writer_rejects_unknown_keys():
+    """唯一安装状态写入函数必须拒绝白名单外的键名（消除规范模块内的泛化写入面）。
+
+    白名单集合由 Registration.Metadata.ps1 定义为 Save-InstallerState 实际使用的 7 键。
+    校验必须发生在任何注册表访问之前，因此本用例传入非法键即可在写入前 throw；
+    HKLM 在本环境不可写，即便守卫缺失也只会得到权限错误而非白名单错误（保证 RED/GREEN
+    均零副作用）。
+    """
+    if POWERSHELL is None:
+        pytest.skip("powershell.exe 不可用；状态键白名单合同仅适用于 Windows 环境")
+    command = (
+        ". '" + str(METADATA_SCRIPT) + "'; "
+        ". '" + str(EXECUTION_SCRIPT) + "'; "
+        "$ErrorActionPreference = 'Stop'; "
+        "try { "
+        "Set-WordToolsInstallerStateRecord -Values ([ordered]@{ NotAWhitelistedKey = 'x' }); "
+        "Write-Output 'NO_THROW' "
+        "} catch { Write-Output ('THREW: ' + $_.Exception.Message) }"
+    )
+    completed = subprocess.run(
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            command,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert "THREW:" in completed.stdout, (
+        f"未知安装状态键未被拒绝，白名单守卫缺失：stdout={completed.stdout!r} stderr={completed.stderr[:400]!r}"
+    )
+    assert "unknown installer-state key" in completed.stdout, completed.stdout[:600]
+

@@ -103,6 +103,25 @@ function Get-WordToolsInstallerStateRecordRegistryPath {
     return 'HKLM:\Software\WordTools\InstallerState'
 }
 
+function Get-WordToolsInstallerStateRecordKeyNames {
+    [CmdletBinding()]
+    param()
+
+    # The closed key-name whitelist for the installer-state record (REG-001 single writer).
+    # These are the seven values Save-InstallerState in Installer.Core.ps1 actually records;
+    # Set-WordToolsInstallerStateRecord rejects any key outside this set so the canonical
+    # module cannot be used as a general-purpose registry writer for arbitrary names.
+    return @(
+        'RecordedTargets'
+        'RegAsmModes'
+        'RegistryTargets'
+        'RecordedVersionLines'
+        'DllPath'
+        'Configuration'
+        'ExecutionTimestampUtc'
+    )
+}
+
 function Get-WordToolsAddinValues {
     [CmdletBinding()]
     param()
