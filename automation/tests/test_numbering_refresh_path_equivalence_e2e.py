@@ -1,15 +1,18 @@
-"""Task 6：编号刷新三路径等价性特征集（真 Word，integration 档）。
+"""编号刷新唯一计划路径等价性特征集（真 Word，integration 档）。
 
-取证方式（brief 裁定 1/2）：三条路径由内容与光标自动派发、互斥执行，无法在同一文档上
-并列运行。因此每个 AC-EQ-* 案例在真 Word 上产出逐操作 JSON：
-- planner 投影：反射调用 TryCreateRefreshPlan（纯读、无副作用）导出 Operations；
-- 旧路径实跑：反射调用 RefreshTableNumberingWithResult，逐格 before/after 差分实际效果；
-- 派发路径由 progress 文案识别（planner / regex / slow）。
+Task 6 取证时生产侧有三条互斥路径（planner / regex 快路径 / InlineShapes 慢路径），
+不等价组合以 xfail(strict=True) 登记为 committed-RED。Task 7 删除三分支、只保留
+Reader → Planner → Executor 唯一路径后，本模块翻正为全 GREEN，并锁定三件事：
 
-本模块断言「planner 投影 == 真实效果」。已知不等价组合以 xfail(strict=True) 保留为
-committed-RED（Task 7 统一计划后由 XPASS 强制翻正）；等价组合为 GREEN 快照桩。
-每条 xfail 的 reason 均对应 2026-09-25 真 Word 证据批次（NumberingRefreshE2E.exe
-AC-EQ-* 输出 JSON，exe SHA 见 payload 内 e2e_exe_sha256）。
+- 投影：反射调用 WordNumberingSnapshotReader.ReadRows + NumberingRefreshPlanner.CreatePlan
+  （纯读、无副作用）导出逐操作 Operations 序列；
+- 实跑：反射调用 TableNumberingService.RefreshTableNumberingWithResult，逐格 before/after
+  差分实际效果，并把执行计数（attempted/succeeded/failures）与「投影 ∩ scanStart 过滤」对齐；
+- 派发：progress 文案只允许出现唯一路径标志；regex/slow 文案一旦出现即为第二语义路径复活
+  （回归哨兵，见 PathEquivalenceRunner.DetectPath）。
+
+断言口径：投影 ∩ scanStart 过滤 == 真实效果。光标之前的行（row < scanStart）执行侧按契约
+跳过（Clear 除外），因此这些格子必须保持原样——投影里被过滤掉的写操作不得产生任何落笔。
 """
 
 from pathlib import Path
@@ -62,54 +65,24 @@ EXPECTED_PROJECTIONS: dict[str, list[tuple[str, int, int, int | None]]] = {
     ],
 }
 
-# 每个 (case, cursor_row) 期望落入的派发路径（内容+光标决定的分派事实，也做锁定）。
-EXPECTED_DISPATCH: dict[str, dict[int, str]] = {
-    "AC-EQ-STRAY": {1: "regex"},
-    "AC-EQ-SLOW-MISSING": {1: "slow"},
-    "AC-EQ-SEQ": {1: "regex", 5: "slow"},
-    "AC-EQ-CURSOR-BASE": {4: "regex"},
-    "AC-EQ-MERGED": {1: "planner"},
-    "AC-EQ-NATIVE": {1: "planner"},
+# 每个 (case, cursor_row) 期望落入的派发路径。Task 7 后唯一合法值是 "planner"；
+# regex/slow 一旦出现在这里就是第二语义路径复活的直接证据。
+EXPECTED_DISPATCH = {
+    case_id: dict.fromkeys(cursor_rows, "planner")
+    for case_id, cursor_rows in {
+        "AC-EQ-STRAY": [1],
+        "AC-EQ-SLOW-MISSING": [1],
+        "AC-EQ-SEQ": [1, 5],
+        "AC-EQ-CURSOR-BASE": [4],
+        "AC-EQ-MERGED": [1],
+        "AC-EQ-NATIVE": [1],
+    }.items()
 }
 
-# 计划路径接管的两个案例另锁定执行计数（attempted, succeeded, failures 数）。
-EXPECTED_PLAN_COUNTS: dict[str, tuple[int, int, int]] = {
-    "AC-EQ-MERGED": (2, 1, 1),
-    "AC-EQ-NATIVE": (2, 2, 0),
-}
-
-# committed-RED 的分歧说明（含 pipeline 行号证据；行号以 934 行冻结版为准）。
-RED_REASON_STRAY = (
-    "regex 快路径（NumberingRefreshPipeline.cs:219-375）把孤立编号格当普通编号格续排"
-    "（实测 '7. gamma'→'3. gamma'），而 planner 投影要求 Clear（去号保留文本）"
-    "（证据 AC-EQ-STRAY 2026-09-25 真 Word JSON）"
-)
-RED_REASON_SLOW_MISSING = (
-    "InlineShapes 慢路径对『现有编号无法被 ExtractNumberFromCell 识别』的描述行整体空操作"
-    "（numbersByRowCol 仅收录取到编号的行 :414-437，重排循环只遍历 numbersByRow :488-563，"
-    "实测 attempted=0、零效果），planner 投影要求 WriteText(2,1,1)+Clear(2,2)"
-    "（证据 AC-EQ-SLOW-MISSING 2026-09-25）"
-)
-RED_REASON_SEQ = (
-    "SEQ 域结果不带点（本机 Word 实测 { SEQ x \\f \".\" } 报『错误!未定义书签』，普通 SEQ 结果为 '1'），"
-    "ExtractSeqFieldNumber（NumberingScanService.cs:245-261）要求 'N.' 恒取不到 → planner 看不见 SEQ 编号；"
-    "regex 变体把无图列 (2,3) 从空写成 '3.'（编号行全列重排 :290-331），"
-    "slow 变体占位覆写 '0.'（:694-704）连正确编号 (2,1) 与 SEQ 格一起打碎，"
-    "planner 投影要求 Skip(2,1)+WriteText(2,2,2)+WriteText(4,1,3)+Clear(4,3)"
-    "（证据 AC-EQ-SEQ 双变体 2026-09-25）"
-)
-RED_REASON_CURSOR_BASE = (
-    "regex 快路径 baseNumber 只回看 scanStart-1 行的最后一列（:265-280），且 currentNum 从 "
-    "baseNumber+firstBadIdx*colCount 起排（:309 off-by-N）：光标 row4/scanStart=3 时第 4 行整行"
-    "被重排成 1,2,3（含孤立编号 '9. stray'→'3. stray'），planner 投影要求 "
-    "Skip(4,1,3)+WriteText(4,2,4)+Clear(4,3)（证据 AC-EQ-CURSOR-BASE 2026-09-25）"
-)
-
-XFAIL_REASONS: dict[str, str] = {
-    "AC-EQ-STRAY": RED_REASON_STRAY,
-    "AC-EQ-SLOW-MISSING": RED_REASON_SLOW_MISSING,
-    "AC-EQ-SEQ": RED_REASON_SEQ,
-    "AC-EQ-CURSOR-BASE": RED_REASON_CURSOR_BASE,
+# 真 Word 写入期才会失败的格子（合并/缺列不可读）：投影为 Failure，执行侧真实尝试落笔并由
+# COM 异常记账。其余案例所有已执行操作都必须成功。
+EXPECTED_FAILURE_COUNTS: dict[str, int] = {
+    "AC-EQ-MERGED": 1,
 }
 
 
@@ -140,22 +113,38 @@ def _projection_of(variant: dict) -> list[tuple[str, int, int, int | None]]:
     ]
 
 
-def _projection_mismatches(variant: dict) -> list[str]:
-    """把 planner 投影逐操作映射到真实 after 快照，返回所有不等价点。
+def _executed_ops(variant: dict) -> list[tuple[str, int, int, int | None]]:
+    """执行侧真正会消费的投影子集（WordNumberingPlanExecutor 的过滤契约）。
 
-    投影语义（Task 6 锁定）：
+    - Skip 永不记账；
+    - 行号 < scanStart（光标之前）的写类操作跳过；
+    - Clear（孤立编号清理）不受光标位置限制，任何 scanStart 下都执行。
+    """
+    scan_start = variant["scan_start"]
+    return [
+        op for op in _projection_of(variant)
+        if op[0] == "Clear" or (op[0] != "Skip" and op[1] >= scan_start)
+    ]
+
+
+def _projection_mismatches(variant: dict) -> list[str]:
+    """把「投影 ∩ scanStart 过滤」逐操作映射到真实 after 快照，返回所有不等价点。
+
+    投影语义（Task 6 锁定、Task 7 翻正）：
     - Skip: row,col → 文本必须一字不变；
     - WriteText n: 文本以 'n.' 开头且解析编号为 n；
     - WriteNative n: 原生列表在位且 ListValue == n；
     - Clear: 前导编号被移除（number 为 None）；
     - Failure: 该格预期写入失败（以 failures 计数核对；中文失败文案跨 PowerShell
       管道编码不稳，不断言字面子串）。
-    未被任何非 Skip 操作触达的格子不允许发生变化（投影外的写 = 不等价）。
+    被 scanStart 过滤掉的操作不落笔，其格子由「投影外改动」一并按不变处理。
+    未被任何已执行的非 Skip 操作触达的格子不允许发生变化（投影外的写 = 不等价）。
     """
     before = {(c["row"], c["col"]): c for c in variant["before"]}
     after = {(c["row"], c["col"]): c for c in variant["after"]}
     ops = _projection_of(variant)
-    touched = {(row, col) for kind, row, col, _ in ops if kind != "Skip"}
+    executed = _executed_ops(variant)
+    touched = {(row, col) for kind, row, col, _ in executed}
     mismatches: list[str] = []
 
     for kind, row, col, number in ops:
@@ -167,7 +156,11 @@ def _projection_mismatches(variant: dict) -> list[str]:
                 mismatches.append(
                     f"Skip({row},{col}) 被实际覆写：{old and old['text']!r} -> {cell and cell['text']!r}"
                 )
-        elif kind == "WriteText":
+            continue
+        if (kind, row, col, number) not in executed:
+            # 光标之前的写操作：不执行即不得有任何落笔，交给投影外改动检查。
+            continue
+        if kind == "WriteText":
             if cell is None or cell["number"] != number or not str(cell["text"] or "").startswith(f"{number}."):
                 mismatches.append(f"WriteText({row},{col},{number}) 未达成：after={cell and cell['text']!r}")
         elif kind == "WriteNative":
@@ -188,7 +181,7 @@ def _projection_mismatches(variant: dict) -> list[str]:
                 f"{effect['before_text']!r} -> {effect['after_text']!r}"
             )
 
-    expected_failures = sum(1 for kind, *_ in ops if kind == "Failure")
+    expected_failures = sum(1 for kind, *_ in executed if kind == "Failure")
     actual_failures = len(variant["result"]["failures"])
     if expected_failures != actual_failures:
         mismatches.append(f"失败计数不等价：投影 {expected_failures} vs 实跑 {actual_failures}")
@@ -199,18 +192,7 @@ def _projection_mismatches(variant: dict) -> list[str]:
 @pytest.mark.parametrize(
     "case_id",
     [
-        pytest.param(
-            case_id,
-            marks=[
-                *numbering_case_tier_marks(case_id),
-                *(
-                    [pytest.mark.xfail(strict=True, reason=XFAIL_REASONS[case_id])]
-                    if case_id in XFAIL_REASONS
-                    else []
-                ),
-            ],
-            id=case_id,
-        )
+        pytest.param(case_id, marks=numbering_case_tier_marks(case_id), id=case_id)
         for case_id in sorted(EXPECTED_PROJECTIONS)
     ],
 )
@@ -228,19 +210,26 @@ def test_numbering_refresh_path_equivalence(case_id: str):
         assert _projection_of(variant) == expected_projection, (
             f"{case_id} cursor={cursor_row} 投影漂移：{variant['planner']['operations']}"
         )
-        # 2) 派发路径锁定（内容+光标决定的分派事实）。
+        # 2) 唯一路径锁定：派发文案只允许 planner（regex/slow = 第二语义路径复活）。
         assert variant["dispatch_path"] == EXPECTED_DISPATCH[case_id][cursor_row], (
             f"{case_id} cursor={cursor_row} 派发漂移：{variant['dispatch_path']} "
             f"progress={variant['progress']}"
         )
-        # 3) 计划路径接管案例：执行计数锁定（attempted/succeeded/failures）。
-        counts = EXPECTED_PLAN_COUNTS.get(case_id)
-        if counts is not None:
-            result = variant["result"]
-            assert (result["attempted"], result["succeeded"], len(result["failures"])) == counts, (
-                f"{case_id} cursor={cursor_row} 执行计数漂移：{result}"
-            )
-        # 4) 等价性：投影 ↔ 真实效果（GREEN 案例必须为空；RED 案例的失败明细）。
+        # 3) 执行计数锁定：attempted == 已执行投影数，failures == 该案例已知不可写格数。
+        result = variant["result"]
+        expected_attempted = len(_executed_ops(variant))
+        expected_failures = EXPECTED_FAILURE_COUNTS.get(case_id, 0)
+        assert result["attempted"] == expected_attempted, (
+            f"{case_id} cursor={cursor_row} attempted 漂移：实跑 {result['attempted']} "
+            f"vs 投影 {expected_attempted}（{variant['planner']['operations']}）"
+        )
+        assert len(result["failures"]) == expected_failures, (
+            f"{case_id} cursor={cursor_row} 失败计数漂移：{result['failures']}"
+        )
+        assert result["succeeded"] == result["attempted"] - len(result["failures"]), (
+            f"{case_id} cursor={cursor_row} 记账不闭合：{result}"
+        )
+        # 4) 等价性：投影 ∩ scanStart ↔ 真实效果（必须为空）。
         all_mismatches.extend(f"cursor={cursor_row}: {m}" for m in _projection_mismatches(variant))
 
     assert not all_mismatches, "; ".join(all_mismatches)

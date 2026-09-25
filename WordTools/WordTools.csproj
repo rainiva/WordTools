@@ -170,7 +170,10 @@
     <Compile Include="Services\Numbering\NumberingRefreshPlan.cs" />
     <Compile Include="Services\Numbering\NumberingRefreshOperation.cs" />
     <Compile Include="Services\Numbering\NumberingRefreshPlanner.cs" />
-    <Compile Include="Services\Numbering\NumberingRefreshPipeline.cs" />
+    <Compile Include="Services\Numbering\NumberingRefreshCommand.cs" />
+    <Compile Include="Services\Numbering\NumberingRefreshUseCase.cs" />
+    <Compile Include="Services\Numbering\WordNumberingSnapshotReader.cs" />
+    <Compile Include="Services\Numbering\WordNumberingPlanExecutor.cs" />
     <Compile Include="Services\NumberingUndoRunner.cs" />
     <Compile Include="Services\NumberingUndoSession.cs" />
     <Compile Include="Services\Settings\InsertPhotosSettingsSnapshot.cs" />

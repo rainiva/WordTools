@@ -10,17 +10,18 @@ using Application = Microsoft.Office.Interop.Word.Application;
 namespace NumberingRefreshE2E
 {
     /// <summary>
-    /// V2 Task 6：编号刷新三路径（planner / regex 快路径 / InlineShapes 慢路径）等价性取证。
+    /// V2 Task 6 建立、Task 7 收敛的编号刷新等价取证。
     ///
-    /// 真实 Word 中三条路径由内容自动派发、互斥执行，无法在同一文档上并列运行；
-    /// 本 runner 的取证方式（每个 AC-EQ-* 案例）：
-    /// 1. planner 投影：反射调用 NumberingRefreshPipeline.TryCreateRefreshPlan（纯读、无副作用），
-    ///    导出逐操作 Operations 序列；
-    /// 2. 旧路径实跑：对同一内容（可通过不同光标位分别落入 regex 快路径 / 慢路径）反射调用
-    ///    RefreshTableNumberingWithResult，逐格 before/after 快照差分推导实际效果；
-    /// 3. 派发路径由 progress 文案标记识别（计划路径 / 快速路径 / 结构检查）。
-    /// pytest 侧断言「planner 投影 == 实际效果」，已知不等价组合以 xfail(strict=True) 保留。
+    /// Task 7 后生产侧只剩唯一计划路径（Reader → Planner → Executor），本 runner 的取证方式：
+    /// 1. planner 投影：反射调用 WordNumberingSnapshotReader + NumberingRefreshPlanner
+    ///    （纯读、无副作用），导出逐操作 Operations 序列；
+    /// 2. 真实执行：反射调用 TableNumberingService.RefreshTableNumberingWithResult，
+    ///    逐格 before/after 快照差分推导实际效果；
+    /// 3. 派发路径由 progress 文案识别：唯一计划路径标志「从第 N 行开始检查编号...」，
+    ///    出现旧路径文案即视为发散（回归哨兵）。
     ///
+    /// 光标位仍逐变体取证（scanStart 过滤是执行侧语义）；pytest 断言
+    /// 「投影 ∩ scanStart 过滤 == 实际效果」。
     /// 文档为 Documents.Add() 的内存副本，用完 Close(false) + Quit，不落盘、不注册。
     /// </summary>
     internal static class PathEquivalenceRunner
@@ -68,14 +69,21 @@ namespace NumberingRefreshE2E
                 }
 
                 var wordToolsAssembly = Assembly.LoadFrom(wordToolsPath);
-                var pipelineType = wordToolsAssembly.GetType("WordTools.Services.NumberingRefreshPipeline", throwOnError: true);
-                var tryCreatePlan = pipelineType.GetMethod("TryCreateRefreshPlan", BindingFlags.NonPublic | BindingFlags.Static);
-                var refresh = pipelineType.GetMethod("RefreshTableNumberingWithResult", BindingFlags.NonPublic | BindingFlags.Static);
-                if (tryCreatePlan == null || refresh == null)
+                var readerType = wordToolsAssembly.GetType("WordTools.Services.Numbering.WordNumberingSnapshotReader", throwOnError: true);
+                var readRows = readerType.GetMethod("ReadRows", BindingFlags.Public | BindingFlags.Instance);
+                var plannerType = wordToolsAssembly.GetType("WordTools.Services.Numbering.NumberingRefreshPlanner", throwOnError: true);
+                var createPlan = plannerType.GetMethod("CreatePlan", BindingFlags.NonPublic | BindingFlags.Static);
+                // Task 7：唯一生产入口（旧 NumberingRefreshPipeline 已删除）。
+                var facadeType = wordToolsAssembly.GetType("WordTools.Services.TableNumberingService", throwOnError: true);
+                var refresh = facadeType.GetMethod(
+                    "RefreshTableNumberingWithResult", BindingFlags.NonPublic | BindingFlags.Static);
+                if (readRows == null || createPlan == null || refresh == null)
                 {
-                    payload["error"] = "pipeline reflection bind failed";
+                    payload["error"] = "refresh entry reflection bind failed";
                     return 1;
                 }
+
+                var snapshotReader = Activator.CreateInstance(readerType);
 
                 word = new Application { Visible = options.Visible };
                 word.DisplayAlerts = WdAlertLevel.wdAlertsNone;
@@ -83,7 +91,8 @@ namespace NumberingRefreshE2E
                 var variants = new List<object>();
                 foreach (var cursorRow in fixture.CursorRows)
                 {
-                    variants.Add(RunVariant(word, wordToolsAssembly, tryCreatePlan, refresh, fixture, imagePath, cursorRow));
+                    variants.Add(RunVariant(
+                        word, snapshotReader, readRows, createPlan, refresh, fixture, imagePath, cursorRow));
                 }
 
                 payload["variants"] = variants;
@@ -108,8 +117,9 @@ namespace NumberingRefreshE2E
 
         private static object RunVariant(
             Application word,
-            Assembly assembly,
-            MethodBase tryCreatePlan,
+            object snapshotReader,
+            MethodInfo readRows,
+            MethodInfo createPlan,
             MethodInfo refresh,
             Fixture fixture,
             string imagePath,
@@ -124,8 +134,22 @@ namespace NumberingRefreshE2E
 
                 table.Cell(cursorRow, 1).Range.Select();
 
-                // planner 投影（纯读，无副作用；与 pipeline 内部的计划输入完全同源）
-                var plan = tryCreatePlan.Invoke(null, new object[] { table, fixture.RowCount, fixture.ColumnCount });
+                // planner 投影（纯读，无副作用；与唯一计划路径内部的计划输入完全同源）
+                var snapshot = readRows.Invoke(snapshotReader, new object[] { table });
+                // 快照结果的成员是 internal（跨程序集反射必须显式带 NonPublic）。
+                var instanceFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                var rowsField = snapshot.GetType().GetField("Rows", instanceFlags);
+                var columnCountField = snapshot.GetType().GetField("ColumnCount", instanceFlags);
+                if (rowsField == null || columnCountField == null)
+                {
+                    throw new InvalidOperationException("snapshot reader bind failed: NumberingSnapshotReadResult fields missing");
+                }
+
+                var plan = createPlan.Invoke(null, new object[]
+                {
+                    rowsField.GetValue(snapshot),
+                    columnCountField.GetValue(snapshot),
+                });
                 var plannerDump = SerializePlan(plan);
 
                 var before = CaptureTable(table);
@@ -138,6 +162,7 @@ namespace NumberingRefreshE2E
                 var variant = new Dictionary<string, object>
                 {
                     ["cursor_row"] = cursorRow,
+                    ["scan_start"] = Math.Max(1, cursorRow - 1),
                     ["dispatch_path"] = DetectPath(progressMessages),
                     ["planner"] = plannerDump,
                     ["before"] = before,
@@ -176,8 +201,8 @@ namespace NumberingRefreshE2E
 
         private static Fixture BuildStrayRenumberFixture()
         {
-            // 孤立编号（无配对图片的编号格）：planner 拒绝认领 → regex 快路径把孤立编号
-            // 当普通格子续排；planner 语义应为 Clear。
+            // 孤立编号（无配对图片的编号格）：planner 投影 Clear；Task 6 取证旧 regex 快路径
+            // 把它当普通格子续排（分歧已收编，本案例作为回归哨兵保留）。
             var fixture = new Fixture
             {
                 CaseId = "AC-EQ-STRAY",
@@ -195,8 +220,8 @@ namespace NumberingRefreshE2E
 
         private static Fixture BuildSlowMissingFixture()
         {
-            // 缺号描述行 + 相邻孤立编号：planner 拒绝（孤立编号）；col1 无前导数字 →
-            // regex 找不到编号行 → InlineShapes 慢路径为全部列补占位并重排（含无图片空列）。
+            // 缺号描述行 + 相邻孤立编号：planner 投影 WriteText(2,1)+Clear(2,2)；Task 6 取证
+            // InlineShapes 慢路径为全部列补占位并重排（含无图片空列），分歧已收编。
             var fixture = new Fixture
             {
                 CaseId = "AC-EQ-SLOW-MISSING",
@@ -215,9 +240,9 @@ namespace NumberingRefreshE2E
             // SEQ 域素材 + 孤立编号：实测 Word 构建里 { SEQ x \f "." } 直接报
             // 「错误!未定义书签」（PS COM 探针复现），普通 SEQ 结果只有 "1"（无点），
             // 而 ExtractSeqFieldNumber 要求 "N." → SEQ 编号对 planner 永远不可见。
-            // 因此用 row4 col3 的文本孤立编号 "7." 迫使 planner 拒绝认领、落入旧路径，
-            // 取证两条旧路径对 SEQ 格的实际处置（占位覆写 / 重排改写 vs planner 的 WriteText）。
-            // 光标位 row1 → regex 快路径；row5 → InlineShapes 慢路径。
+            // 因此用 row4 col3 的文本孤立编号 "7." 取证旧路径对 SEQ 格的实际处置
+            // （占位覆写 / 重排改写 vs planner 的 WriteText），该分歧已在 Task 7 收编。
+            // 光标位 row1/row5 → 唯一计划路径，验证 scanStart 过滤（row5 时仅行 4+ 操作生效）。
             var fixture = new Fixture
             {
                 CaseId = "AC-EQ-SEQ",
@@ -238,8 +263,8 @@ namespace NumberingRefreshE2E
 
         private static Fixture BuildCursorBaseFixture()
         {
-            // 从光标刷新：planner 全局连续计数（光标前格只计数不落笔）；regex 快路径的
-            // baseNumber 只回看最后一列（此处恒为空 → 0），从 scanStart 起整段重排错位。
+            // 从光标刷新：planner 全局连续计数 + 执行器 scanStart 过滤（光标前格只计数不落笔）；
+            // Task 6 取证旧 regex 快路径 baseNumber 只回看最后一列、整段重排错位，已收编。
             var fixture = new Fixture
             {
                 CaseId = "AC-EQ-CURSOR-BASE",
@@ -263,7 +288,7 @@ namespace NumberingRefreshE2E
         private static Fixture BuildMergedFixture()
         {
             // 合并单元格/缺列：描述行 2/3 列合并 → Cell(2,3) 不可读。planner 认领并投影
-            // Failure；计划路径执行时该格写入 COM 抛错 → RecordFailure。预期等价（GREEN 桩）。
+            // Failure；唯一计划路径执行时该格写入 COM 抛错 → RecordFailure。等价锁定。
             var fixture = new Fixture
             {
                 CaseId = "AC-EQ-MERGED",
@@ -577,11 +602,7 @@ namespace NumberingRefreshE2E
         private static string DetectPath(List<string> messages)
         {
             var joined = string.Join("|", messages.ToArray());
-            if (joined.IndexOf("计划路径", StringComparison.Ordinal) >= 0)
-            {
-                return "planner";
-            }
-
+            // Task 7 后 regex/slow 文案是回归哨兵：生产侧任何一处出现都说明第二语义路径复活。
             if (joined.IndexOf("快速路径", StringComparison.Ordinal) >= 0
                 || joined.IndexOf("正在快速更新编号", StringComparison.Ordinal) >= 0)
             {
@@ -590,10 +611,15 @@ namespace NumberingRefreshE2E
 
             if (joined.IndexOf("正在检查表格结构", StringComparison.Ordinal) >= 0
                 || joined.IndexOf("扫描完成", StringComparison.Ordinal) >= 0
-                || joined.IndexOf("正在重新编号", StringComparison.Ordinal) >= 0
-                || joined.IndexOf("添加", StringComparison.Ordinal) >= 0)
+                || joined.IndexOf("正在重新编号", StringComparison.Ordinal) >= 0)
             {
                 return "slow";
+            }
+
+            if (joined.IndexOf("从第", StringComparison.Ordinal) >= 0
+                || joined.IndexOf("计划路径", StringComparison.Ordinal) >= 0)
+            {
+                return "planner";
             }
 
             return "unknown";

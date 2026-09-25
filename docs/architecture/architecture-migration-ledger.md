@@ -14,7 +14,7 @@
 | CFG-ALL | 删除 `ConfigService` | `ConfigService.cs` | `InsertPhotosSettingsService` + `LoggingSettingsService` | 5 生产调用文件 | 0 | 组合根 `WordToolsRuntime` 注入 | `rg ConfigService` 生产零命中；文件不存在 | Task 6：`ConfigService.cs` 及两处 csproj 项删除；棘轮 `ConfigService_is_deleted_and_unreferenced` 解除 Skip 转绿，生产调用上限降至 0；残余 “ConfigService” 文本仅存于测试/文档注释（无代码符号） | DELETE_DONE | 无 |
 | LOG-001 | 日志设置持久化 | `ConfigService` 直读注册表 | `RegistryLoggingSettingsStore` + `LoggingSettingsService` | 混合 | 1 | Ribbon/结果呈现/自动化 | 联动规则仍唯一由 `LoggingOptionsStateController` 拥有（BLK-04） | Task 5/6：Ribbon/结果呈现/自动化状态读取全部改走 `WordToolsRuntime.Logging`；`ConfigService` 的日志方法随文件删除；`LoggingSettingsServiceTests` 验证 BLK-04 联动仍由 controller 独占 | DELETE_DONE | 无 |
 | NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
-| NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支） | `NumberingRefreshPlanner` + snapshot reader + plan executor + use case | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | 静态待测（Task 1 冻结为 3） | IN_PROGRESS | 分歧矩阵见「V2 Task 6 分歧矩阵登记」节 |
+| NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支，934 行） | `NumberingRefreshUseCase` + `WordNumberingSnapshotReader`/`WordNumberingCellWriter` + `NumberingRefreshPlanner` + `WordNumberingPlanExecutor` | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | V2 Task 7 达成：`NumberingRefreshPipeline.cs` 已删除（-934 行），`TableNumberingService` 两个 Refresh 入口为唯一门面；语义棘轮 3→1（口径改为 `new WordNumberingPlanExecutor` 出现文件数，见基线 §4 V2 Task 7 修订注）；取消/验收证据 = xUnit 契约 13 项 + 真 Word AC-EQ-* 6/6 GREEN（文本/原生/孤立/缺号/光标锚定/合并/SEQ）；**AC-N01/N01b/N02/N03/N04/COM-N01/RIBBON-N01 因插图准备阶段 0 图片而无法验收，已证实在 Task 6 基线 `71da8db` 同样失败（非本波回归），登记见「V2 Task 7 编号刷新唯一计划路径落地记录」ALERT** | DELETE_DONE | 无（ACCEPTED 待 Task 15 真机全量编号验收） |
 | REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`WordTools.Services.InsertPhotos`） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无（发布前须查外部消费者，若有另登记带版本兼容适配器） |
 | RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession` + `BatchInsertModeExecution` | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口 | 共同生命周期每步只出现一次；coordinator <= 350 行 | Task 12/13 | NOT_STARTED | 无 |
 | UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（1391 行混合） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 窗体 <= 550 且只剩视图/事件/控件同步 | Task 11 | NOT_STARTED | 无 |
@@ -136,3 +136,94 @@
   `automation/lib/e2e_tiers.py` 的 `NUMBERING_EQUIV` ⊂ `NUMBERING_STANDARD`。Task 7 收敛后四个 strict-xfail
   须因 XPASS 被强制翻正，两个 GREEN 桩（MERGED/NATIVE）保持通过。
 - **NUM-REF 状态**：`NOT_STARTED → IN_PROGRESS`（特征集已建立；三分支收敛与棘轮 3→1 仍属 Task 7）。
+
+## V2 Task 7 编号刷新唯一计划路径落地记录（2026-09-25，INV-ENTRY/SOURCE/WRITER/RESULT/OWNER/DEPENDENCY/RATCHET）
+
+> 执行模式：Task 6+7 合并波次（B+C 混合：纯 C# 侧由协调者直接 TDD 实施，波次末过一次合并评审）。
+> 交付物：`NumberingRefreshPipeline.cs`（934 行、3 分支）删除，新增 `NumberingRefreshCommand.cs` /
+> `NumberingRefreshUseCase.cs` / `WordNumberingSnapshotReader.cs`（含 `WordNumberingCellWriter`）/
+> `WordNumberingPlanExecutor.cs`。唯一编排链：`TableNumberingService.RefreshTableNumbering[WithResult]`
+> → `NumberingRefreshUseCase.Execute` → `INumberingSnapshotReader` → `NumberingRefreshPlanner.CreatePlan`
+> → `WordNumberingPlanExecutor` → `INumberingCellWriter`；三接缝使 planner 语义可在无头 xUnit 锁定，
+> 真 Word 侧由 `NumberingRefreshE2E.exe` AC-EQ-* 验证落笔效果。
+
+### 对齐（D4 裁决，本波新增决定）
+
+调用方 `alignment` 必须逐格到达写入端，刷新路径不得自行决定居中。为此 `NumberingWriteService.UpdateCellNumber`
+新增 `WdParagraphAlignment alignment` 参数（位于 `number` 之后），替换「文本无前导数字」分支原先硬编码的
+`wdAlignParagraphCenter`；`WordNumberingCellWriter` 删除死对齐字段与死构造参数，改为透传。
+xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生产唯一调用方 Ribbon 传 `2 = 居中`，
+故线上可观察行为不变。**边界**：原生列表分支（`SetNativeCellNumber` / `UpdateNativeCellNumber`）仍读单元格自身
+段落对齐，改写会影响既有列表外观，不在本波范围。
+
+### Task 6 六组分歧的收编处置
+
+| 组 | 处置 | 锁定证据 |
+| --- | --- | --- |
+| D1 孤立编号 | 投影为 `Clear` 剥离编号前缀、保留文本；`Clear` 不受 `scanStart` 限制 | xUnit Executor 契约 + AC-EQ-STRAY（真 Word 由 strict-xfail 翻正为 GREEN） |
+| D2 缺号/不可识别 | 统一由计划补写，慢路径「整体空操作」语义消失 | AC-EQ-SLOW-MISSING GREEN |
+| D3 光标 baseNumber 锚定 | `GetScanStartRow = Max(1, cursorRow-1)` 单一口径 + 执行端按 `scanStart` 过滤，regex 全列重写/off-by-N 随分支删除消失 | AC-EQ-CURSOR-BASE GREEN；实测 SEQ cursor=1→attempted=3、cursor=5→attempted=2 |
+| D4 SEQ 域 | 旧「多余编号→删 SEQ」分支经取证为不可达死代码，随 pipeline 一并删除；SEQ 格按文本快照语义（结果无 `N.` 前缀 → 视为无前导数字）处理，不再承诺字段保全 | AC-EQ-SEQ 双变体 GREEN + xUnit |
+| D5 取消 | 提升为规划期概念：`NumberingRefreshCommand.IsCancellationRequested` 在执行端逐操作前检查，对已发射 COM 写入不承诺回滚 | xUnit 取消契约用例 |
+| D6 COM 读取失败 | 单格不可读 → `Failure(row,col)` 且真实尝试写入并以 COM 原文案记账；整表快照失败 → `RecordFailure("无法读取表格快照: …")` 后返回，不再有「回退旧路径」 | AC-EQ-MERGED GREEN（`attempted/failures/succeeded` 闭合断言） |
+
+### 棘轮口径变更（INV-RATCHET，只可下调）
+
+`NumberingRefreshBranchCeiling` 3 → **1**，检测面由「pipeline 内分支计数」改为「含 `new WordNumberingPlanExecutor`
+的文件数 == 1 且路径为 `Services/Numbering/NumberingRefreshUseCase.cs`」，并新增旧路径文案回归哨兵
+（`正在快速更新编号` / `正在检查表格结构` / `正在重新编号` 全仓零命中）。`NumberingRefreshPipelineLineCeiling`
+棘轮与其 `[InlineData]` 随文件删除移除；`Numbering_refresh_pipeline_is_deleted` 解除 Skip 并追加
+`FilesContaining("NumberingRefreshPipeline")` 零命中（三处生产注释中的旧类型名已改写，未放宽断言）。
+治理基线 §4 同步下调并登记口径变更；§7.3 保留为 Task 0 历史快照。
+
+### 验证
+
+- xUnit 过滤（`Numbering`+`Architecture`）：49 通过 / 0 失败 / 1 跳过（唯一残留 Skip = `Request_construction_owned_by_single_factory`，绑 REQ-001 / Task 8）。
+- xUnit 全量 `dotnet test`：**601 通过 / 0 失败 / 17 跳过 / 618 总计**。
+- `MSBuild.exe WordTools.sln -t:Build -p:Configuration=Release -m -v:m`：EXITCODE 0（含 `NumberingRefreshE2E.exe`、`BatchInsertE2E.exe`）。
+- 真 Word 等价模块 `python -m pytest automation/tests/test_numbering_refresh_path_equivalence_e2e.py -m "" -p no:cacheprovider`：**6 passed**（Task 6 的 4 条 strict-xfail 全部因 XPASS 翻正为通过断言，2 条 GREEN 桩保持）。
+- 全量 pytest 默认档 `python -m pytest automation/tests -q -p no:cacheprovider --basetemp=D:/Project/pytest-basetemp`：**474 通过 / 0 失败 / 65 排除 / 48.21s**（与 Task 6 记录同量，等价模块 4 条 xfail 翻正后仍为 6 passed，非回归）。
+- 评审修复轮复验（同日内二次实测）：xUnit 全量 **604 通过 / 0 失败 / 17 跳过 / 621 总计**（契约文件 16/16）；
+  `MSBuild WordTools.sln -t:Build -p:Configuration=Release` 与 `NumberingRefreshE2E.csproj -t:Rebuild` 均成功；
+  真 Word 等价模块 **6 passed**；真 Word 集成档（refresh+clear+partial+com，`-m "not ui_integration"`）**6 failed / 1 passed**，
+  失败集合与修复前一致，仍全部停在插图准备阶段（`inline_shape_count = 0`）。
+
+### ALERT 真 Word 编号验收用例在本机不可跑通 — 根因已定位：本机 ESC 键粘连（非代码缺陷）
+
+`-m ""` 全量编号套件：`7 failed, 60 passed`。失败集合 = `AC-N01`/`AC-N01b`/`AC-N02`/`AC-N03`/`AC-N04`/
+`AC-COM-N01`/`AC-RIBBON-N01`，全部停在**准备阶段**（`error = "setup insert expected 4 images"`，
+`inline_shape_count = 0`），未进入编号刷新。
+
+- 基线复现取证：在 Task 6 提交 `71da8db` 的独立 worktree 中重新 Release 构建并直接跑 `NumberingRefreshE2E.exe -CaseId AC-N01`，
+  得到同一 `exit=1 / inline_shape_count=0 / "setup insert expected 4 images"` → **本波未引入该回归**。
+- **根因（已实测锁定，非代码缺陷）**：本机 `GetAsyncKeyState(VK_ESCAPE)` 连续 4 次采样恒为 `-32768`（0x8000 = 按键当前处于按下态），
+  即 **ESC 键在系统层面粘连/被按住**。`EscapeKeyMonitor.ShouldCancel`（`WordTools/Services/EscapeKeyMonitor.cs:39`）
+  在第一次进度上报即判定取消 → `BatchInsertRunCoordinator.cs:424` 走 `操作已取消。已插入 0 张图片。`
+  同机旁证：`Matrix.BatchInsert.ps1 AC-B03` 直接执行返回 `success_count = 0`；`HeadlessProgressReporter` 的
+  `CancelAfterUpdateCount = 0` 走 `> 0` 守卫，排除其为取消源；BatchInsertE2E 对 AC-B03 传 `cancelAfter = 0`。
+  评审修复轮再次采样 6 次仍恒为 `-32768`，且 AC-N01 payload 中 `is_cancellation_requested = null` ——
+  取消并非调用方传入，只可能来自协调器内部的 ESC 探测，进一步收窄到同一结论。
+  结论：凡走 `BatchInsertRunCoordinator` 的真 Word 集成用例（插图准备 → 刷新）在本机全部不可跑通，
+  而纯 xUnit 与不经插口的 AC-EQ-* 等价用例不受影响 —— 与本轮实测分布完全一致。
+- 影响：NUM-REF 的「真实 Word 文本/原生/孤立/合并」验收由 AC-EQ-* 六案例覆盖并通过；
+  「基于插入文档的整表刷新」端到端（AC-N01 等）**仍 NOT RUN**，NUM-REF 因此停在 `DELETE_DONE` 而非 `ACCEPTED`。
+- 处置：①**人工侧**——解除 ESC 粘连（键盘卡键/远程桌面或改键软件占用）后重跑
+  `python -m pytest automation/tests -k "numbering or batch_insert" -m "" -p no:cacheprovider --basetemp=D:/Project/pytest-basetemp`；
+  ②**设计侧（归 Task 8/10 + Task 14 flaky 清单）**——`EscapeKeyMonitor` 以进程全局物理键盘态作为取消信号，
+  使自动化结果依赖运行时刻的硬件状态，属可测性缺陷：取消判定应降为可注入的 `ICancellationSignal`，
+  自动化路径显式注入「未取消」，真机交互路径保留 ESC 探测。Task 15 真机验收前必须先解此阻塞。
+
+### 本波遗留（评审 Minor 登记）
+
+- `int alignment → WdParagraphAlignment` 的映射规则在 `NumberingScanService` 与 `WordNumberingExecutionAdapter.ToAlignment`
+  两处各自实现（枚举值不等于入参，禁止强转）；单一 owner 归 Task 14 棘轮收紧时处理。
+  **归一时需要裁决而非机械抽取**：两处 default 分支相反（`NumberingScanService` default→`Left`，
+  `WordNumberingExecutionAdapter.ToAlignment` default→`Center`），抽取前必须先确定唯一缺省对齐。
+- 评审修复轮新增（合并波次评审 = Approved + Important 1–3 已修）：生产 `ToAlignment` 此前无测试覆盖，
+  且 `FakeExecutionAdapter.ToAlignment` 曾自带一份 switch（INV-SOURCE 重复真源）；已改为委托生产实现并补
+  `Production_adapter_maps_each_alignment_code_to_its_own_enum`。执行器对 WinForms 的层次泄漏已收为 `Action pumpUi` 接缝。
+- 棘轮登记约定（本轮教训）：凡以「字面量零命中 / 零出现」为通过判据的架构断言，**必须显式列出被豁免的形态及其豁免条件**，
+  不得把豁免藏在分类器、helper 或注释白名单里；否则读者会把「扫描口径不含某形态」误读为「该形态已被证明不存在」。
+  本轮 `PasswordRegistryKeyMustNotAppearInScriptLiterals` 正是此情形——base64 经运行时解码、且落在被排除的 `Installer.SupportMatrix.json` 中，
+  属于扫描口径之外而非被证明干净。
+

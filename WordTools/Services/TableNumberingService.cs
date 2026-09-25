@@ -15,7 +15,7 @@ namespace WordTools.Services
             int alignment = 2,
             Action<string> progressCallback = null)
         {
-            NumberingRefreshPipeline.RefreshTableNumbering(tbl, doc, alignment, progressCallback);
+            RefreshTableNumberingWithResult(tbl, doc, alignment, progressCallback);
         }
 
         internal static NumberingOperationResult RefreshTableNumberingWithResult(
@@ -24,11 +24,15 @@ namespace WordTools.Services
             int alignment = 2,
             Action<string> progressCallback = null)
         {
-            return NumberingRefreshPipeline.RefreshTableNumberingWithResult(
-                tbl,
-                doc,
-                alignment,
-                progressCallback);
+            // V2 Task 7：唯一计划路径（Reader → Planner → Executor）。
+            // 旧三分支刷新实现（regex 快路径 / InlineShapes 慢路径）已删除。
+            return new NumberingRefreshUseCase().Execute(new NumberingRefreshCommand
+            {
+                Table = tbl,
+                Document = doc,
+                Alignment = alignment,
+                Progress = progressCallback,
+            });
         }
 
         public static int ClearTableNumbering(

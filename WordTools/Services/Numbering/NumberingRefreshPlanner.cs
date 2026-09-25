@@ -5,14 +5,15 @@ namespace WordTools.Services.Numbering
     /// <summary>
     /// 纯编号刷新计划器（计划 Task 2.4 Step 3）。
     ///
-    /// 背景：既有 <see cref="NumberingRefreshPipeline"/> 以「第 1 列是否有编号」来判定描述行，
+    /// 背景：历史三分支实现（regex 快路径，V2 Task 7 已删除）以
+    /// 「第 1 列是否有编号」来判定描述行，
     /// 因此「编号从第 3 列开始的部分描述行」完全不走任何更新分支（实测为空操作）。
     /// 本计划器改为按「图片 → 描述」配对来推导待更新的行列坐标，规则固定为计划 Step 1 的三条：
     ///
-    /// 1. 只有实际存在图片的列才参与编号（无图片的列即使已有编号也不改动，由调用方按旧路径处理）；
+    /// 1. 只有实际存在图片的列才参与编号（无图片的列即使已有编号也不改写，孤立编号投影为 Clear 去号）；
     /// 2. 缺失图片对应的描述格不补写编号；
     /// 3. 编号按「行序优先、列序其次」连续递增，光标之前已存在的编号只参与计数、不被改写
-    ///    （是否写入由调用方按光标行决定）。
+    ///    （执行端按 scanStart 过滤，见 <c>WordNumberingPlanExecutor</c>）。
     /// </summary>
     internal static class NumberingRefreshPlanner
     {
@@ -139,7 +140,7 @@ namespace WordTools.Services.Numbering
 
         /// <summary>
         /// 把 Targets + 孤立编号 + 不可读描述格投影为唯一操作序列（Task 6 等价集）。
-        /// 逐格语义与 <c>NumberingRefreshPipeline.ExecuteRefreshPlan</c> 的现行为一致
+        /// 逐格语义与执行端 <c>WordNumberingPlanExecutor</c> 的现行为一致
         /// （真 Word 取证 AC-EQ-NATIVE，2026-09-25）：计划含任一原生编号格时，
         /// 所有参与格都经 NativeNumberingWriteSession 写入（文本格也会被转换为原生列表，
         /// 正确值同样逐格写入以免列表值错位）→ 全部 WriteNative；

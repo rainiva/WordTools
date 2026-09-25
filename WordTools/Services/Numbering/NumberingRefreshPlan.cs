@@ -138,8 +138,9 @@ namespace WordTools.Services.Numbering
         public bool HasImageRows { get; }
 
         /// <summary>
-        /// 存在「没有对应图片却已有编号」的描述格：属于旧结构清理场景，
-        /// 本计划不处理，调用方应回退到既有路径（保留历史清理行为）。
+        /// 存在「没有对应图片却已有编号」的描述格：属于旧结构清理场景。
+        /// 计划以 <c>Clear</c> 操作显式处理（剥离编号前缀、保留文本），
+        /// Task 7 后不存在「回退旧路径」语义。
         /// </summary>
         public bool HasStrayNumbering { get; }
 

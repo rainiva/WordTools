@@ -2,6 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
+// 测试工程启用 ImplicitUsings 后 `Range` 与 System.Range 二义（主工程无此问题）；
+// 与 ImageService.cs 同法固定为 Word 互操作类型，编译语义两侧一致。
+using Range = Microsoft.Office.Interop.Word.Range;
 
 namespace WordTools.Services.Numbering
 {
@@ -15,6 +18,7 @@ namespace WordTools.Services.Numbering
         internal static bool UpdateCellNumber(
             Cell cell,
             int number,
+            WdParagraphAlignment alignment,
             NativeNumberingWriteSession nativeSession,
             Func<Cell, NumberingFormatSignals> collectFormatSignals,
             out string error)
@@ -48,7 +52,7 @@ namespace WordTools.Services.Numbering
                     return SetCellNumber(
                         cell,
                         number,
-                        WdParagraphAlignment.wdAlignParagraphCenter,
+                        alignment,
                         null,
                         collectFormatSignals,
                         out error);

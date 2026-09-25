@@ -24,7 +24,10 @@ namespace WordTools.Tests.Architecture
         // 全仓唯一允许含写原语的注册执行器（REG-001）。
         private const string CanonicalRegistrationWriter = "installer/Registration/Registration.Execution.ps1";
         private const int NonAdapterServicesFormsDepCeiling = 2;
-        private const int NumberingRefreshBranchCeiling = 3;
+
+        // V2 Task 7（NUM-REF）：编号刷新语义路径 3 → 1（唯一 Reader → Planner → Executor）。
+        // 口径变更：分支数 = 生产侧「构造计划执行器」的文件数，只可下调，禁止放宽。
+        private const int NumberingRefreshBranchCeiling = 1;
         private const int InsertPhotosRequestConstructionCeiling = 3;
 
         // InsertPhotosForm 1391→1394→1391：CFG-ALL 迁移曾把保存命令映射内联进窗体净增 3 行；
@@ -32,7 +35,6 @@ namespace WordTools.Tests.Architecture
         // 下一闸门 ≤1391，只可再降，禁止放宽。
         private const int InsertPhotosFormLineCeiling = 1391;
         private const int BatchInsertRunCoordinatorLineCeiling = 921;
-        private const int NumberingRefreshPipelineLineCeiling = 934;
         private const int TableServiceLineCeiling = 1018;
         private const int ImageServiceLineCeiling = 820;
 
@@ -102,17 +104,22 @@ namespace WordTools.Tests.Architecture
         public void Numbering_refresh_branches_do_not_exceed_frozen_ceiling()
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
-            string pipeline = inventory.Single("Services/Numbering/NumberingRefreshPipeline.cs").Text;
 
-            bool plannerPath = pipeline.Contains("NumberingRefreshPlanner.CreatePlan");
-            bool regexFastPath = pipeline.Contains("快速路径") && pipeline.Contains("Regex");
-            bool inlineShapesFallback = pipeline.Contains("回退") && pipeline.Contains("InlineShapes");
-            int branches = new[] { plannerPath, regexFastPath, inlineShapesFallback }.Count(x => x);
+            // 唯一语义路径的指纹 = 构造计划执行器的文件（V2 Task 7 后只应剩 NumberingRefreshUseCase.cs）。
+            var executors = inventory.FilesContaining("new WordNumberingPlanExecutor");
+            Assert.True(executors.Count <= NumberingRefreshBranchCeiling,
+                $"编号刷新语义路径从 {NumberingRefreshBranchCeiling} 增长为 {executors.Count}（NUM-REF）。[{string.Join(", ", executors)}]");
+            Assert.Single(executors);
+            Assert.Equal("Services/Numbering/NumberingRefreshUseCase.cs", executors[0]);
 
-            // 检测逻辑本身必须成立：三条已知分支都应被识别。
-            Assert.Equal(3, branches);
-            Assert.True(branches <= NumberingRefreshBranchCeiling,
-                $"编号刷新语义分支从 {branches} 增长，超过冻结上限 {NumberingRefreshBranchCeiling}（NUM-REF）。");
+            // 旧 regex/slow 路径的进度文案是第二语义路径复活的直接证据，生产侧必须为零。
+            var legacy = inventory.Files
+                .Where(f => f.Text.Contains("正在快速更新编号")
+                            || f.Text.Contains("正在检查表格结构")
+                            || f.Text.Contains("正在重新编号"))
+                .Select(f => f.ProjectRelativePath)
+                .ToList();
+            Assert.Empty(legacy);
         }
 
         [Fact]
@@ -128,7 +135,6 @@ namespace WordTools.Tests.Architecture
         [Theory]
         [InlineData("Forms/InsertPhotosForm.cs", InsertPhotosFormLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertRunCoordinator.cs", BatchInsertRunCoordinatorLineCeiling)]
-        [InlineData("Services/Numbering/NumberingRefreshPipeline.cs", NumberingRefreshPipelineLineCeiling)]
         [InlineData("Services/TableService.cs", TableServiceLineCeiling)]
         [InlineData("Services/ImageService.cs", ImageServiceLineCeiling)]
         public void God_module_line_count_does_not_exceed_frozen_ceiling(string relativePath, int ceiling)
@@ -179,13 +185,15 @@ namespace WordTools.Tests.Architecture
                 && f.Text.Contains("NativeNumberingPolicy"));
         }
 
-        [Fact(Skip = "NUM-REF: Task 9 单一计划模型后解除；预期 pipeline 删除、仅剩 planner 语义")]
+        [Fact]
         public void Numbering_refresh_pipeline_is_deleted()
         {
+            // V2 Task 7（NUM-REF）已解除 Skip：三分支 pipeline 物理删除，生产侧零引用。
             var inventory = ArchitectureSourceInventory.LoadProduction();
             Assert.DoesNotContain(inventory.Files, f => f.ProjectRelativePath == "Services/Numbering/NumberingRefreshPipeline.cs");
             Assert.DoesNotContain("Services/Numbering/NumberingRefreshPipeline.cs",
                 ArchitectureSourceInventory.ListCsprojCompileItems());
+            Assert.Empty(inventory.FilesContaining("NumberingRefreshPipeline"));
         }
 
         [Fact(Skip = "REQ-001: Task 10 请求工厂收敛后解除")]

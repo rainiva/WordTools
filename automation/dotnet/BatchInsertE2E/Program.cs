@@ -2130,7 +2130,7 @@ namespace BatchInsertE2E
         // ---------------------------------------------------------------- Task 2.4
         // 独立「刷新编号」必须对插件产生的 1–4 列结构安全工作。
         // 这里先用生产链路生成 4 列图片+描述表，再人为破坏一个编号，
-        // 然后调用生产 NumberingRefreshPipeline，验证能修复且描述文本不被改动。
+        // 然后调用生产唯一编号刷新入口 TableNumberingService，验证能修复且描述文本不被改动。
 
         private static bool IsNumberingCase(string caseId)
         {
@@ -2329,17 +2329,17 @@ namespace BatchInsertE2E
             }
         }
 
-        /// <summary>调用生产编号刷新管线：接住结果对象，并把进度文案收集起来。</summary>
+        /// <summary>调用生产编号刷新唯一入口：接住结果对象，并把进度文案收集起来。</summary>
         private static object InvokeNumberingRefresh(
             Assembly wordToolsAssembly,
             Table table,
             Document doc,
             List<string> progressMessages)
         {
-            // 注意：文件在 Numbering 目录下，但类型声明在 WordTools.Services 命名空间。
-            var pipelineType = wordToolsAssembly.GetType(
-                "WordTools.Services.NumberingRefreshPipeline", throwOnError: true);
-            var refreshMethod = pipelineType.GetMethod(
+            // 注意：类型声明在 WordTools.Services 命名空间；Task 7 后编号刷新唯一入口在此。
+            var numberingServiceType = wordToolsAssembly.GetType(
+                "WordTools.Services.TableNumberingService", throwOnError: true);
+            var refreshMethod = numberingServiceType.GetMethod(
                 "RefreshTableNumberingWithResult",
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             var refreshArgs = new object[]

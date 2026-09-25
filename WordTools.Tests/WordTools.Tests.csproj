@@ -45,6 +45,13 @@
     <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshPlan.cs" Link="Services\Numbering\NumberingRefreshPlan.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshOperation.cs" Link="Services\Numbering\NumberingRefreshOperation.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshPlanner.cs" Link="Services\Numbering\NumberingRefreshPlanner.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingScanService.cs" Link="Services\Numbering\NumberingScanService.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingWriteService.cs" Link="Services\Numbering\NumberingWriteService.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NativeNumberingWriteSession.cs" Link="Services\Numbering\NativeNumberingWriteSession.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshCommand.cs" Link="Services\Numbering\NumberingRefreshCommand.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshUseCase.cs" Link="Services\Numbering\NumberingRefreshUseCase.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\WordNumberingSnapshotReader.cs" Link="Services\Numbering\WordNumberingSnapshotReader.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\WordNumberingPlanExecutor.cs" Link="Services\Numbering\WordNumberingPlanExecutor.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingResultNotifier.cs" Link="Services\Numbering\NumberingResultNotifier.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />

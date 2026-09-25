@@ -64,12 +64,12 @@
 |---|---:|---:|---:|---|
 | 注册写实现入口文件 | **1**（仅 `installer/Registration/Registration.Execution.ps1`，V2 Task 5 收敛：五个入口的 RegAsm / Office Addins 写入与安装状态记录写入全部内聚于此） | 1 | 1 | 扫描安装/脚本文件中的 RegAsm 与 Office Addins 写入原语（`RegAsm\.exe` / `New-ItemProperty` / `Set-ItemProperty` / `Remove-ItemProperty` / `reg add "HK` / `Registry.SetValue`），命中集合恰为唯一执行器 |
 | `ConfigService.` 生产调用文件 | 0（Task 6 已全部迁移到 `WordToolsRuntime` 下的 `InsertPhotosSettingsService`/`LoggingSettingsService`） | 0 | 0，并删除 `ConfigService.cs`（**已达成**） | 从 `WordTools.csproj` 编译输入扫描 |
-| 编号刷新语义分支 | 3（planner / 正则快速 / InlineShapes 回退，均在 `NumberingRefreshPipeline.cs`） | 3 | 1 | 结构测试 + pipeline 删除证据 |
+| 编号刷新语义分支 | **1**（唯一计划路径 `NumberingRefreshUseCase`：snapshot reader → planner → plan executor，V2 Task 7 收敛） | 1 | 1 | 结构测试：生产侧 `new WordNumberingPlanExecutor` 构造点恰为 1（`Services/Numbering/NumberingRefreshUseCase.cs`），且旧 regex/InlineShapes 路径进度文案（`正在快速更新编号`/`正在检查表格结构`/`正在重新编号`）零命中 |
 | UI/自动化请求构造点 | 3 | 3 | 1（`InsertPhotosRequestFactory`） | 源码结构断言 |
 | 非 UI 适配器服务对 `WordTools.Forms` 依赖 | 2（`InsertPhotosOrchestrator`、`InsertPhotosAutomationRequestBuilder`；`Services/Adapters/*` 按允许名单豁免） | 2 | 0 | 扫描 `WordTools/Services` 编译输入，排除 `Services/Adapters` |
 | `InsertPhotosForm.cs` | 1394（Task 6 内联显式保存命令 +3；CFG-ALL 迁移批准重置） | 1394 | <= 550 且只保留视图/事件/控件同步 | 编译输入行数 + 模块合同测试 |
 | `BatchInsertRunCoordinator.cs` | 921 | 921 | <= 350 且无模式重复生命周期 | 行数 + 调用图审查 |
-| `NumberingRefreshPipeline.cs` | 934 | 934 | 删除 | 项目清单 + 文件不存在断言 |
+| `NumberingRefreshPipeline.cs` | 已删除（V2 Task 7 移除源文件与 csproj 编译项，生产侧零引用） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在 + 生产源码零引用断言 |
 | `ConfigService.cs` | 已删除（Task 6 移除源文件与两处 csproj 编译项） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在断言 |
 | `TableService.cs` | 1018 | 1018 | <= 250 临时兼容门面；新代码零调用 | 调用图 + 行数 + 例外租约 `EX-ARCH-001` |
 | `ImageService.cs` | 820 | 820 | <= 200 临时兼容门面；纯逻辑与 COM 写入分离 | 调用图 + 行数 + 例外租约 `EX-ARCH-002` |
@@ -79,6 +79,8 @@
 > **V2 修订（2026-09-25）：** `InsertPhotosForm.cs` 冻结上限由本表第 4 节的 1394 **收紧为 1391，禁止再放宽**（V2 计划 §5）；Task 1 必须通过 `InsertPhotosSettingsCommandMapper` 把 Form 降回 ≤1391，不得以 ConfigService 删除抵消 Form 增长。注册写入口实测为 **5**（见第 7 节），本表第 4 节旧值 4 为 9-18 快照，已被 V2 全仓扫描证据取代。
 
 > **V2 Task 5 修订（2026-09-25，INV-RATCHET 下调）：** 注册写实现入口冻结上限 **4 → 1**，实测同为 **1**。全仓唯一含写原语文件为 `installer/Registration/Registration.Execution.ps1`；`Setup.iss`、`RegisterPlugin.ps1`、`RegisterPlugin.bat`、`Installer.Core.ps1`、`automation/scripts/register-release-noninteractive.ps1` 五个入口降级为纯参数适配器，只构造 `RegistrationPlan` 并消费统一结果，不再自带 RegAsm/注册表写入。REG-001 结构 Skip 已解除，第 7.2 节的 13 通过 / 3 跳过为 Task 0 历史快照。
+
+> **V2 Task 7 修订（2026-09-25，INV-RATCHET 下调 + 口径变更）：** 编号刷新语义分支冻结上限 **3 → 1**。测量口径同时变更：旧口径在 `NumberingRefreshPipeline.cs` 内检测三条分支文案，该文件已随收敛删除，新口径以「生产侧 `new WordNumberingPlanExecutor` 构造点 = 1」+「旧路径进度文案零命中」为准（INV-OWNER / INV-DEPENDENCY）。同时删除该文件 934 行 LOC 棘轮项，NUM-REF 结构 Skip（`Numbering_refresh_pipeline_is_deleted`）已解除；第 7.3 节「编号刷新语义路径 3 / 934 行」为 Task 0 历史快照，不回改。等价性证据：`automation/tests/test_numbering_refresh_path_equivalence_e2e.py` 6 个 AC-EQ-* 案例全 GREEN，Task 6 的 4 条 `xfail(strict=True)` committed-RED 已翻正。
 
 ## 5. 执行闸门（每个波次依次通过）
 
