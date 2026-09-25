@@ -284,9 +284,7 @@ namespace WordTools.Services
 
         public void TryWriteBenchmarkLog(BenchmarkLogEntry entry)
         {
-            if (entry == null || !LoggingOptionsStateController.ShouldWriteBenchmarkLog(
-                ConfigService.GetDetailedLoggingEnabled(),
-                ConfigService.GetBenchmarkLoggingEnabled()))
+            if (entry == null || !WordToolsRuntime.Logging.ShouldWriteBenchmarkLog())
             {
                 return;
             }

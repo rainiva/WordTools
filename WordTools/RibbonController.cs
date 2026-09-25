@@ -24,27 +24,22 @@ namespace WordTools
 
         public bool GetDetailedLoggingPressed(Office.IRibbonControl control)
         {
-            return ConfigService.GetDetailedLoggingEnabled();
+            return WordToolsRuntime.Logging.DetailedEnabled;
         }
 
         public bool GetBenchmarkLoggingPressed(Office.IRibbonControl control)
         {
-            return LoggingOptionsStateController.Normalize(
-                ConfigService.GetDetailedLoggingEnabled(),
-                ConfigService.GetBenchmarkLoggingEnabled()).BenchmarkLoggingEnabled;
+            return WordToolsRuntime.Logging.GetEffectiveState().BenchmarkLoggingEnabled;
         }
 
         public bool GetBenchmarkLoggingEnabled(Office.IRibbonControl control)
         {
-            return ConfigService.GetDetailedLoggingEnabled()
-                && ConfigService.GetBenchmarkLoggingEnabled();
+            return WordToolsRuntime.Logging.ShouldWriteBenchmarkLog();
         }
 
         public void OnShowLoggingSettingsSummary(Office.IRibbonControl control)
         {
-            var state = LoggingOptionsStateController.Normalize(
-                ConfigService.GetDetailedLoggingEnabled(),
-                ConfigService.GetBenchmarkLoggingEnabled());
+            var state = WordToolsRuntime.Logging.GetEffectiveState();
 
             string message =
                 "当前日志设置：\n\n" +
@@ -69,19 +64,13 @@ namespace WordTools
 
         public void OnToggleDetailedLogging(Office.IRibbonControl control, bool pressed)
         {
-            var state = LoggingOptionsStateController.Normalize(
-                pressed, ConfigService.GetBenchmarkLoggingEnabled());
-            ConfigService.SaveDetailedLoggingEnabled(state.DetailedLoggingEnabled);
-            ConfigService.SaveBenchmarkLoggingEnabled(state.BenchmarkLoggingEnabled);
+            WordToolsRuntime.Logging.ToggleDetailed(pressed);
             InvalidateRibbon();
         }
 
         public void OnToggleBenchmarkLogging(Office.IRibbonControl control, bool pressed)
         {
-            var state = LoggingOptionsStateController.Normalize(
-                ConfigService.GetDetailedLoggingEnabled(), pressed);
-            ConfigService.SaveDetailedLoggingEnabled(state.DetailedLoggingEnabled);
-            ConfigService.SaveBenchmarkLoggingEnabled(state.BenchmarkLoggingEnabled);
+            WordToolsRuntime.Logging.ToggleBenchmark(pressed);
             InvalidateRibbon();
         }
 

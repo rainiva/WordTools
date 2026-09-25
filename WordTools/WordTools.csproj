@@ -89,6 +89,7 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="RibbonController.cs" />
+    <Compile Include="WordToolsRuntime.cs" />
     <Compile Include="ThisAddIn.Designer.cs">
       <DependentUpon>ThisAddIn.cs</DependentUpon>
     </Compile>
@@ -171,7 +172,22 @@
     <Compile Include="Services\Numbering\NumberingRefreshPipeline.cs" />
     <Compile Include="Services\NumberingUndoRunner.cs" />
     <Compile Include="Services\NumberingUndoSession.cs" />
-    <Compile Include="Services\ConfigService.cs" />
+    <Compile Include="Services\Settings\InsertPhotosSettingsSnapshot.cs" />
+    <Compile Include="Services\Settings\InsertPhotosSettingsResolver.cs" />
+    <Compile Include="Services\Settings\IInsertPhotosUserSettingsStore.cs" />
+    <Compile Include="Services\Settings\IInsertPhotosDocumentSettingsStore.cs" />
+    <Compile Include="Services\Settings\IInsertPhotosSessionSettingsStore.cs" />
+    <Compile Include="Services\Settings\InsertPhotosSettingsService.cs" />
+    <Compile Include="Services\Settings\InsertPhotosSettingsCommandMapper.cs" />
+    <Compile Include="Services\Settings\IRegistryValueStore.cs" />
+    <Compile Include="Services\Settings\CurrentUserRegistryValueStore.cs" />
+    <Compile Include="Services\Settings\SettingsWriteException.cs" />
+    <Compile Include="Services\Settings\RegistryInsertPhotosSettingsStore.cs" />
+    <Compile Include="Services\Settings\WordDocumentInsertPhotosSettingsStore.cs" />
+    <Compile Include="Services\Settings\InsertPhotosSessionSettingsStore.cs" />
+    <Compile Include="Services\Settings\ILoggingSettingsStore.cs" />
+    <Compile Include="Services\Settings\RegistryLoggingSettingsStore.cs" />
+    <Compile Include="Services\Settings\LoggingSettingsService.cs" />
     <Compile Include="Services\BenchmarkLogService.cs" />
     <Compile Include="Services\FileService.cs" />
     <Compile Include="Services\ImageService.cs" />

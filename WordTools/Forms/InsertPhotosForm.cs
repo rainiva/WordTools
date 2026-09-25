@@ -27,6 +27,7 @@ namespace WordTools.Forms
     {
         private readonly Application _application;
         private readonly INotificationService _notificationService;
+        private readonly WordTools.Services.Settings.InsertPhotosSettingsService _settings;
         public InsertPhotosRequest PendingRequest { get; private set; }
 
         private TextBox txtFolderPath;
@@ -80,10 +81,14 @@ namespace WordTools.Forms
             return Theme.Scale(value, dpiScale);
         }
 
-        public InsertPhotosForm(Application application, INotificationService notificationService = null)
+        public InsertPhotosForm(
+            Application application,
+            INotificationService notificationService = null,
+            WordTools.Services.Settings.InsertPhotosSettingsService settingsService = null)
         {
             _application = application;
             _notificationService = notificationService ?? new MessageBoxNotificationService();
+            _settings = settingsService ?? WordToolsRuntime.InsertPhotosSettings;
             InitializeComponent();
             LoadConfiguration();
             if (InsertPhotosAutomationGate.ShouldPeekFormState)
@@ -540,7 +545,7 @@ namespace WordTools.Forms
         {
             try
             {
-                ConfigService.SaveImagesPerRow((int)numImagesPerRow.Value);
+                _settings.SaveImagesPerRowSession((int)numImagesPerRow.Value);
             }
             catch (Exception ex)
             {
@@ -897,13 +902,14 @@ namespace WordTools.Forms
             try
             {
                 var doc = _application != null ? _application.ActiveDocument : null;
-                txtImageHeight.Text = ConfigService.GetLastImageHeightCM(doc);
-                string lastFolderPath = ConfigService.GetLastFolderPath(doc);
+                var snapshot = _settings.LoadEffective(doc);
+                txtImageHeight.Text = snapshot.LastImageHeightCm;
+                string lastFolderPath = snapshot.LastFolderPath;
                 txtFolderPath.Text = Directory.Exists(lastFolderPath) ? lastFolderPath : string.Empty;
 
-                bool needDesc = ConfigService.GetNeedDescription(doc);
-                bool useFilename = ConfigService.GetUseFilenameAsDescription(doc);
-                bool useFolderName = ConfigService.GetUseFolderNameAsDescription(doc);
+                bool needDesc = snapshot.NeedDescription;
+                bool useFilename = snapshot.UseFilenameAsDescription;
+                bool useFolderName = snapshot.UseFolderNameAsDescription;
 
                 if (useFolderName)
                 {
@@ -922,20 +928,20 @@ namespace WordTools.Forms
                     optNoDescription.Checked = true;
                 }
 
-                chkRemoveNumberPrefix.Checked = ConfigService.GetRemoveFilenameNumberPrefix(doc);
+                chkRemoveNumberPrefix.Checked = snapshot.RemoveFilenameNumberPrefix;
 
                 // 每行图片数仅在当前 Word 会话内保留；重启 Word 后恢复为 2。
                 // 接续开关每次打开窗体一律默认关闭。
-                numImagesPerRow.Value = ConfigService.GetImagesPerRow();
+                numImagesPerRow.Value = snapshot.ImagesPerRow;
                 chkContinueFromCursor.Checked = false;
 
-                chkIncludeRoot.Checked = ConfigService.GetIncludeRootImages(doc);
-                chkIncludeSubFolder.Checked = ConfigService.GetIncludeSubFolderImages(doc);
-                chkAutoNumbering.Checked = ConfigService.GetAutoNumbering();
-                chkUseNativeNumbering.Checked = ConfigService.GetUseNativeNumbering();
-                optAlignLeft.Checked = ConfigService.GetNumberAlignment() == 1;
+                chkIncludeRoot.Checked = snapshot.IncludeRootImages;
+                chkIncludeSubFolder.Checked = snapshot.IncludeSubFolderImages;
+                chkAutoNumbering.Checked = snapshot.AutoNumbering;
+                chkUseNativeNumbering.Checked = snapshot.UseNativeNumbering;
+                optAlignLeft.Checked = snapshot.NumberAlignment == 1;
                 optAlignCenter.Checked = !optAlignLeft.Checked;
-                optNumberAfterDesc.Checked = ConfigService.GetNumberPosition() == 2;
+                optNumberAfterDesc.Checked = snapshot.NumberPosition == 2;
                 optNumberBeforeDesc.Checked = !optNumberAfterDesc.Checked;
 
                 ApplyExistingNativeNumberingDefaults();
@@ -964,23 +970,17 @@ namespace WordTools.Forms
             try
             {
                 var doc = _application != null ? _application.ActiveDocument : null;
-                ConfigService.SaveLastImageHeightCM(txtImageHeight.Text.Trim(), doc);
-                string folderPath = txtFolderPath.Text.Trim();
-                if (Directory.Exists(folderPath))
+                var command = WordTools.Services.Settings.InsertPhotosSettingsCommandMapper.Map(
+                    txtImageHeight.Text.Trim(), txtFolderPath.Text.Trim(), optNeedDescription.Checked, optUseFilename.Checked,
+                    optUseFolderName.Checked, chkRemoveNumberPrefix.Checked, chkIncludeRoot.Checked, chkIncludeSubFolder.Checked,
+                    chkAutoNumbering.Checked, chkUseNativeNumbering.Checked, optAlignCenter.Checked,
+                    optNumberAfterDesc.Checked, (int)numImagesPerRow.Value);
+                var result = _settings.SaveEffective(doc, command);
+                if (!result.Ok)
                 {
-                    ConfigService.SaveLastFolderPath(folderPath, doc);
+                    // 写失败必须经注入的 notification port 反馈（默认测试为无界面 fake），禁止静默伪成功。
+                    _notificationService.ShowError(string.Join(Environment.NewLine, result.Errors), "保存失败");
                 }
-                ConfigService.SaveNeedDescription(optNeedDescription.Checked, doc);
-                ConfigService.SaveUseFilenameAsDescription(optUseFilename.Checked, doc);
-                ConfigService.SaveUseFolderNameAsDescription(optUseFolderName.Checked, doc);
-                ConfigService.SaveRemoveFilenameNumberPrefix(chkRemoveNumberPrefix.Checked, doc);
-                ConfigService.SaveNumberPosition(optNumberAfterDesc.Checked ? 2 : 1);
-                ConfigService.SaveIncludeRootImages(chkIncludeRoot.Checked, doc);
-                ConfigService.SaveIncludeSubFolderImages(chkIncludeSubFolder.Checked, doc);
-                ConfigService.SaveAutoNumbering(chkAutoNumbering.Checked);
-                ConfigService.SaveUseNativeNumbering(chkUseNativeNumbering.Checked);
-                ConfigService.SaveNumberAlignment(optAlignCenter.Checked ? 2 : 1);
-                ConfigService.SaveImagesPerRow((int)numImagesPerRow.Value);
             }
             catch (Exception ex)
             {
@@ -1172,7 +1172,7 @@ namespace WordTools.Forms
 
         private void BtnBrowseFolder_Click(object sender, EventArgs e)
         {
-            string lastPath = ConfigService.GetLastFolderPath();
+            string lastPath = _settings.LoadLastFolderUserDefault();
             if (!string.IsNullOrEmpty(txtFolderPath.Text))
             {
                 lastPath = txtFolderPath.Text;
@@ -1182,7 +1182,7 @@ namespace WordTools.Forms
             if (!string.IsNullOrEmpty(folderPath))
             {
                 txtFolderPath.Text = folderPath;
-                ConfigService.SaveLastFolderPath(folderPath);
+                _settings.SaveLastFolderUserDefault(folderPath);
             }
         }
 
@@ -1285,7 +1285,7 @@ namespace WordTools.Forms
                 }
                 else
                 {
-                    string lastPath = ConfigService.GetLastFolderPath();
+                    string lastPath = _settings.LoadLastFolderUserDefault();
                     selectedFiles = SelectImageFiles("请选择图片文件...", lastPath);
                 }
 
@@ -1294,7 +1294,7 @@ namespace WordTools.Forms
                     return;
                 }
 
-                ConfigService.SaveLastFolderPath(FileService.GetParentFolder(selectedFiles[0]));
+                _settings.SaveLastFolderUserDefault(FileService.GetParentFolder(selectedFiles[0]));
 
                 float minHeight;
                 if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))

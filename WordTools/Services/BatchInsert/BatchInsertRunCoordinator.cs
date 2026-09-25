@@ -402,8 +402,7 @@ namespace WordTools.Services
                     ? string.Format("{0}分钟{1:F1}秒", (int)(seconds / 60), seconds % 60)
                     : string.Format("{0:F1}秒", seconds);
                 t5 = sw.ElapsedMilliseconds;
-                bool showDetailedLog = LoggingOptionsStateController.ShouldShowDetailedLog(
-                    ConfigService.GetDetailedLoggingEnabled());
+                bool showDetailedLog = WordToolsRuntime.Logging.ShouldShowDetailedLog();
                 string timeDetail = _resultPresenter.BuildTimeDetail(
                     showDetailedLog,
                     t0,

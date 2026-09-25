@@ -21,12 +21,12 @@ namespace RibbonAuxE2E
             payload["toggle_steps"] = new List<Dictionary<string, object>>();
 
             Application word = null;
-            Dictionary<string, bool> originalRegistry = null;
+            Dictionary<string, WordTools.Services.Settings.RegistryValueSnapshot> originalRegistry = null;
 
             try
             {
                 Environment.SetEnvironmentVariable("WORDTOOLS_RIBBON_AUTOMATION", "1");
-                originalRegistry = LoggingRegistryReader.ReadCurrent();
+                originalRegistry = LoggingRegistryReader.CaptureSnapshot();
 
                 word = new Application { Visible = options.Visible };
                 if (!WaitForAddinObject(word, payload, TimeSpan.FromSeconds(45)))
@@ -58,7 +58,7 @@ namespace RibbonAuxE2E
             {
                 if (originalRegistry != null)
                 {
-                    LoggingRegistryReader.SaveSnapshot(originalRegistry);
+                    LoggingRegistryReader.RestoreSnapshot(originalRegistry);
                 }
 
                 if (word != null)

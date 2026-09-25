@@ -191,8 +191,8 @@ namespace WordTools
         public string Automation_ReadLoggingSettingsJson()
         {
             RibbonAutomationGate.EnsureEnabled();
-            return "{\"detailed_logging\":" + (ConfigService.GetDetailedLoggingEnabled() ? "true" : "false")
-                + ",\"benchmark_logging\":" + (ConfigService.GetBenchmarkLoggingEnabled() ? "true" : "false") + "}";
+            return "{\"detailed_logging\":" + (WordToolsRuntime.Logging.DetailedEnabled ? "true" : "false")
+                + ",\"benchmark_logging\":" + (WordToolsRuntime.Logging.BenchmarkEnabled ? "true" : "false") + "}";
         }
 
         /// <summary>

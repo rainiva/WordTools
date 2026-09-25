@@ -48,7 +48,26 @@
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
     <Compile Include="..\WordTools\Services\BatchInsertRiskConfirmationState.cs" Link="Services\BatchInsertRiskConfirmationState.cs" />
-    <Compile Include="..\WordTools\Services\ConfigService.cs" Link="Services\ConfigService.cs" />
+    <!-- 分作用域设置：模型/解析器/服务/端口为 COM-free，脱离 Word 单测。
+         注册表与会话 store 同为 COM-free，真实实现一并链接以验证磁盘契约；
+         文档 store 依赖 Word PIA，一并链接仅供编译（其 COM 读写路径由假 store 覆盖投影语义）。 -->
+    <Compile Include="..\WordTools\Services\Settings\InsertPhotosSettingsSnapshot.cs" Link="Services\Settings\InsertPhotosSettingsSnapshot.cs" />
+    <Compile Include="..\WordTools\Services\Settings\InsertPhotosSettingsResolver.cs" Link="Services\Settings\InsertPhotosSettingsResolver.cs" />
+    <Compile Include="..\WordTools\Services\Settings\IInsertPhotosUserSettingsStore.cs" Link="Services\Settings\IInsertPhotosUserSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\IInsertPhotosDocumentSettingsStore.cs" Link="Services\Settings\IInsertPhotosDocumentSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\IInsertPhotosSessionSettingsStore.cs" Link="Services\Settings\IInsertPhotosSessionSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\InsertPhotosSettingsService.cs" Link="Services\Settings\InsertPhotosSettingsService.cs" />
+    <Compile Include="..\WordTools\Services\Settings\IRegistryValueStore.cs" Link="Services\Settings\IRegistryValueStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\CurrentUserRegistryValueStore.cs" Link="Services\Settings\CurrentUserRegistryValueStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\SettingsWriteException.cs" Link="Services\Settings\SettingsWriteException.cs" />
+    <Compile Include="..\WordTools\Services\Settings\InsertPhotosSettingsCommandMapper.cs" Link="Services\Settings\InsertPhotosSettingsCommandMapper.cs" />
+    <Compile Include="..\WordTools\Services\Settings\RegistryInsertPhotosSettingsStore.cs" Link="Services\Settings\RegistryInsertPhotosSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\InsertPhotosSessionSettingsStore.cs" Link="Services\Settings\InsertPhotosSessionSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\WordDocumentInsertPhotosSettingsStore.cs" Link="Services\Settings\WordDocumentInsertPhotosSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\ILoggingSettingsStore.cs" Link="Services\Settings\ILoggingSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\RegistryLoggingSettingsStore.cs" Link="Services\Settings\RegistryLoggingSettingsStore.cs" />
+    <Compile Include="..\WordTools\Services\Settings\LoggingSettingsService.cs" Link="Services\Settings\LoggingSettingsService.cs" />
+    <Compile Include="..\WordTools\WordToolsRuntime.cs" Link="WordToolsRuntime.cs" />
     <Compile Include="..\WordTools\Services\NumberingUndoRunner.cs" Link="Services\NumberingUndoRunner.cs" />
     <Compile Include="..\WordTools\Services\NumberingUndoSession.cs" Link="Services\NumberingUndoSession.cs" />
     <Compile Include="..\WordTools\Services\BenchmarkLogService.cs" Link="Services\BenchmarkLogService.cs" />
@@ -115,6 +134,8 @@
     <Compile Include="..\WordTools\Forms\InsertPhotosForm.cs" Link="Forms\InsertPhotosForm.cs" />
     <Compile Include="..\WordTools\Theme.cs" Link="Theme.cs" />
     <Compile Include="..\WordTools\UiToolkit.cs" Link="UiToolkit.cs" />
+    <!-- RibbonAux 快照恢复语义合同：直接链接被测 reader（其路径参数化核心可在隔离测试键下运行）。 -->
+    <Compile Include="..\automation\dotnet\RibbonAuxE2E\LoggingRegistryReader.cs" Link="External\RibbonAuxE2E\LoggingRegistryReader.cs" />
     <Compile Include="..\WordTools\Services\Adapters\MessageBoxNotificationService.cs" Link="Services\Adapters\MessageBoxNotificationService.cs" />
     <Compile Include="..\WordTools\Services\ImageService.cs" Link="Services\ImageService.cs" />
     <!-- ImageService 在 ImplicitUsings 下会与 System.Range / WinForms.Application 撞名；

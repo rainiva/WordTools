@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 快照类型 RegistryValueSnapshot 的唯一权威定义；源码链接以保持零依赖方向。 -->
+    <Compile Include="..\..\..\WordTools\Services\Settings\IRegistryValueStore.cs" Link="Shared\IRegistryValueStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="FlaUI.UIA3" Version="4.0.0" />
     <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" />
   </ItemGroup>
