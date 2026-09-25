@@ -14,6 +14,11 @@ namespace WordTools.Tests
     /// 这是测试宿主造成的假失败，不是产品缺陷：生产里同时只存在一个这样的窗口。
     /// 因此用集合串行化隔离，而不是放宽「累计前台 3 秒」这条产品判据
     /// （那正是用户看到的「卡在请阅读以上说明」缺陷）。
+    ///
+    /// 第二条并列理由：本集合也是「共享进程级状态」的串行域。门闩类环境变量
+    /// （<c>WORDTOOLS_UI_AUTOMATION</c> 等，见 <see cref="InsertPhotosAutomationGateTests"/>）是进程共享、
+    /// 非线程隔离的；并行集合在 finally 里清零门闩，会让窗体入口落回真实模态对话框并把整次运行挂死。
+    /// 凡读写进程级 env/config 的测试都必须加入本集合，而不是各自 <c>Thread.Sleep</c> 或放宽判据。
     /// </summary>
     [CollectionDefinition(Name, DisableParallelization = true)]
     public sealed class WinFormsUiCollection

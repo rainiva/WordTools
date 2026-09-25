@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 批量插图来源模式。定义在服务层，避免服务层反向依赖 <c>WordTools.Forms.InsertPhotosRequestMode</c>。
+    /// 批量插图来源模式。执行层自有枚举，不复用请求层的 <c>InsertPhotosRequestMode</c>：
+    /// 两者语义不同（前者是已校验的执行计划来源，后者是入口意图合同），禁止互相解释。
     /// </summary>
     internal enum BatchInsertSourceMode
     {

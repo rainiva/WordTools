@@ -114,6 +114,9 @@
     <Compile Include="Services\Adapters\BatchInsertRiskConfirmationDialogAdapter.cs" />
     <Compile Include="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="Services\InsertPhotosExecutionServices.cs" />
+    <Compile Include="Services\InsertPhotos\InsertPhotosInput.cs" />
+    <Compile Include="Services\InsertPhotos\InsertPhotosRequest.cs" />
+    <Compile Include="Services\InsertPhotos\InsertPhotosRequestFactory.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertFailureKind.cs" />
@@ -230,7 +233,6 @@
     <Compile Include="Services\EscapeKeyMonitor.cs" />
     <Compile Include="Services\HighPerformanceModeController.cs" />
     <Compile Include="Forms\InsertPhotosForm.cs" />
-    <Compile Include="Forms\InsertPhotosRequest.cs" />
     <Compile Include="Forms\ProgressForm.cs" />
     <Compile Include="Forms\BatchInsertRiskConfirmationDialog.cs" />
     <Compile Include="Forms\FailureDetailsForm.cs" />

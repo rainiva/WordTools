@@ -1,7 +1,4 @@
 using System;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
-using WordTools.Forms;
 using WordTools.Services;
 using WordTools.Services.Numbering;
 using Xunit;
@@ -11,7 +8,7 @@ namespace WordTools.Tests
     /// <summary>
     /// 编号选项三入口等价测试（V2 Task 2 步骤 1）：同一输入下
     /// <see cref="InsertPhotosNumberingUiState"/>、自动化请求构建
-    /// （<c>InsertPhotosAutomationGate.CreateRequestFromPreset</c>）与
+    /// （<c>InsertPhotosAutomationGate.CreateInputFromPreset</c> → <c>InsertPhotosRequestFactory</c>）与
     /// <see cref="BatchInsertOptions.Create"/> 必须得到与唯一决策点
     /// <see cref="NumberingOptionsPolicy.Normalize"/> 完全一致的
     /// alignment/position/归一结果；越界输入必须三方同样本征失败。
@@ -111,8 +108,7 @@ namespace WordTools.Tests
 
         /// <summary>
         /// 自动化入口的纯逻辑段：TryBuildRequest 依赖 case_id 配置与磁盘文件、不适合脱机构造，
-        /// 但其编号字段全部产自 CreateRequestFromPreset（policy 委托点），用反射直驱该段。
-        /// 反射会把目标异常包进 TargetInvocationException，需还原原始异常类型再交给断言。
+        /// 但其编号字段全部产自 CreateInputFromPreset → 唯一请求工厂，故直驱该段。
         /// </summary>
         private static InsertPhotosRequest BuildAutomationRequest(
             bool useNativeNumbering, int numberAlignment, int numberPosition)
@@ -125,19 +121,8 @@ namespace WordTools.Tests
                 NumberPosition = numberPosition,
             };
 
-            MethodInfo method = typeof(InsertPhotosAutomationGate).GetMethod(
-                "CreateRequestFromPreset", BindingFlags.NonPublic | BindingFlags.Static);
-            Assert.NotNull(method);
-
-            try
-            {
-                return (InsertPhotosRequest)method.Invoke(null, new object[] { preset });
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException != null)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw; // 不可达：Throw 永不返回，仅为满足编译器返回值分析。
-            }
+            return new InsertPhotosRequestFactory()
+                .Create(InsertPhotosAutomationGate.CreateInputFromPreset(preset));
         }
     }
 }

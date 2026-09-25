@@ -1238,7 +1238,7 @@ namespace WordTools.Forms
                 int numberAlignment = optAlignCenter.Checked ? 2 : 1;
                 int numberPosition = numberingUiState.EffectiveNumberPosition;
 
-                PendingRequest = new InsertPhotosRequest
+                PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput
                 {
                     Mode = InsertPhotosRequestMode.Folder,
                     FolderPath = folderPath,
@@ -1255,7 +1255,7 @@ namespace WordTools.Forms
                     NumberPosition = numberPosition,
                     ImagesPerRow = (int)numImagesPerRow.Value,
                     ContinueFromCursor = false
-                };
+                });
 
                 DialogResult = DialogResult.OK;
                 Close();
@@ -1310,7 +1310,7 @@ namespace WordTools.Forms
                 int numberAlignment = optAlignCenter.Checked ? 2 : 1;
                 int numberPosition = numberingUiState.EffectiveNumberPosition;
 
-                PendingRequest = new InsertPhotosRequest
+                PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput
                 {
                     Mode = InsertPhotosRequestMode.SelectedFiles,
                     SelectedFiles = selectedFiles,
@@ -1325,7 +1325,7 @@ namespace WordTools.Forms
                     NumberPosition = numberPosition,
                     ImagesPerRow = (int)numImagesPerRow.Value,
                     ContinueFromCursor = chkContinueFromCursor.Checked
-                };
+                });
 
                 DialogResult = DialogResult.OK;
                 Close();

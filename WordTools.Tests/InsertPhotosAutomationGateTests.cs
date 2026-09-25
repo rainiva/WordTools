@@ -1,11 +1,15 @@
 using System;
-using WordTools.Forms;
 using WordTools.Services;
 using Xunit;
 using System.IO;
 
 namespace WordTools.Tests
 {
+    /// <summary>
+    /// 门闩是进程级环境变量，与 <see cref="InsertPhotosUiEntryEquivalenceTests"/> 等共享，
+    /// 必须与其他窗体/门闩测试同一串行集合，否则并发清理会让窗体入口落到真实模态对话框。
+    /// </summary>
+    [Collection(WinFormsUiCollection.Name)]
     public class InsertPhotosAutomationGateTests
     {
         [Fact]

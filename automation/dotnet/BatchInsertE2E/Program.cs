@@ -662,8 +662,8 @@ namespace BatchInsertE2E
 
         private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
-            var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
+            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var folderMode = Enum.Parse(modeType, "Folder");
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
             var request = Activator.CreateInstance(requestType);
@@ -3517,8 +3517,8 @@ namespace BatchInsertE2E
 
         private static object BuildSingleFileRequest(Assembly wordToolsAssembly, string filePath)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
-            var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
+            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
             var request = Activator.CreateInstance(requestType);
 

@@ -65,9 +65,10 @@
 | 注册写实现入口文件 | **1**（仅 `installer/Registration/Registration.Execution.ps1`，V2 Task 5 收敛：五个入口的 RegAsm / Office Addins 写入与安装状态记录写入全部内聚于此） | 1 | 1 | 扫描安装/脚本文件中的 RegAsm 与 Office Addins 写入原语（`RegAsm\.exe` / `New-ItemProperty` / `Set-ItemProperty` / `Remove-ItemProperty` / `reg add "HK` / `Registry.SetValue`），命中集合恰为唯一执行器 |
 | `ConfigService.` 生产调用文件 | 0（Task 6 已全部迁移到 `WordToolsRuntime` 下的 `InsertPhotosSettingsService`/`LoggingSettingsService`） | 0 | 0，并删除 `ConfigService.cs`（**已达成**） | 从 `WordTools.csproj` 编译输入扫描 |
 | 编号刷新语义分支 | **1**（唯一计划路径 `NumberingRefreshUseCase`：snapshot reader → planner → plan executor，V2 Task 7 收敛） | 1 | 1 | 结构测试：生产侧 `new WordNumberingPlanExecutor` 构造点恰为 1（`Services/Numbering/NumberingRefreshUseCase.cs`），且旧 regex/InlineShapes 路径进度文案（`正在快速更新编号`/`正在检查表格结构`/`正在重新编号`）零命中 |
-| UI/自动化请求构造点 | 3 | 3 | 1（`InsertPhotosRequestFactory`） | 源码结构断言 |
-| 非 UI 适配器服务对 `WordTools.Forms` 依赖 | 2（`InsertPhotosOrchestrator`、`InsertPhotosAutomationRequestBuilder`；`Services/Adapters/*` 按允许名单豁免） | 2 | 0 | 扫描 `WordTools/Services` 编译输入，排除 `Services/Adapters` |
-| `InsertPhotosForm.cs` | 1394（Task 6 内联显式保存命令 +3；CFG-ALL 迁移批准重置） | 1394 | <= 550 且只保留视图/事件/控件同步 | 编译输入行数 + 模块合同测试 |
+| UI/自动化请求构造点 | **1**（仅 `Services/InsertPhotos/InsertPhotosRequestFactory.cs`，V2 Task 8 收敛：窗体两处与自动化入口一处自建合同全部改为「产出 `InsertPhotosInput` → 交给唯一工厂」） | 1 | 1（**已达成**） | 结构测试：对 `WordTools.csproj` 编译项逐文件跑正则，命中面含三类新建形态——裸名/限定名 `new ( qualified.)?InsertPhotosRequest\b` 与反射 `Activator.CreateInstance(typeof(InsertPhotosRequest)/"…InsertPhotosRequest")`；词边界用于区分 `new InsertPhotosRequestFactory()`。命中文件集合必须恰为上述工厂路径，且工厂内构造语句数锁为 1。扫描口径只含生产编译项，`WordTools.Tests` 与 `automation/dotnet/*` 各自工程不在口径内（属「口径不含」，非「已证明为零」） |
+| 非 UI 适配器服务对 `WordTools.Forms` 依赖 | 1（仅剩 `InsertPhotosOrchestrator` 创建窗体，归 Task 9/10；`InsertPhotosAutomationRequestBuilder` 已在 V2 Task 8 解除依赖；`Services/Adapters/*` 按允许名单豁免） | 1 | 0 | 扫描 `WordTools/Services` 编译输入，排除 `Services/Adapters`；命中集合必须恰为 `Services/InsertPhotosOrchestrator.cs`（钉身份，防止「一处解除 + 一处新增」的等价替换蒙过计数棘轮） |
+| `InsertPhotosRequest` 合同声明位置 | Forms 下合同声明文件数 **0**（合同现位于 `Services/InsertPhotos/InsertPhotosRequest.cs`；`Forms/InsertPhotosRequest.cs` 源文件与两处 csproj 编译项已删除） | 0 | 唯一服务层合同（**已达成**） | 项目清单 + 「`Forms/InsertPhotosRequest.cs` 不在编译项」+ **生产编译输入**内 `Forms.InsertPhotosRequest` 零命中（docs/ 与日志里的历史文本不在口径内） |
+| `InsertPhotosForm.cs` | **1391**（V2 Task 1 经 `InsertPhotosSettingsCommandMapper` 从 1394 降回；V2 Task 8 波次实测仍 1391，本波零增长） | 1391 | <= 550 且只保留视图/事件/控件同步 | 编译输入行数 + 模块合同测试 |
 | `BatchInsertRunCoordinator.cs` | 921 | 921 | <= 350 且无模式重复生命周期 | 行数 + 调用图审查 |
 | `NumberingRefreshPipeline.cs` | 已删除（V2 Task 7 移除源文件与 csproj 编译项，生产侧零引用） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在 + 生产源码零引用断言 |
 | `ConfigService.cs` | 已删除（Task 6 移除源文件与两处 csproj 编译项） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在断言 |
@@ -81,6 +82,8 @@
 > **V2 Task 5 修订（2026-09-25，INV-RATCHET 下调）：** 注册写实现入口冻结上限 **4 → 1**，实测同为 **1**。全仓唯一含写原语文件为 `installer/Registration/Registration.Execution.ps1`；`Setup.iss`、`RegisterPlugin.ps1`、`RegisterPlugin.bat`、`Installer.Core.ps1`、`automation/scripts/register-release-noninteractive.ps1` 五个入口降级为纯参数适配器，只构造 `RegistrationPlan` 并消费统一结果，不再自带 RegAsm/注册表写入。REG-001 结构 Skip 已解除，第 7.2 节的 13 通过 / 3 跳过为 Task 0 历史快照。
 
 > **V2 Task 7 修订（2026-09-25，INV-RATCHET 下调 + 口径变更）：** 编号刷新语义分支冻结上限 **3 → 1**。测量口径同时变更：旧口径在 `NumberingRefreshPipeline.cs` 内检测三条分支文案，该文件已随收敛删除，新口径以「生产侧 `new WordNumberingPlanExecutor` 构造点 = 1」+「旧路径进度文案零命中」为准（INV-OWNER / INV-DEPENDENCY）。同时删除该文件 934 行 LOC 棘轮项，NUM-REF 结构 Skip（`Numbering_refresh_pipeline_is_deleted`）已解除；第 7.3 节「编号刷新语义路径 3 / 934 行」为 Task 0 历史快照，不回改。等价性证据：`automation/tests/test_numbering_refresh_path_equivalence_e2e.py` 6 个 AC-EQ-* 案例全 GREEN，Task 6 的 4 条 `xfail(strict=True)` committed-RED 已翻正。
+
+> **V2 Task 8 修订（2026-09-25，INV-RATCHET 下调 + 口径变更）：** 「UI/自动化请求构造点」实测与冻结上限 **3 → 1**，唯一构造点为 `Services/InsertPhotos/InsertPhotosRequestFactory.cs`；测量口径同时改为词边界正则 `new\s+InsertPhotosRequest\b`（旧口径会把合法工厂自身误计为构造点），扫描面仅 `WordTools/WordTools.csproj` 生产编译项 —— `WordTools.Tests`（Link 再编译）与 `automation/dotnet/*`（独立工程、反射构造）**在口径之外**，属「口径不含」而非「已证明为零」。`InsertPhotosRequest` 合同声明从 `WordTools.Forms` 迁到 `WordTools.Services`（命名空间未用 `WordTools.Services.InsertPhotos`：`InsertPhotosForm.cs` 处于 1391 行天花板，多一条 using 即破棘轮，先例见 `Services/BatchInsert/*`）。非适配器 Service 对 `WordTools.Forms` 依赖冻结上限 **2 → 1**（仅剩 `InsertPhotosOrchestrator`，归 Task 9/10）。REQ-001 最终目标断言 `Request_construction_owned_by_single_factory` 解除 Skip。
 
 ## 5. 执行闸门（每个波次依次通过）
 
@@ -127,7 +130,7 @@
 | 编号刷新语义路径 | 3（`NumberingRefreshPipeline.cs` 内 planner/Regex 快速/InlineShapes 回退），934 行 | 3 | 一致 |
 | `new InsertPhotosRequest` 构造点 | 3（Form:1251、Form:1323、`InsertPhotosAutomationRequestBuilder`:62） | 3 | 一致 |
 | 非 Adapter Service → `WordTools.Forms` | 2（`InsertPhotosOrchestrator`、`InsertPhotosAutomationRequestBuilder`；`Services/Adapters/*` 3 个按允许名单豁免） | 2 | 一致 |
-| `InsertPhotosForm.cs` | **1394 行（超出 V2 上限 1391，属预算违规现场，Task 1 步骤 5 必须降回）** | 1394 | 一致 |
+| `InsertPhotosForm.cs` | **1394 行（超出 V2 上限 1391，属预算违规现场，Task 1 步骤 5 必须降回）** | 1394 | 一致（Task 0 快照；Task 1 已降回 1391，现值见 §4） |
 | `BatchInsertRunCoordinator.cs` | 920 行 | 920 | 一致 |
 | `TableService.cs` / `ImageService.cs` | 1018 / 820 行 | 1018 / 820 | 一致 |
 | `Installer.Core.ps1` | 4666 行 / 90 个 `^function` | 4666 / 90 | 一致 |

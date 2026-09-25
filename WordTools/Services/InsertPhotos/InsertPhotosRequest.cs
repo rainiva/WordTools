@@ -1,11 +1,20 @@
-namespace WordTools.Forms
+namespace WordTools.Services
 {
+    /// <summary>
+    /// 插图来源模式。合同住在服务层，窗体与自动化入口都只是它的适配者（INV-DEPENDENCY：
+    /// 非 Adapter service 不得依赖 <c>WordTools.Forms</c>）。
+    /// </summary>
     public enum InsertPhotosRequestMode
     {
         Folder,
         SelectedFiles,
     }
 
+    /// <summary>
+    /// 一次插图运行的不可变意图快照。唯一构造点是
+    /// <see cref="InsertPhotosRequestFactory.Create"/>；入口适配器只允许产出
+    /// <see cref="InsertPhotosInput"/>，不得自行 new 本类型。
+    /// </summary>
     public sealed class InsertPhotosRequest
     {
         public InsertPhotosRequestMode Mode { get; set; }

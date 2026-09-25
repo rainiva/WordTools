@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using WordTools.Forms;
 using WordTools.Services;
@@ -338,7 +339,10 @@ namespace WordTools.Tests
             string addInSource = File.ReadAllText(Path.GetFullPath(addInPath));
 
             Assert.DoesNotContain("Hide();", source);
-            Assert.Contains("PendingRequest = new InsertPhotosRequest", source);
+            // 窗体只产出输入 DTO 并交给唯一工厂；自建合同即 REQ-001 回归。
+            Assert.Contains("PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput", source);
+            Assert.False(Regex.IsMatch(source, @"new\s+InsertPhotosRequest\b"),
+                "窗体不得自建插图请求合同；唯一构造点是 InsertPhotosRequestFactory（REQ-001）。");
             Assert.Contains("DialogResult = DialogResult.OK;", source);
             Assert.Contains("ExecuteDeferred(pendingRequest);", orchestratorSource);
             Assert.True(

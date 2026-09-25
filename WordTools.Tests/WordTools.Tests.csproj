@@ -137,7 +137,9 @@
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationFormPreset.cs" Link="Services\InsertPhotosAutomationFormPreset.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationRequestBuilder.cs" Link="Services\InsertPhotosAutomationRequestBuilder.cs" />
     <Compile Include="..\WordTools\Services\NumberingAutomationGate.cs" Link="Services\NumberingAutomationGate.cs" />
-    <Compile Include="..\WordTools\Forms\InsertPhotosRequest.cs" Link="Forms\InsertPhotosRequest.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosInput.cs" Link="Services\InsertPhotos\InsertPhotosInput.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosRequest.cs" Link="Services\InsertPhotos\InsertPhotosRequest.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosRequestFactory.cs" Link="Services\InsertPhotos\InsertPhotosRequestFactory.cs" />
     <!-- 主窗体的版式回归门禁直接构造真实窗体；Theme/UiToolkit 是它的编译依赖。 -->
     <Compile Include="..\WordTools\Forms\InsertPhotosForm.cs" Link="Forms\InsertPhotosForm.cs" />
     <Compile Include="..\WordTools\Theme.cs" Link="Theme.cs" />

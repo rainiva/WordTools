@@ -15,7 +15,7 @@
 | LOG-001 | 日志设置持久化 | `ConfigService` 直读注册表 | `RegistryLoggingSettingsStore` + `LoggingSettingsService` | 混合 | 1 | Ribbon/结果呈现/自动化 | 联动规则仍唯一由 `LoggingOptionsStateController` 拥有（BLK-04） | Task 5/6：Ribbon/结果呈现/自动化状态读取全部改走 `WordToolsRuntime.Logging`；`ConfigService` 的日志方法随文件删除；`LoggingSettingsServiceTests` 验证 BLK-04 联动仍由 controller 独占 | DELETE_DONE | 无 |
 | NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
 | NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支，934 行） | `NumberingRefreshUseCase` + `WordNumberingSnapshotReader`/`WordNumberingCellWriter` + `NumberingRefreshPlanner` + `WordNumberingPlanExecutor` | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | V2 Task 7 达成：`NumberingRefreshPipeline.cs` 已删除（-934 行），`TableNumberingService` 两个 Refresh 入口为唯一门面；语义棘轮 3→1（口径改为 `new WordNumberingPlanExecutor` 出现文件数，见基线 §4 V2 Task 7 修订注）；取消/验收证据 = xUnit 契约 13 项 + 真 Word AC-EQ-* 6/6 GREEN（文本/原生/孤立/缺号/光标锚定/合并/SEQ）；**AC-N01/N01b/N02/N03/N04/COM-N01/RIBBON-N01 因插图准备阶段 0 图片而无法验收，已证实在 Task 6 基线 `71da8db` 同样失败（非本波回归），登记见「V2 Task 7 编号刷新唯一计划路径落地记录」ALERT** | DELETE_DONE | 无（ACCEPTED 待 Task 15 真机全量编号验收） |
-| REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`WordTools.Services.InsertPhotos`） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无（发布前须查外部消费者，若有另登记带版本兼容适配器） |
+| REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`Services/InsertPhotos/`，命名空间 `WordTools.Services`，见 V2 Task 8 偏离登记） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 三处只产出 `InsertPhotosInput` | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | V2 Task 8 达成：棘轮口径 = 裸名/限定名/反射三类新建形态的生产文件集合，命中 = {`Services/InsertPhotos/InsertPhotosRequestFactory.cs`} 且工厂内构造语句数锁为 1；`Forms/InsertPhotosRequest.cs` 源文件+两处 csproj 编译项删除、`Forms.InsertPhotosRequest` 在**生产编译输入**内零命中（docs/ 历史文本仍含该字面量，属口径不含）；最终目标断言 `Request_construction_owned_by_single_factory` 解除 Skip 转绿；三入口等价含两个真实 UI 入口的行为门禁（`InsertPhotosUiEntryEquivalenceTests`，变异检验：只改一侧 handler 的对齐映射 → 6/6 转红）；真 Word 侧串行权威值 = 编号 66 passed + 批插 244 passed | DELETE_DONE | 无外部消费者：`AssemblyInfo.cs:21` `[assembly: ComVisible(false)]`，请求类型未进 COM 公开面，消费者仅本仓 `WordTools.Tests`（Link 再编译）与 `automation/dotnet/*`（反射，已迁移）；残留「依赖 2->0」一条由 Task 9/10 的 `InsertPhotosOrchestrator` 收口完成，见基线 §4 V2 Task 8 修订注 |
 | RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession` + `BatchInsertModeExecution` | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口 | 共同生命周期每步只出现一次；coordinator <= 350 行 | Task 12/13 | NOT_STARTED | 无 |
 | UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（1391 行混合） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 窗体 <= 550 且只剩视图/事件/控件同步 | Task 11 | NOT_STARTED | 无 |
 | TBL-001 | 表格职责拆分 | `TableService.cs`（1018 行，读/判定/结构/描述/编号混合） | `WordTableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | Task 14 | NOT_STARTED | EX-ARCH-001（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
@@ -213,6 +213,13 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
   使自动化结果依赖运行时刻的硬件状态，属可测性缺陷：取消判定应降为可注入的 `ICancellationSignal`，
   自动化路径显式注入「未取消」，真机交互路径保留 ESC 探测。Task 15 真机验收前必须先解此阻塞。
 
+> **V2 Task 8 复测更新（2026-09-25 实测）**：处置① 的人工侧已解除 —— 在**串行、单进程、干净产物**下重跑处置① 指定口径，
+> 编号档 66 passed、批插档 244 passed，两档 0 failed / 0 skipped，`AC-N01/N01b/N02/N03/N04`、`AC-COM-N01`、
+> `test_batch_insert_e2e.py` 不再复现上一波失败集合（明细见「V2 Task 8 …验证 / ALERT 解除」节）。
+> 注意：本条结论不依赖早先那批被并发运行污染的读数；处置① 命令里的 `-m ""` 在本机被 pytest 拒收，
+> 实际口径是 `-m "not ui_integration"`，故 ui_integration 档 **NOT RUN**，仍归 Task 15。
+> 处置② 的设计侧改造（`ICancellationSignal` 注入）**仍未做**，NUM-REF 状态不因本条更新而改变。
+
 ### 本波遗留（评审 Minor 登记）
 
 - `int alignment → WdParagraphAlignment` 的映射规则在 `NumberingScanService` 与 `WordNumberingExecutionAdapter.ToAlignment`
@@ -226,4 +233,172 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
   不得把豁免藏在分类器、helper 或注释白名单里；否则读者会把「扫描口径不含某形态」误读为「该形态已被证明不存在」。
   本轮 `PasswordRegistryKeyMustNotAppearInScriptLiterals` 正是此情形——base64 经运行时解码、且落在被排除的 `Installer.SupportMatrix.json` 中，
   属于扫描口径之外而非被证明干净。
+
+## V2 Task 8 唯一插图请求合同与工厂落地记录（2026-09-25，REQ-001，INV-ENTRY/SOURCE/OWNER/DEPENDENCY/RATCHET）
+
+### 收敛内容
+
+- 合同迁出窗体层：`WordTools/Forms/InsertPhotosRequest.cs` → `WordTools/Services/InsertPhotos/InsertPhotosRequest.cs`
+  （含 `InsertPhotosRequestMode`），源文件与两处 csproj 编译项删除，全仓 `Forms.InsertPhotosRequest` 零命中。
+- 新增输入 DTO `Services/InsertPhotos/InsertPhotosInput.cs`（16 个 internal 字段、无默认值）与唯一构造点
+  `Services/InsertPhotos/InsertPhotosRequestFactory.cs`：编号归一（`NumberingOptionsPolicy.Normalize`）与合同组装只在此处发生。
+- 三个构造点全部改为「产出 Input → 交工厂」：`InsertPhotosForm` 文件夹路径与选中文件路径各一处、
+  `InsertPhotosAutomationGate.TryBuildRequest` 一处（预设映射降为 `CreateInputFromPreset`，只保留 cm→pt 与预设语义）。
+- `InsertPhotosAutomationGate` 生产侧 `using WordTools.Forms` 解除；非适配器 Service 对 Forms 的依赖 2 → 1
+  （仅剩 `InsertPhotosOrchestrator` 创建窗体，归 Task 9/10）。
+- 自动化反射绑定同步迁移：`automation/dotnet/BatchInsertE2E/Program.cs`（2 处）、
+  `automation/dotnet/NumberingRefreshE2E/Program.cs`（1 处）的类型名改为 `WordTools.Services.InsertPhotosRequest` /
+  `WordTools.Services.InsertPhotosRequestMode`。
+
+### 偏离计划的决定（登记备查）
+
+1. **namespace 用 `WordTools.Services` 而非计划隐含的 `WordTools.Services.InsertPhotos`**：`InsertPhotosForm.cs` 处于
+   1391 行冻结天花板，新增 using 会顶破棘轮；目录名 ≠ 命名空间在 `Services/BatchInsert/*` 已有先例。
+2. **删除自动化入口的「描述来源三布尔 OR」派生**（`NeedDescription || UseFileNameAsDescription || UseFolderNameAsDescription`
+   → `NeedDescription`）。这是语义收敛而非行为变更：唯一消费点 `InsertPhotosOrchestrator.ResolveDescriptionMode`
+   （`:144`）按 FileName → FolderName → Manual 的优先级折叠，三者在窗体上是互斥单选，故 OR 只在「既非文件名也非目录名」
+   时才可能生效，而那正是 `NeedDescription` 本身 —— 真值表逐项相同，等价测试
+   `InsertPhotosRequestFactoryTests.Automation_entry_matches_ui_entry_for_the_same_logical_options` 钉住。
+
+### 棘轮口径变更（INV-RATCHET，只可下调）
+
+- 「UI/自动化请求构造点」实测与冻结上限同时 **3 → 1**；口径由「包含 `new InsertPhotosRequest` 字面量的文件」改为
+  「对 `WordTools.csproj` 编译项逐文件跑词边界正则 `new\s+InsertPhotosRequest\b`」，词边界是必要的：旧口径会把唯一合法构造点
+  `new InsertPhotosRequestFactory()` 误计为构造点（首跑即因此产生 1 条假红灯）。命中集合必须恰为工厂路径，否则失败。
+- **豁免形态显式列出（本波教训条款）**：本棘轮的扫描口径只含 `WordTools/WordTools.csproj` 的生产编译项；
+  `WordTools.Tests`（以 Link 方式再编译生产文件）与 `automation/dotnet/*`（独立工程、反射构造）**不在口径内**，
+  属「口径不含」而非「已证明为零」。工厂自身是唯一被允许含 `new InsertPhotosRequest` 的生产文件。
+- `NonAdapterServicesFormsDepCeiling` **2 → 1**；`Request_construction_owned_by_single_factory`（REQ-001 最终目标断言）
+  解除 Skip，断言工厂外构造数 0 + `Forms/InsertPhotosRequest.cs` 不在编译项 + 全仓 `Forms.InsertPhotosRequest` 零命中。
+- 窗体侧结构断言由 `Assert.DoesNotContain("new InsertPhotosRequest ")` 升级为词边界正则（旧断言被
+  `new InsertPhotosRequestFactory` 前缀误命中即假绿灯），并保留正向断言 `Contains("PendingRequest = new
+  InsertPhotosRequestFactory().Create(new InsertPhotosInput")`。
+
+### 验证
+
+- xUnit 定向（`InsertPhotosRequestFactoryTests|InsertPhotosFormSourceTests|NumberingOptionsEntryEquivalenceTests|ArchitectureConvergenceTests`）：
+  **42 通过 / 0 失败 / 0 跳过**，此为删除窗体侧弱断言并改用词边界正则后的最终复跑。
+- xUnit 全量 `dotnet test WordTools.Tests/WordTools.Tests.csproj`：**618 通过 / 0 失败 / 16 跳过 / 634 总计**；
+  构建 **0 警告**（本波一度出现 `xUnit2013` —— 架构棘轮用 `Assert.Equal(1, constructors.Count)` 断言集合长度，已改 `Assert.Single`）。
+  **口径疑点已闭合（替换本节的「口径待核」旧登记）**：Task 7 登记值为 604/17/621，本波新增 13 条工厂用例执行 + 解除 1 条 Skip，
+  预期值恰为 `621+13=634`、`604+13+1=618`、`17-1=16`，与实测逐位吻合。
+  因此本波中段那次「与上波逐位相同的 621」读数判定为**过时测试程序集的采样假象**（该判定是推理，非回放实证），
+  以本条 634 为权威值；Task 14 仍需以干净 worktree 复核一次。
+- `MSBuild.exe WordTools.sln /p:Configuration=Release`：**0 错误 0 警告**（`WordTools.dll/.sln` 全绿）；
+  `BatchInsertE2E.csproj`、`NumberingRefreshE2E.csproj` 用 **MSBuild `/t:Rebuild`** 重建各自 **0 错误**（1 条既存 `.vsto` CopyLocal 警告，非本波引入）
+  —— 反射类型名迁移在编译期与运行期均已被消费。
+- **E2E 工程的构建工具是门禁的一部分（本波实测踩坑）**：曾用 `dotnet build -c Release` 建 E2E，加载项产物被落到
+  `WordTools/bin/Release/net48/WordTools.dll`，矩阵 `preflight_artifacts` 随即报 `Required artifact missing` 使 AC-F01/AC-F02 全灭。
+  改用 MSBuild 后 `preflight_dll_exists=True`、`net48_dir_exists=False`。E2E 工程必须用 `MSBuild.exe`，不得用 `dotnet build`。
+- 编码字节级核验：本波 16 个改动/新增文件全部 `bom=no`、严格 UTF-8 可解码、`replacement_chars=0`，
+  非 ASCII 计数逐文件登记（如 `InsertPhotosForm.cs` 2496、`Tests.cs` 275、新工厂 119）。
+- 真 Word **权威复跑**（本机实跑，`-m "not ui_integration"`；**严格串行、单进程、每档一条命令**，
+  执行前后 `WINWORD` 进程数均为 0，产物由 MSBuild 重建，回执 `.superpowers/sdd/logs/task8-serial.txt`）：
+  - 编号档 `-k "numbering"`：**66 passed / 0 failed / 0 skipped / 473 deselected / 162.80s**，exit 0；
+  - 批插档 `-k "batch_insert"`：**244 passed / 0 failed / 0 skipped / 295 deselected / 223.58s**，exit 0。
+  - ui_integration 档 **NOT RUN**（口径即 `-m "not ui_integration"`），归 Task 15 真机验收。
+- 本波早先的分档定向实跑（已被上面的权威复跑取代，仅作过程留痕保留）：等价档 6 passed、批插档 18 passed、编号集成档 7/7 passed；
+  其中「上一波 6 failed / 1 passed → 本波 7/7 passed」的对比结论成立，但**样本来自被污染的并发运行，不记为权威**。
+
+### ALERT 解除：真 Word 编号/插图集成档恢复可跑通
+
+上一波登记的「本机 ESC 键粘连导致 `BatchInsertRunCoordinator` 真 Word 用例全灭」在本波串行权威复跑中消失：
+批插档 244 passed、编号档 66 passed，均 0 skipped，失败集合不再复现。
+本波未改动 `EscapeKeyMonitor` 或协调器取消判定，因此这是**环境状态变化 + 采样方式更正**，不是代码修复：
+可测性缺陷（进程全局物理键盘态充当取消信号）仍然成立，归 Task 10/14 的 `ICancellationSignal` 注入改造。
+**flaky 源归因更正（替换本波早先登记的「ROT/Word 句柄未即刻释放」）**：真正原因是主代理**并发**启动了多个真 Word 档，
+它们互相抢占同一 Word 实例，产生 `Word is already running` 整档 skip 与 `Unexpected Word process started` 假失败，
+并遗留 `WINWORD /Automation -Embedding` 孤儿进程（实测污染读数：**274 passed / 35 skipped / 16.01s**、
+**7 failed / 274 passed / 28 skipped / 180.84s**，均非有效结果）。
+登记进 Task 14 门禁清单的约束因此是：真 Word 档**必须串行、单进程执行**，且 skip 掩盖真结果属假绿灯风险，
+必须区分「环境占用」与「用例通过」，孤儿进程需在确认命令行含 `/Automation` 且 0 文档后按 PID 精确停止。
+
+### 评审修复轮（Task 8 合并评审 = Needs fixes → 本轮修复）
+
+评审结论：spec 合规 ✅（两处「偏离计划」经独立复核成立）、Critical 0、**Important 1**、Minor 8。
+
+- **Important-1 已修（计划步骤 1 的覆盖漏项）**：步骤 1 要求「同一输入经文件夹 UI、选文件 UI、自动化适配」三入口等价，
+  而本波早先只有自动化入口 + 手搓 `InsertPhotosInput`，两个真实 UI 入口仅由源码字符串断言守护；
+  窗体两个 handler 各自逐字复制控件读取段（`InsertPhotosForm.cs:1229-1239` 与 `:1303-1311`），单侧改动不会转红。
+  新增 `WordTools.Tests/InsertPhotosUiEntryEquivalenceTests.cs`：不 Show() 的无头窗体、反射取**私有控件字段**
+  （按 Name 在控件树搜会因描述来源一行四个同名单选而假失败）、反射 `Control.OnClick` 驱动真实 Click 订阅链
+  （.NET 8 `PerformClick` 在窗体未显示时短路，沿用 `SettingsWriteFailureTests` 已验证出口）、比对两个入口与自动化入口产出。
+  **变异检验**：只把文件夹入口的 `optAlignCenter.Checked ? 2 : 1` 改成 `? 1 : 2` → 等价 6/6 转红（恢复后全绿）。
+  通知桩改为记录型：处理器静默 early-return 会被断言抓出（首跑即由此暴露「目录不存在被前置校验拦下」）。
+- **Minor-1/2 已修（棘轮判别力）**：构造点口径由「裸名 + 文件数」扩为「裸名/限定名/反射三类形态 + 文件集合恰为工厂
+  + 工厂内构造语句数锁 1」；`NonAdapterServicesFormsDepCeiling` 由「≤1」升级为「命中恰为 `Services/InsertPhotosOrchestrator.cs`」，
+  否则「一处解除 + 一处新增」的等价替换会以 1 通过。
+- **Minor-3/4/5 已修（口径措辞与证据）**：架构断言注释、本台账 REQ-001 行与基线 §4 一律把「全仓零命中」改为
+  「生产编译输入零命中，docs/ 历史文本仍含该字面量（口径不含 ≠ 已证明为零）」；基线 §4「合同声明位置」行的
+  「当前实测填路径 / 上限填 0」列不自洽已改为「Forms 下合同声明文件数 = 0」；
+  REQ-001 例外列补回「已核 `AssemblyInfo.cs:21` `[assembly: ComVisible(false)]`，无外部消费者」的证据，
+  不再把该条件静默删掉。
+- **Minor-6/7/8 登记为待办（本波不改代码）**：
+  ① `automation/dotnet/*` 三处 `Activator.CreateInstance(requestType)` + 逐属性 `Set` 是工厂之外的第二构造形态，
+     一旦 Task 9/10 把请求不可变化，这三个 harness 全灭；替代方案是反射调 `InsertPhotosRequestFactory.Create`
+     （internal 类型经 `Assembly.GetType` + `Activator`）。编号语义不会因此漂移，`BatchInsertOptions` 仍必经同一 policy。
+  ② 窗体两个 handler 的 `ApplyNativeNumberingConstraints()` + `EffectiveNumberPosition` 在工厂归一之后是幂等二次应用；
+     两处都委托 `NumberingOptionsPolicy`（非第二真源），但按「UI 不拥有领域决策」应在 Task 9/10 随视图适配器降级撤掉。
+  ③ 证据文件 `.superpowers/sdd/tmp/t8-red3.txt` 是合法 UTF-8 但内容为 ACP936 二次解码的 mojibake，
+     RED 证据可读性受损：后续捕获测试输出须先设 `[Console]::OutputEncoding = UTF8`，或改用 `--logger trx`。
+- **Minor-9（Important-1 修法派生的真实缺陷，已修）**：新增的等价类与既有 `InsertPhotosAutomationGateTests`
+  都写**进程级**环境变量门闩 `WORDTOOLS_UI_AUTOMATION`（/ `..._SELECTED_FILES`），而 xUnit 默认按测试类并行；
+  并发时另一集合在 `finally` 里把门闩清零，窗体的选文件入口就落回真实 `OpenFileDialog` 模态框，
+  整次 `dotnet test` 挂死（实测：filter `Architecture|InsertPhotos` 超 2 分钟无输出，
+  按命令行核对后精确停止 PID 43740/47692/48176 的本次进程树，未触碰无关进程）。
+  修法是把两个类都并入既有串行集合 `[Collection(WinFormsUiCollection.Name)]`（复用 `DisableParallelization = true`，
+  不新增抽象），并在集合的文档注释里补上「共享进程级 env 门闩」这条与「抢前台」并列的串行理由。
+  **不是放宽判据**：门闩本身仍是生产判定入口，被串行的只是宿主执行调度。
+  同源风险登记 Task 14：`NumberingAutomationGateTests` 操作 `NumberingAutomationGate.EnableEnvVar`（不同键，当前无交叉），
+  但任何新增的「进程全局 env/config 探测」都属同类竞态，需在静态总闸门里落成可执行检查。
+- **16 个 skipped 的显式审计（针对「是否静默跳过了 3 秒等待用例」的质询）**：默认全量运行的 16 个 skip
+  **全部是设计上的门控豁免，不是本波删除或弱化断言**，构成为
+  ① `PluginUiFact`/`PluginUiTheory` 门控 12 条（`InsertPhotosFormLayoutTests` 9 + `BatchInsertRiskConfirmationDialogLayoutTests` 3，
+  含被质询的 `Primary_button_becomes_confirmable_after_three_seconds_of_focus`），门闩 `WORDTOOLS_UI_TESTS=1`；
+  ② `RegistryIntegrationFact` 门控 4 条（`RegistryInsertPhotosSettingsStoreTests` 1 + `LoggingRegistrySnapshotRestoreTests` 3），
+  门闩为独立 HKCU 隔离键变量。两类都是 Task 3 的 INV-TEST-HEADLESS 门禁（默认套件不许弹窗/写注册表），
+  且 skip 数在本波前后恒为 16（618/16/634 → 626/16/642，增量 8 全是通过项）。
+  **开门闩实跑取证**：`WORDTOOLS_UI_TESTS=1` + filter `LayoutTests` → **17 通过 / 0 失败 / 0 跳过**，
+  即 3 秒前台倒计时判据在本波代码下仍被真实执行并通过，未靠 skip 凑绿。
+- **该门禁用例的 flaky 仍未消除（实测留证，归 Task 14）**：同一命令首次调用出现 1 次
+  `Primary_button_becomes_confirmable_after_three_seconds_of_focus [FAIL]`，随后连续 5 次均为 17/17 通过（1/6 失败率）。
+  该类在本波之前就已挂 `[Collection(WinFormsUiCollection.Name)]`，故本次闪败是基线 §「Task 0 基线」既登记的
+  「倒计时依赖真实窗口焦点泵」环境性 flaky，**不是本波引入的回归**，也不是产品缺陷。
+  Task 14 的可执行门禁需覆盖：显式区分「门控 skip」与「失败」，并把该用例的开门闩实跑纳入必经检查而不掩盖闪败。
+- **第 2 轮再评审（re-review）结论：Spec 合规 ✅、Task quality Approved、Critical 0、Important 0、Minor 4**。
+  评审员独立复现（非采信转述）：全量 626/0/16/642、定向 113/0/10/123、门闩开 `LayoutTests` 首跑 17/0/0、
+  测试工程与 `msbuild WordTools.sln /p:Configuration=Release` 均 0 警告；并**自行做了变异检验**
+  （只翻转文件夹入口对齐三元 → `失败: 6，通过: 2`，随后逆向补丁恢复，`InsertPhotosForm.cs` SHA256 逐字节复原、
+  `git diff --stat` 零残留）；追加 4 次门闩开跑复现到「第 4 次 1 failed / 16 passed」，
+  与上面披露的 1/6 闪败量级一致 → **评审员判定披露诚实、未粉饰**。
+- **第 2 轮 Minor 处置**：
+  ① （已修）棘轮注释过度声称——原注释称口径覆盖「反射形态」，实际正则只匹配 `CreateInstance(` **实参位置内联**
+     `typeof(X)` 或类型名字面量；「先 `GetType` 存入变量再 `CreateInstance(t)`」（恰为 `automation/dotnet/*` 现存形态）不命中。
+     注释已改为把该盲区显式登记为「口径不含 ≠ 已证明为零」，收紧时机绑定 Task 9/10 请求不可变化。
+  ② （登记待办，归 Task 9/10）**cm→pt 换算有两份实现**：`InsertPhotosAutomationRequestBuilder.cs:5,47` 的
+     `CmToPoints = 28.35f` 与 `ImageService.ValidateAndConvertHeight` 的 UI 校验路径各写一处；且三入口等价测试不比对 MinHeight，
+     `InsertPhotosRequestFactoryTests` 用硬编码 `4f * 28.35f` 断言（复制常量而非驱动换算）。
+     简报步骤 1 未要求覆盖高度，故不计本波缺项，但它与上面 ②（窗体二次归一化幂等应用）同属「换算/归一真源」问题，
+     Task 9/10 必须一并裁决，防止出现第三份实现。
+  ③ （已修）基线 §4 `InsertPhotosForm.cs` 行仍写「1394 / 冻结 1394」，与代码棘轮常量 1391 和实测 1391 不符；
+     已改为「1391（Task 1 降回，本波零增长）/ 上限 1391」，并在 §7.3 的 Task 0 快照行标注「现值见 §4」，
+     避免历史快照被读成当前违规。
+  ④ （已修）`ClickButton` 中对未 Show 窗体调用 `Application.DoEvents()` 无必要（生产 handler 经反射直调、同步返回），
+     按 01-com-office「DoEvents 必须必要且位置合理」删除；删除后 `InsertPhotosUiEntryEquivalence` 8/8 仍绿。
+  ⑤ （评审员列出的跨任务不可判定项，原样转入 Task 14/15 清单）真 Word 两档串行权威值与「WINWORD 进程前后为 0」
+     只能采信回执；「上波 621 读数 = 过时程序集采样假象」仍是推理非实证，需干净 worktree 复核；
+     `automation/dotnet/*` 反射类型名在矩阵运行期的行为未实测；REQ-001 `DELETE_DONE → ACCEPTED` 依赖 Task 15 真机验收。
+- **本波主动选择不做（避免侵入 Task 9 范围）**：评审给的另一种修法「把窗体两段重复控件读取收敛为单一
+  `BuildInsertPhotosInput(mode, source)`」属重构，与 Task 9「窗体降为视图适配器」重叠，留到 Task 9 做；
+  本波只补上能钉住重复段漂移的行为测试（上面的 Important-1）。
+
+
+- `InsertPhotosRequest` 仍是可变 DTO（`{ get; set; }` 全开放），工厂产出后任何人可改；不可变化归 Task 9/10（与窗体降适配器同波，避免二次搬家）。
+- `BatchInsertSourceMode` 与 `InsertPhotosRequestMode` 仍是两个平行枚举（语义不同、禁止互解），是否合并由 Task 10 生命周期收敛时裁决。
+- 「全量 xUnit 总数」口径疑点已在本节闭合为 634（= 上波 621 + 新增 13 条），Task 14 仍需用干净 worktree 复核一次并确认无第二处漂移。
+- 评审修复轮后的全量复跑（实测，串行门闩修复后）：xUnit 全量 **626 通过 / 0 失败 / 16 跳过 / 642 总计**
+  （= 修复前 634 + Important-1 新增的 8 条 UI 入口等价用例）；定向 `Architecture|InsertPhotos` filter **113 通过 / 10 跳过 / 123 总计**，
+  且不再挂死。构建 0 警告（`xUnit2013` 已按建议改 `Assert.Single`）。
+- 真 Word 档的「串行 + 单一 MSBuild 口径」两条约束尚未进入任何自动门禁，目前只以本台账文本存在；Task 14 需把它们落成可执行检查。
+
 

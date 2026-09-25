@@ -23,12 +23,26 @@ namespace WordTools.Tests.Architecture
 
         // 全仓唯一允许含写原语的注册执行器（REG-001）。
         private const string CanonicalRegistrationWriter = "installer/Registration/Registration.Execution.ps1";
-        private const int NonAdapterServicesFormsDepCeiling = 2;
+        // V2 Task 8（REQ-001）：自动化请求构建器不再依赖 Forms（合同已迁入服务层）；
+        // 剩余 1 处 = InsertPhotosOrchestrator 创建窗体，归 Task 9/10（视图适配器降级）处置。
+        private const int NonAdapterServicesFormsDepCeiling = 1;
 
         // V2 Task 7（NUM-REF）：编号刷新语义路径 3 → 1（唯一 Reader → Planner → Executor）。
         // 口径变更：分支数 = 生产侧「构造计划执行器」的文件数，只可下调，禁止放宽。
         private const int NumberingRefreshBranchCeiling = 1;
-        private const int InsertPhotosRequestConstructionCeiling = 3;
+        // V2 Task 8（REQ-001）：InsertPhotosRequest 构造点 3 → 1（唯一工厂）。
+        // 口径：裸名 new X(...)、限定名 new WordTools.Services.X(...)，以及**字面内联**的反射形态
+        // （CreateInstance 的实参位置直接写 typeof(X) 或类型名字符串字面量）。
+        // 已知盲区（登记，不假装覆盖）：先 `var t = assembly.GetType("...")` 再 `Activator.CreateInstance(t)`
+        // ——即 automation/dotnet/* 现存形态——不落在本正则内，属「口径不含」而非「已证明为零」；
+        // 待 Task 9/10 把请求不可变化时连同该 harness 一并收紧。
+        // \b 用于排除 new InsertPhotosRequestFactory 的前缀误命中；唯一合法文件是工厂本身，且工厂内只允许一条构造语句。
+        // INV-RATCHET：只可下调。
+        private const int InsertPhotosRequestConstructionCeiling = 1;
+        private const string CanonicalInsertPhotosRequestFactory = "Services/InsertPhotos/InsertPhotosRequestFactory.cs";
+        private const string InsertPhotosConstructionPattern = @"new\s+(?:[\w.]*\.)?InsertPhotosRequest\b";
+        private const string InsertPhotosReflectionConstructionPattern =
+            @"CreateInstance\s*\(\s*(?:typeof\s*\(\s*InsertPhotosRequest\s*\)|""WordTools[^"";]*InsertPhotosRequest"")";
 
         // InsertPhotosForm 1391→1394→1391：CFG-ALL 迁移曾把保存命令映射内联进窗体净增 3 行；
         // Task 1 用 InsertPhotosSettingsCommandMapper 提取字段映射并加回写失败反馈后降回 1391。
@@ -98,6 +112,9 @@ namespace WordTools.Tests.Architecture
                 .ToList();
             Assert.True(offenders.Count <= NonAdapterServicesFormsDepCeiling,
                 $"非适配器 Service 对 WordTools.Forms 的依赖从 {offenders.Count} 增长，超过冻结上限 {NonAdapterServicesFormsDepCeiling}（REQ-001）。[{string.Join(", ", offenders)}]");
+            // 只降计数不钉身份会放过「等价替换」：一处解除 + 另一处新增仍是 1。
+            Assert.Single(offenders);
+            Assert.Equal("Services/InsertPhotosOrchestrator.cs", offenders[0]);
         }
 
         [Fact]
@@ -125,11 +142,25 @@ namespace WordTools.Tests.Architecture
         [Fact]
         public void InsertPhotos_request_construction_points_do_not_exceed_frozen_ceiling()
         {
+            // V2 Task 8（REQ-001）口径：构造点 = 「含任一 InsertPhotosRequest 新建形态的生产文件」，
+            // 含限定名与反射形态，词边界避免把 `new InsertPhotosRequestFactory()` 误计为合同构造点。
             var inventory = ArchitectureSourceInventory.LoadProduction();
-            int constructions = inventory.Files.Sum(f =>
-                Regex.Matches(f.Text, "new\\s+InsertPhotosRequest").Count);
-            Assert.True(constructions <= InsertPhotosRequestConstructionCeiling,
-                $"InsertPhotosRequest 构造点从 {constructions} 增长，超过冻结上限 {InsertPhotosRequestConstructionCeiling}（REQ-001）。");
+            var constructors = inventory.Files
+                .Where(f => Regex.IsMatch(f.Text, InsertPhotosConstructionPattern)
+                            || Regex.IsMatch(f.Text, InsertPhotosReflectionConstructionPattern))
+                .Select(f => f.ProjectRelativePath)
+                .ToList();
+            Assert.True(constructors.Count <= InsertPhotosRequestConstructionCeiling,
+                $"InsertPhotosRequest 构造点从 {constructors.Count} 增长，超过冻结上限 {InsertPhotosRequestConstructionCeiling}（REQ-001）。[{string.Join(", ", constructors)}]");
+            Assert.Single(constructors);
+            Assert.Equal(CanonicalInsertPhotosRequestFactory, constructors[0]);
+
+            // 文件级口径会漏掉「同一文件里再加一条构造语句」，因此工厂内部再按出现次数锁死为 1。
+            var factoryText = inventory.Files
+                .Single(f => f.ProjectRelativePath == CanonicalInsertPhotosRequestFactory)
+                .Text;
+            // 取 MatchCollection 再 Assert.Single：失败时打印实际命中的语句，Assert.Equal(1, n) 只给两个数字。
+            Assert.Single(Regex.Matches(factoryText, InsertPhotosConstructionPattern));
         }
 
         [Theory]
@@ -196,16 +227,25 @@ namespace WordTools.Tests.Architecture
             Assert.Empty(inventory.FilesContaining("NumberingRefreshPipeline"));
         }
 
-        [Fact(Skip = "REQ-001: Task 10 请求工厂收敛后解除")]
+        [Fact]
         public void Request_construction_owned_by_single_factory()
         {
+            // V2 Task 8（REQ-001）已解除 Skip：合同迁入服务层，唯一构造点为工厂；
+            // 窗体与自动化入口只产出 InsertPhotosInput。
             var inventory = ArchitectureSourceInventory.LoadProduction();
-            var factory = inventory.Files.FirstOrDefault(f => f.ProjectRelativePath.EndsWith("InsertPhotosRequestFactory.cs"));
-            Assert.NotNull(factory);
+            var factory = inventory.Files.Single(f => f.ProjectRelativePath == CanonicalInsertPhotosRequestFactory);
             int constructions = inventory.Files
                 .Where(f => f != factory)
-                .Sum(f => Regex.Matches(f.Text, "new\\s+InsertPhotosRequest").Count);
+                .Sum(f => Regex.Matches(f.Text, InsertPhotosConstructionPattern).Count
+                          + Regex.Matches(f.Text, InsertPhotosReflectionConstructionPattern).Count);
             Assert.Equal(0, constructions);
+
+            // 旧合同声明点必须消失：Forms 下不再有请求合同文件，且生产编译输入里无 WordTools.Forms 请求类型引用。
+            // 口径说明：扫描面 = WordTools.csproj 生产编译项；docs/ 与 .superpowers/ 日志里的历史文本不在口径内，
+            // 属「口径不含」而非「已证明为零」。
+            Assert.DoesNotContain(inventory.Files, f => f.ProjectRelativePath == "Forms/InsertPhotosRequest.cs");
+            Assert.DoesNotContain("Forms/InsertPhotosRequest.cs", ArchitectureSourceInventory.ListCsprojCompileItems());
+            Assert.Empty(inventory.FilesContaining("Forms.InsertPhotosRequest"));
         }
 
         // 全仓脚本清单扫描（V2 Task 5，REG-001）：只扫脚本扩展名，跳过构建产物/文档/隐藏目录；

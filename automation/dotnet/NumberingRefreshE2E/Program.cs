@@ -681,8 +681,8 @@ namespace NumberingRefreshE2E
 
         internal static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot, bool useNativeNumbering = false)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequest", throwOnError: true);
-            var modeType = wordToolsAssembly.GetType("WordTools.Forms.InsertPhotosRequestMode", throwOnError: true);
+            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
             var request = Activator.CreateInstance(requestType);
 
