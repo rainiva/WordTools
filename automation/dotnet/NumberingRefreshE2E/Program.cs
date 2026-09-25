@@ -43,6 +43,29 @@ namespace NumberingRefreshE2E
                 return 1;
             }
 
+            if (options.CaseId.StartsWith("AC-EQ-", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
+                var eqPayload = new Dictionary<string, object>
+                {
+                    ["case_id"] = options.CaseId,
+                    ["pass"] = false,
+                };
+                var eqExit = 1;
+                var eqThread = new Thread(() => eqExit = PathEquivalenceRunner.Run(options, eqPayload));
+                eqThread.SetApartmentState(ApartmentState.STA);
+                eqThread.Start();
+                eqThread.Join(TimeSpan.FromMinutes(10));
+                if (eqThread.IsAlive)
+                {
+                    eqPayload["error"] = "path equivalence run timed out after 10 minutes";
+                    eqExit = 1;
+                }
+
+                WriteJson(eqPayload);
+                return eqExit;
+            }
+
             if (options.Entry == UiEntryMode.Ribbon
                 || string.Equals(options.CaseId, "AC-RIBBON-N01", StringComparison.OrdinalIgnoreCase))
             {
@@ -296,7 +319,8 @@ namespace NumberingRefreshE2E
 
         private static bool IsSupportedCaseId(string caseId)
         {
-            return string.Equals(caseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase)
+            return caseId.StartsWith("AC-EQ-", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(caseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N03", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N04", StringComparison.OrdinalIgnoreCase)

@@ -13,6 +13,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# V2 Task 6: pin console encoding to UTF-8. The child exe prints UTF-8 JSON payloads with
+# CJK strings; when powershell.exe is piped by python, [Console]::OutputEncoding inherits an
+# unstable OEM codepage and GBK trail bytes can land on 0x5C, breaking ConvertFrom-Json.
+# Keep this file ASCII-only: PS 5.1 decodes BOM-less files via ACP (936) and would corrupt
+# non-ASCII comments here. All consumers decode this script's stdout as UTF-8.
+try {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+} catch { }
+
 . (Join-Path $PSScriptRoot "Matrix.Common.ps1")
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {

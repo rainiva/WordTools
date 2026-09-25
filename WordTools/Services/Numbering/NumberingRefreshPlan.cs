@@ -108,19 +108,32 @@ namespace WordTools.Services.Numbering
     internal sealed class NumberingRefreshPlan
     {
         private readonly List<NumberingRefreshTarget> _targets;
+        private readonly List<NumberingRefreshOperation> _operations;
 
         internal NumberingRefreshPlan(
             List<NumberingRefreshTarget> targets,
             bool hasImageRows,
-            bool hasStrayNumbering)
+            bool hasStrayNumbering,
+            List<NumberingRefreshOperation> operations = null)
         {
             _targets = targets ?? new List<NumberingRefreshTarget>();
+            _operations = operations ?? new List<NumberingRefreshOperation>();
             HasImageRows = hasImageRows;
             HasStrayNumbering = hasStrayNumbering;
         }
 
         /// <summary>所有参与编号的格子（含当前值已正确的格子），按行序、列序排列。</summary>
         public IReadOnlyList<NumberingRefreshTarget> Targets => _targets;
+
+        /// <summary>
+        /// 逐操作投影（Task 6 等价集）：按 (行, 列) 排序的唯一操作序列，
+        /// 只含 Clear/WriteText/WriteNative/Skip/Failure。既有成员语义不变：
+        /// - 目标格当前值已正确（且计划不含原生编号）→ Skip；
+        /// - 计划含原生编号时正确值也强制逐格写入（避免列表值错位）→ WriteNative/WriteText；
+        /// - 孤立编号（无配对图片却带编号）→ Clear，同时 <see cref="HasStrayNumbering"/> 为 true；
+        /// - 图片在位但描述格不可读（合并单元格/缺列）→ Failure。
+        /// </summary>
+        public IReadOnlyList<NumberingRefreshOperation> Operations => _operations;
 
         public bool HasImageRows { get; }
 

@@ -43,6 +43,7 @@
     <Compile Include="..\WordTools\Services\Numbering\NumberingOptionsPolicy.cs" Link="Services\Numbering\NumberingOptionsPolicy.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingOperationResult.cs" Link="Services\Numbering\NumberingOperationResult.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshPlan.cs" Link="Services\Numbering\NumberingRefreshPlan.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshOperation.cs" Link="Services\Numbering\NumberingRefreshOperation.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingRefreshPlanner.cs" Link="Services\Numbering\NumberingRefreshPlanner.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingResultNotifier.cs" Link="Services\Numbering\NumberingResultNotifier.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />

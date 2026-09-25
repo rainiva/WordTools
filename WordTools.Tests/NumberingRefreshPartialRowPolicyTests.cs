@@ -33,6 +33,13 @@ namespace WordTools.Tests
                 plan.Targets,
                 target => AssertTarget(target, row: 2, column: 3, number: 1, needsWrite: true),
                 target => AssertTarget(target, row: 2, column: 4, number: 2, needsWrite: true));
+
+            // Task 6 等价集扩展：同一案例的逐操作投影必须与 Targets 语义一致，
+            // 前面两列（无图片）不得出现任何操作。
+            Assert.Collection(
+                plan.Operations,
+                op => AssertOperation(op, NumberingOperationKind.WriteText, 2, 3, 1),
+                op => AssertOperation(op, NumberingOperationKind.WriteText, 2, 4, 2));
         }
 
         [Fact]
@@ -67,6 +74,12 @@ namespace WordTools.Tests
             Assert.Equal(2, plan.ParticipatingCellCount);
             Assert.Equal(0, plan.PendingWriteCount);
             Assert.All(plan.Targets, target => Assert.False(target.NeedsWrite));
+
+            // Task 6 等价集扩展：纯文本且值已正确 → 两格都是 Skip，不落笔。
+            Assert.Collection(
+                plan.Operations,
+                op => AssertOperation(op, NumberingOperationKind.Skip, 2, 3, 1),
+                op => AssertOperation(op, NumberingOperationKind.Skip, 2, 4, 2));
         }
 
         [Fact]
@@ -139,6 +152,7 @@ namespace WordTools.Tests
 
             Assert.True(plan.HasImageRows);
             Assert.Empty(plan.Targets);
+            Assert.Empty(plan.Operations);
         }
 
         [Fact]
@@ -199,6 +213,25 @@ namespace WordTools.Tests
 
             Assert.True(plan.HasNativeNumbering);
             Assert.All(plan.Targets, target => Assert.True(target.NativeNumbering));
+
+            // Task 6 等价集扩展：原生编号逐格写入，正确值也不 Skip。
+            Assert.Collection(
+                plan.Operations,
+                op => AssertOperation(op, NumberingOperationKind.WriteNative, 2, 1, 1),
+                op => AssertOperation(op, NumberingOperationKind.WriteNative, 2, 2, 2));
+        }
+
+        private static void AssertOperation(
+            NumberingRefreshOperation operation,
+            NumberingOperationKind kind,
+            int row,
+            int column,
+            int? number)
+        {
+            Assert.Equal(kind, operation.Kind);
+            Assert.Equal(row, operation.RowIndex);
+            Assert.Equal(column, operation.ColumnIndex);
+            Assert.Equal(number, operation.Number);
         }
 
         private static void AssertTarget(

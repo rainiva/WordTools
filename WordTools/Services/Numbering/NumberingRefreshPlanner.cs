@@ -47,6 +47,7 @@ namespace WordTools.Services.Numbering
             ordered.Sort((left, right) => left.RowIndex.CompareTo(right.RowIndex));
 
             var paired = new HashSet<string>();
+            var unreadableDescriptionCells = new HashSet<string>();
             var sequence = 0;
             var hasImageRows = false;
 
@@ -79,6 +80,13 @@ namespace WordTools.Services.Numbering
                     paired.Add(PairKey(descriptionRow.RowIndex, column));
 
                     var descriptionCell = descriptionRow.CellAt(column);
+                    if (descriptionCell == null)
+                    {
+                        // 图片在位但描述格读不到（合并单元格/缺列）：目标保持不变（与既有
+                        // 行为一致，运行期写入会失败），Operations 投影为 Failure。
+                        unreadableDescriptionCells.Add(PairKey(descriptionRow.RowIndex, column));
+                    }
+
                     var current = descriptionCell != null ? descriptionCell.LeadingNumber : null;
                     var native = descriptionCell != null && descriptionCell.NativeNumbering;
                     targets.Add(new NumberingRefreshTarget(
@@ -96,7 +104,7 @@ namespace WordTools.Services.Numbering
                 return new NumberingRefreshPlan(targets, false, false);
             }
 
-            var hasStrayNumbering = false;
+            var strayCells = new List<int[]>();
             foreach (var row in ordered)
             {
                 if (row.HasAnyImage)
@@ -115,19 +123,106 @@ namespace WordTools.Services.Numbering
                     var cell = row.CellAt(column);
                     if (cell != null && cell.LeadingNumber.HasValue && !paired.Contains(PairKey(row.RowIndex, column)))
                     {
-                        // 无图片却有编号：旧结构清理场景，计划不处理。
-                        hasStrayNumbering = true;
-                        break;
+                        // 无图片却有编号：旧结构清理场景，计划本身不处理（Operations 投影为 Clear）。
+                        strayCells.Add(new[] { row.RowIndex, column });
                     }
                 }
+            }
 
-                if (hasStrayNumbering)
+            var hasStrayNumbering = strayCells.Count > 0;
+            return new NumberingRefreshPlan(
+                targets,
+                true,
+                hasStrayNumbering,
+                ProjectOperations(targets, strayCells, unreadableDescriptionCells));
+        }
+
+        /// <summary>
+        /// 把 Targets + 孤立编号 + 不可读描述格投影为唯一操作序列（Task 6 等价集）。
+        /// 逐格语义与 <c>NumberingRefreshPipeline.ExecuteRefreshPlan</c> 的现行为一致
+        /// （真 Word 取证 AC-EQ-NATIVE，2026-09-25）：计划含任一原生编号格时，
+        /// 所有参与格都经 NativeNumberingWriteSession 写入（文本格也会被转换为原生列表，
+        /// 正确值同样逐格写入以免列表值错位）→ 全部 WriteNative；
+        /// 纯文本计划里值已正确的格子跳过写入，避免无谓的撤销记录。
+        /// </summary>
+        private static List<NumberingRefreshOperation> ProjectOperations(
+            List<NumberingRefreshTarget> targets,
+            List<int[]> strayCells,
+            HashSet<string> unreadableDescriptionCells)
+        {
+            var operations = new List<NumberingRefreshOperation>();
+            var useNativeNumbering = false;
+            foreach (var target in targets)
+            {
+                if (target.NativeNumbering)
                 {
+                    useNativeNumbering = true;
                     break;
                 }
             }
 
-            return new NumberingRefreshPlan(targets, true, hasStrayNumbering);
+            foreach (var target in targets)
+            {
+                var key = PairKey(target.RowIndex, target.ColumnIndex);
+                if (unreadableDescriptionCells.Contains(key))
+                {
+                    // 运行期写这类格子必然 COM 失败（RecordFailure），投影为显式 Failure。
+                    operations.Add(new NumberingRefreshOperation
+                    {
+                        Kind = NumberingOperationKind.Failure,
+                        RowIndex = target.RowIndex,
+                        ColumnIndex = target.ColumnIndex,
+                        Number = target.Number,
+                        Reason = "描述格不可读：合并单元格或缺列",
+                    });
+                    continue;
+                }
+
+                NumberingOperationKind kind;
+                string reason;
+                if (target.NativeNumbering || useNativeNumbering)
+                {
+                    kind = NumberingOperationKind.WriteNative;
+                    reason = null;
+                }
+                else if (target.NeedsWrite)
+                {
+                    kind = NumberingOperationKind.WriteText;
+                    reason = null;
+                }
+                else
+                {
+                    kind = NumberingOperationKind.Skip;
+                    reason = "当前编号已是目标值";
+                }
+
+                operations.Add(new NumberingRefreshOperation
+                {
+                    Kind = kind,
+                    RowIndex = target.RowIndex,
+                    ColumnIndex = target.ColumnIndex,
+                    Number = target.Number,
+                    Reason = reason,
+                });
+            }
+
+            foreach (var stray in strayCells)
+            {
+                operations.Add(new NumberingRefreshOperation
+                {
+                    Kind = NumberingOperationKind.Clear,
+                    RowIndex = stray[0],
+                    ColumnIndex = stray[1],
+                    Number = null,
+                    Reason = "孤立编号：无配对图片，按旧结构清理",
+                });
+            }
+
+            operations.Sort(
+                (left, right) => left.RowIndex != right.RowIndex
+                    ? left.RowIndex.CompareTo(right.RowIndex)
+                    : left.ColumnIndex.CompareTo(right.ColumnIndex));
+            return operations;
         }
 
         private static string PairKey(int rowIndex, int columnIndex)

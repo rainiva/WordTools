@@ -168,6 +168,7 @@
     <Compile Include="Services\Numbering\NumberingWriteService.cs" />
     <Compile Include="Services\Numbering\NumberingScanService.cs" />
     <Compile Include="Services\Numbering\NumberingRefreshPlan.cs" />
+    <Compile Include="Services\Numbering\NumberingRefreshOperation.cs" />
     <Compile Include="Services\Numbering\NumberingRefreshPlanner.cs" />
     <Compile Include="Services\Numbering\NumberingRefreshPipeline.cs" />
     <Compile Include="Services\NumberingUndoRunner.cs" />

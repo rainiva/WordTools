@@ -117,12 +117,25 @@ NUMBERING_CLEAR = frozenset({"AC-N02"})
 
 NUMBERING_COM = frozenset({"AC-COM-N01"})
 
+# Task 6：编号刷新三路径等价性取证案例（必须显式注册——2026-09-16 波次因漏注册被静默跳过）。
+NUMBERING_EQUIV = frozenset(
+    {
+        "AC-EQ-STRAY",
+        "AC-EQ-SLOW-MISSING",
+        "AC-EQ-SEQ",
+        "AC-EQ-CURSOR-BASE",
+        "AC-EQ-MERGED",
+        "AC-EQ-NATIVE",
+    }
+)
+
 NUMBERING_STANDARD: frozenset[str] = (
     frozenset({"AC-N00-LIST-PROBE", "AC-N01", "AC-N03", "AC-N04"})
     | NUMBERING_GUARDS
     | NUMBERING_PARTIAL
     | NUMBERING_CLEAR
     | NUMBERING_COM
+    | NUMBERING_EQUIV
 )
 
 # INV-TEST-HEADLESS：AC-R02（Ribbon「关于」）会经 MessageBoxNotificationService 弹

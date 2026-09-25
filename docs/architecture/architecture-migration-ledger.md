@@ -14,7 +14,7 @@
 | CFG-ALL | 删除 `ConfigService` | `ConfigService.cs` | `InsertPhotosSettingsService` + `LoggingSettingsService` | 5 生产调用文件 | 0 | 组合根 `WordToolsRuntime` 注入 | `rg ConfigService` 生产零命中；文件不存在 | Task 6：`ConfigService.cs` 及两处 csproj 项删除；棘轮 `ConfigService_is_deleted_and_unreferenced` 解除 Skip 转绿，生产调用上限降至 0；残余 “ConfigService” 文本仅存于测试/文档注释（无代码符号） | DELETE_DONE | 无 |
 | LOG-001 | 日志设置持久化 | `ConfigService` 直读注册表 | `RegistryLoggingSettingsStore` + `LoggingSettingsService` | 混合 | 1 | Ribbon/结果呈现/自动化 | 联动规则仍唯一由 `LoggingOptionsStateController` 拥有（BLK-04） | Task 5/6：Ribbon/结果呈现/自动化状态读取全部改走 `WordToolsRuntime.Logging`；`ConfigService` 的日志方法随文件删除；`LoggingSettingsServiceTests` 验证 BLK-04 联动仍由 controller 独占 | DELETE_DONE | 无 |
 | NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
-| NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支） | `NumberingRefreshPlanner` + snapshot reader + plan executor + use case | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无 |
+| NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支） | `NumberingRefreshPlanner` + snapshot reader + plan executor + use case | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | 静态待测（Task 1 冻结为 3） | IN_PROGRESS | 分歧矩阵见「V2 Task 6 分歧矩阵登记」节 |
 | REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`WordTools.Services.InsertPhotos`） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | 静态待测（Task 1 冻结为 3） | NOT_STARTED | 无（发布前须查外部消费者，若有另登记带版本兼容适配器） |
 | RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession` + `BatchInsertModeExecution` | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口 | 共同生命周期每步只出现一次；coordinator <= 350 行 | Task 12/13 | NOT_STARTED | 无 |
 | UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（1391 行混合） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 窗体 <= 550 且只剩视图/事件/控件同步 | Task 11 | NOT_STARTED | 无 |
@@ -107,3 +107,32 @@
 - **M2 + 支持矩阵悬空引用（Task 13 拆分边界）**：InstallerState 写入 owner 固定为 `installer/Registration/Registration.Execution.ps1`（`Set-`/`Remove-WordToolsInstallerStateRecord`）；Task 13 拆分 `Installer.Core.ps1` 只读职责时，状态记录写入的调用点留在 Core、写入实现留在 Execution，**不得二次搬迁、不得在 Core 复活旁路写入**。`Installer.SupportMatrix.json:26`（WPS x86 note）引用的 `Invoke-WpsAddinsWlExperiment` 产生工具已随本轮删除，该 note 成为**悬空历史引用**（`Installer.SupportMatrix.json` 属禁区，不改动，仅登记）。Task 15 约束：如需复做 WPS x86 AddinsWl 实验，写入与备份/还原必须重建在唯一执行器 `Registration.Execution.ps1` 内，严禁在 `Installer.Core.ps1` 复活旁路。
 - **M4（独立缺陷条目，待用户裁决排期）**：`RegisterPlugin.ps1` 在 PowerShell 5.1 + 系统 ACP 936（GBK）下 `Parser::ParseFile` 报 4 个语法错——由无 BOM 的 UTF-8 中文被按 ANSI 码页解码造成（`031a31c` 预存在，非 Task 5 引入；以 `ReadAllText(UTF8)`+`ParseInput` 复核为 0 错，属显示/解析层假象，工作树未损坏）。REG-001 静态合同（写原语扫描）抓不到此问题。建议：改 ASCII-only 文案或加 UTF-8 BOM 以兼容 PS 5.1 直接解析。**是否排期修复待用户裁决**。
 - **M7（接受后的元数据口径）**：Core 通道收敛后，Word/WPS Addins 的 `FriendlyName`/`Description` 由旧英文（`WordTools` / `WordTools COM Add-in for Microsoft Word`）变为中文（`Word工具箱` / `Word工具箱插件`）。这是**可观察行为变更，不得当作「行为保持」**，列为 Task 15 显式验收断言（真实宿主下加载项显示名以中文呈现即为预期）。
+
+## V2 Task 6 分歧矩阵登记（真 Word 取证，2026-09-25）
+
+> 素材：静态分析归纳的六组分歧（Task 7 输入）。本轮以 `NumberingRefreshE2E.exe` AC-EQ-* 六案例在真 Word
+> 产出逐操作 JSON（planner 投影经反射 `TryCreateRefreshPlan`；旧路径实跑经反射 `RefreshTableNumberingWithResult`，
+> 派发路径由 progress 文案识别），pytest 侧 `automation/tests/test_numbering_refresh_path_equivalence_e2e.py`
+> 断言「投影 == 实跑效果」，四个不等价组合以 `xfail(strict=True)` 保留为 committed-RED。
+> 行号引用以 `NumberingRefreshPipeline.cs` 934 行冻结版为准。
+
+| 组 | 静态分析素材 | 取证结论 | 证据 |
+| --- | --- | --- | --- |
+| D1 孤立编号处置 | planner 应清理无配对图片的编号格；regex 把孤立编号当普通编号续排 | **证实**：regex 实跑 `'7. gamma'→'3. gamma'`，投影为 `Clear(2,3)` | AC-EQ-STRAY（派发 regex；xfail RED） |
+| D2 缺号/不可识别编号行 | 慢路径可能整体空操作，planner 会补写 | **证实**：col1 文本无前导数字 + 存在孤立编号时慢路径 `attempted=0` 零效果，投影为 `WriteText(2,1,1)+Clear(2,2)`；「planner 能修复旧路径不修的缺号」成立 | AC-EQ-SLOW-MISSING（派发 slow；xfail RED） |
+| D3 从光标刷新的 baseNumber 锚定 | regex 只回看 `scanStart-1` 行的**最后一列**（:265-280）+ `currentNum=baseNumber+firstBadIdx*colCount`（:309）off-by-N | **证实**：光标 row4/scanStart=3 时第 4 行被整行重排为 1,2,3（含孤立编号 `9.→3.`），投影为 `Skip(4,1,3)+WriteText(4,2,4)+Clear(4,3)`；此外 regex 对编号行**全列**写入，连无图空列也从 `''` 写成 `'3.'`（:290-331） | AC-EQ-CURSOR-BASE（派发 regex；xfail RED） |
+| D4 SEQ 域处置 | 慢路径 :717-725 删除 SEQ 域；regex :369 全连续提前返回 | **修正**：①:708-728 的「多余编号→删除 SEQ」分支要求 `!isDescRow && hasNum`，而 `hasNum` 两个来源（`numbersByRowCol` :414-437、`descriptionRows` :407-439）都只对描述行成立——**该删除逻辑实际不可达（死代码）**；②SEQ 真正的问题是结果无点：本机 Word 实测 `{ SEQ x \f "." }` 报「错误!未定义书签」（PS COM 探针复现，普通 SEQ 结果为 `'1'`），`ExtractSeqFieldNumber` 要求 `'N.'` 恒取不到 → **SEQ 格对 planner 永远不可见**；③SEQ 格的真实破坏点是 slow 路径占位覆写 `r.Text="0."`（:694-704，实测连正确编号 `(2,1)` 一起打碎）与 regex/计划路径 `UpdateCellNumber` 全文本改写（字段被销毁 seq 1→0）。Operations 词表（Clear/WriteText/WriteNative/Skip/Failure）**不覆盖「字段销毁」**，Task 7 须显式决定 SEQ 格语义 | AC-EQ-SEQ 双变体（regex+slow；xfail RED）+ 探针 |
+| D5 取消（cancellation） | pipeline 三路径均无取消处理 | **证实（代码事实）**：`RefreshTableNumberingWithResult` 全函数无取消检查；纯 planner 幂等确定（xUnit `CancelHasNoMeaningForThePurePlannerAndOutputIsDeterministic` 锁双跑一致）。「取消」在旧路径上的表现本身就是分歧事实，Task 7 统一计划模型时可声明为规划期概念（对已发射 COM 写入无效） | 静态事实 + xUnit |
+| D6 COM 读取失败 | 快照读取失败被 SafeIgnore 吞掉，计划语义未定义 | **证实并定义**：单格不可读（合并/缺列）→ planner 投影 `Failure(row,col)` 且与计划路径实跑 `RecordFailure` **等价**（AC-EQ-MERGED GREEN：`attempted=2, succeeded=1, failures=['第 2 行第 3 列：…']`）；整表快照失败 → `TryCreateRefreshPlan` 返回 null、回退旧路径（:21-56 外层 catch，代码事实） | AC-EQ-MERGED（GREEN 桩） |
+
+- **追加取证事实（超出六组素材，纳入 Task 7 输入）**：
+  1. **混合原生编号传染**：计划含任一原生列表格时，`ExecuteRefreshPlan` 经 `NativeNumberingWriteSession` 把**所有**待写格
+     （含纯文本格）写成原生列表——实测 AC-EQ-NATIVE `(2,2)` `'2. beta'→'beta'+native, ListValue=2`（文本前缀被移除）。
+     投影据此修正为「任一生格 → 全部 `WriteNative`」（xUnit `NativeCellInPlanForcesEveryParticipatingCellToBeWrittenNatively` 先 RED 后 GREEN）。
+  2. **派发内容决定性**：同一内容不同光标位可落入不同旧路径（AC-EQ-SEQ cursor=1→regex、cursor=5→slow），
+     故等价性只能按「(内容, 光标) → 路径」逐变体锁定，不能假设三路径可在一个文档上并列。
+- **证据与桩位置**：特征断言与投影/派发/计数快照均在 `test_numbering_refresh_path_equivalence_e2e.py`
+  （`EXPECTED_PROJECTIONS` / `EXPECTED_DISPATCH` / `EXPECTED_PLAN_COUNTS`）；六案例已注册
+  `automation/lib/e2e_tiers.py` 的 `NUMBERING_EQUIV` ⊂ `NUMBERING_STANDARD`。Task 7 收敛后四个 strict-xfail
+  须因 XPASS 被强制翻正，两个 GREEN 桩（MERGED/NATIVE）保持通过。
+- **NUM-REF 状态**：`NOT_STARTED → IN_PROGRESS`（特征集已建立；三分支收敛与棘轮 3→1 仍属 Task 7）。
