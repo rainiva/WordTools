@@ -43,7 +43,10 @@ namespace WordTools.Services.Settings
         public void Save(object documentObj, InsertPhotosDocumentSettings value)
         {
             var document = documentObj as Document;
-            if (document == null || value == null) return;
+            if (document == null)
+                throw new SettingsWriteException("document", nameof(documentObj),
+                    new ArgumentException("期望 Word Document 对象，非 Document 输入拒绝空保存伪成功。", nameof(documentObj)));
+            if (value == null) return;
 
             WriteString(document, PropHeight, string.IsNullOrEmpty(value.LastImageHeightCm) ? EmptySentinel : value.LastImageHeightCm);
             if (value.LastFolderPath != null) WriteString(document, PropFolder, value.LastFolderPath);

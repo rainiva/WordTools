@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Microsoft.Win32;
 using WordTools.Services.Settings;
 
@@ -93,9 +94,11 @@ namespace RibbonAuxE2E
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // 自动化收尾恢复失败不得掩盖测试主结果；真实环境恢复由快照语义保证可重入。
+                // 自动化收尾恢复失败不得掩盖测试主结果（禁止上抛），但必须留诊断痕迹，
+                // 否则用户真实注册表恢复失败不可追查。
+                Debug.WriteLine($"[LoggingRegistryReader] RestoreValue {subKeyPath}\\{valueName} failed: {ex.Message}");
             }
         }
 

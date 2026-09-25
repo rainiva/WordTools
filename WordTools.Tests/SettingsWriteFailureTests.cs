@@ -161,6 +161,66 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void WordDocumentStore_Save_rejects_non_document_input_instead_of_vacuous_success()
+        {
+            var store = new WordDocumentInsertPhotosSettingsStore();
+
+            var ex = Assert.Throws<SettingsWriteException>(
+                () => store.Save(new object(), new InsertPhotosDocumentSettings()));
+
+            Assert.Equal("document", ex.Scope);
+        }
+
+        [Fact]
+        public void SaveEffective_reports_vacuous_document_input_without_incrementing_document_writes()
+        {
+            // 非 Document 输入曾被 store 静默返回，SaveEffective 会计入 DocumentWrites=1 的伪成功。
+            var service = new InsertPhotosSettingsService(
+                new FakeUserStore(),
+                new WordDocumentInsertPhotosSettingsStore(),
+                new FakeSessionStore());
+
+            var result = service.SaveEffective(new object(), ValidCommand());
+
+            Assert.False(result.Ok);
+            Assert.Equal(0, result.DocumentWrites);
+            Assert.Equal(1, result.UserWrites);
+            Assert.Contains(result.Errors, e => e.Contains("document setting write failed"));
+        }
+
+        [Fact]
+        public void Form_browse_folder_save_failure_surfaces_notification_without_escaping_handler()
+        {
+            // BtnBrowseFolder_Click 选目录后的保存步骤：失败必须经注入 notification port 反馈，
+            // SettingsWriteException 不得逸出事件处理器（窗体对话框无法在无头测试中点击，
+            // 故对提取出的保存步骤接缝做反射调用，行为合同不变）。
+            var notification = new CapturingNotificationService();
+            var port = new InMemoryRegistryValueStore
+            {
+                WriteFailure = new UnauthorizedAccessException("registry denied"),
+            };
+            var service = new InsertPhotosSettingsService(
+                new RegistryInsertPhotosSettingsStore(port),
+                new FakeDocStore(),
+                new FakeSessionStore());
+
+            using (var form = new InsertPhotosForm(null, notification, service))
+            {
+                var safeSave = typeof(InsertPhotosForm).GetMethod(
+                    "SaveLastFolderUserDefaultSafe",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.True(
+                    safeSave != null,
+                    "SaveLastFolderUserDefaultSafe 必须存在：浏览/选文件后的 last-folder 保存失败必须经 notification port 反馈且不得逸出事件处理器");
+
+                var escaped = Record.Exception(() => safeSave.Invoke(form, new object[] { Path.GetTempPath() }));
+
+                Assert.Null(escaped);
+                Assert.Contains(notification.Errors, e => e.Message.Contains("registry denied"));
+            }
+        }
+
+        [Fact]
         public void Form_surfaces_save_failure_through_injected_notification_without_messagebox()
         {
             var notification = new CapturingNotificationService();

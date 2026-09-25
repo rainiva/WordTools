@@ -1173,16 +1173,13 @@ namespace WordTools.Forms
         private void BtnBrowseFolder_Click(object sender, EventArgs e)
         {
             string lastPath = _settings.LoadLastFolderUserDefault();
-            if (!string.IsNullOrEmpty(txtFolderPath.Text))
-            {
-                lastPath = txtFolderPath.Text;
-            }
+            if (!string.IsNullOrEmpty(txtFolderPath.Text)) lastPath = txtFolderPath.Text;
 
             string folderPath = SelectFolder("请选择文件夹...", lastPath);
             if (!string.IsNullOrEmpty(folderPath))
             {
                 txtFolderPath.Text = folderPath;
-                _settings.SaveLastFolderUserDefault(folderPath);
+                SaveLastFolderUserDefaultSafe(folderPath);
             }
         }
 
@@ -1199,9 +1196,7 @@ namespace WordTools.Forms
 
                 if (!Directory.Exists(folderPath))
                 {
-                    _notificationService.ShowWarning(
-                        "所选文件夹不存在，可能已被移动、删除，或当前不可访问。请重新选择有效文件夹。",
-                        "提示");
+                    _notificationService.ShowWarning("所选文件夹不存在，可能已被移动、删除，或当前不可访问。请重新选择有效文件夹。", "提示");
                     txtFolderPath.Focus();
                     txtFolderPath.SelectAll();
                     return;
@@ -1216,9 +1211,7 @@ namespace WordTools.Forms
                 if (chkContinueFromCursor.Checked)
                 {
                     // 双保险：按钮在接续勾选时已被禁用，但键盘路径也要在扫描前拒绝。
-                    _notificationService.ShowWarning(
-                        "接续插图目前仅支持「选择文件」。插入文件夹会生成分组标题，无法从当前行中间安全接续。",
-                        "提示");
+                    _notificationService.ShowWarning("接续插图目前仅支持「选择文件」。插入文件夹会生成分组标题，无法从当前行中间安全接续。", "提示");
                     return;
                 }
 
@@ -1294,7 +1287,7 @@ namespace WordTools.Forms
                     return;
                 }
 
-                _settings.SaveLastFolderUserDefault(FileService.GetParentFolder(selectedFiles[0]));
+                SaveLastFolderUserDefaultSafe(FileService.GetParentFolder(selectedFiles[0]));
 
                 float minHeight;
                 if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
@@ -1341,6 +1334,13 @@ namespace WordTools.Forms
             {
                 _notificationService.ShowError(string.Format("操作失败: {0}", ex.Message), "错误");
             }
+        }
+
+        // 对话框选定后的 last-folder 保存步骤：写失败经注入 notification port 反馈，禁止逸出事件处理器。
+        private void SaveLastFolderUserDefaultSafe(string folderPath)
+        {
+            try { _settings.SaveLastFolderUserDefault(folderPath); }
+            catch (WordTools.Services.Settings.SettingsWriteException ex) { _notificationService.ShowError(ex.Message, "保存失败"); }
         }
 
         private string SelectFolder(string dialogTitle = "请选择文件夹...", string initialPath = "")
