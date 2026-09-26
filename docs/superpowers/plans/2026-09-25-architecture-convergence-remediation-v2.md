@@ -143,7 +143,7 @@
 | 编号刷新语义路径 | 3 | 1 | 1 |
 | 请求构造点 | 3 | 1 | 1 |
 | 非 Adapter Service → Forms | 2 | 0 | 0 |
-| `InsertPhotosForm` | 1394 | ≤1391，禁止再放宽 | ≤550 |
+| `InsertPhotosForm` | 1394 | ≤1391，禁止再放宽（Task 9 实测 **1187**，棘轮已下调） | **判据改定（2026-09-26 裁决 A）**：视图适配器职责达标（只剩布局/控件同步/事件转发）+ 依赖方向达标 + 旧路径物理删除 + 地板值棘轮 1187；原「≤550」硬数字撤销（仅 `#region Layout` 就 551 行，与「布局留在视图文件」互斥） |
 | `BatchInsertRunCoordinator` | 920 | ≤700 | ≤350 |
 | `NumberingRefreshPipeline` | 934 | 删除 | 删除 |
 | `TableService` | 1018 | ≤750 | ≤250/删除 |
@@ -763,11 +763,11 @@ git commit -m "refactor(insert): centralize request construction"
 - View port 由应用层定义、Form 实现，只暴露状态读取、状态渲染和事件；Services 不依赖 Forms。
 - Presenter 负责编排设置、验证、文件选择结果和 request factory；不得引用具体 WinForms 控件。
 
-- [ ] **步骤 1：写 presenter 特征测试**
+- [x] **步骤 1：写 presenter 特征测试**
 
 覆盖加载设置、无效高度、空目录、取消选择、保存失败提示、folder/selected 请求生成和自动化 preset。
 
-- [ ] **步骤 2：定义窄视图合同**
+- [x] **步骤 2：定义窄视图合同**
 
 ```csharp
 internal interface IInsertPhotosViewPort
@@ -779,17 +779,23 @@ internal interface IInsertPhotosViewPort
 }
 ```
 
-- [ ] **步骤 3：逐变化轴迁移并删除 Form 中旧逻辑**
+实施偏离（已写入 `IInsertPhotosViewPort.cs` XML 注释并在台账登记）：合同实际为 9 成员，多出 `ShowValidationError` 的 `InsertPhotosValidationTarget focusTarget` 参数（聚焦哪个控件是视图知识，校验失败必须移动光标）、`PickFolder`/`PickImageFiles`（模态选择对话框属视图，取消必须对 presenter 可观察）、`AcceptAndClose`（`DialogResult` 是 WinForms 专属，不得外泄给 presenter）、`ShowSaveFailure`（写失败与校验失败是两条不同通道）。
+
+- [x] **步骤 3：逐变化轴迁移并删除 Form 中旧逻辑**
 
 迁移顺序：配置编排 → 校验 → 文件选择结果解释 → 请求构造 → 自动化状态投影。每迁移一项立即删除 Form 中旧实现。
 
-- [ ] **步骤 4：验证预算并提交**
+- [x] **步骤 4：验证预算并提交**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~InsertPhotosPresenter|FullyQualifiedName~Architecture"
 ```
 
 预期：Form `<=550` 行，只剩布局、控件同步和事件转发。
+
+实测结果（2026-09-26）：步骤 1–3 已真实完成（26 条 presenter 用例 committed-RED→GREEN、窄视图合同 9 成员、Form 三个 Click 降为一行委派并删除全部已搬迁旧逻辑），Form 由 1391 连续降到 **1187**（−204），但 **≤550 未达成**：单是 `#region Layout` 就有 551 行，另含前置字段/ctor/自动化 peek/`InitializeComponent`/`OnLoad`/行收放 349 行、`#region View port` 168 行、`#region Events` 114 行。故本条预期在当前计数口径下与「布局留在视图文件」互斥。**用户裁决（2026-09-26）= 方案 A**：撤销 ≤550 硬数字，Task 9 验收判据改为「视图适配器职责达标 + 依赖方向达标 + 旧路径物理删除 + 地板值棘轮 1187（只可再降）」；本波的 `<=550` 预期不再作为阻断项。未用 partial 拆文件凑数（棘轮按单文件计数，拆分即造假）。过滤测试 50 通过 / 0 失败，全量 652 通过 / 0 失败 / 16 跳过（跳过分仍为门控集合，数量未变），MSBuild Release `/t:Rebuild` EXIT=0 且 0 警告。
+
+第 1 轮合并评审（Spec ✅ / Approved / Critical 0 / Important 2 / Minor 7）后的修复与复跑（2026-09-26）：Important-1「SelectedFiles 入口载荷漂移」以 committed-RED（1 红 / 25 绿）→ GREEN 修复，基线窗体第 1253–1268 行证明该入口从不携带目录范围标志；Important-2「`ImagesPerRow_ValueChanged` 直写会话且吞写失败」按纯搬迁纪律**不改行为**，与视觉反馈归属一并登记为 Task 10 收口项；Minor-1 死接缝 `ApplyAutomationPreset` 删除。复跑实测：presenter 定向 26/26、本步骤计划命令 filter 41/41、扩含写失败与三入口等价 58/58、全量 **652 通过 / 0 失败 / 16 跳过 / 668 总计**、MSBuild Release `/t:Rebuild` EXIT=0 且 error/warning 均 0、16 个改动文件字节级编码审计全清。注释改写一度把窗体推到 1189 行使地板值棘轮立即变红，未上调 ceiling 而是压回 1187。`automation/` 无界面档 474 passed / 65 deselected、无界面 integration 档 39 passed / 1 skipped（两档串行，exit 0）。**未跑** `ui_integration` 与真 Word 档（本波改动面不涉 installer/自动化脚本），真实路径 ACCEPTED 仍归 Task 15。
 
 ```powershell
 git add WordTools/Forms WordTools/Services/InsertPhotos WordTools.Tests docs/architecture

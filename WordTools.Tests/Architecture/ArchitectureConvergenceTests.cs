@@ -44,10 +44,13 @@ namespace WordTools.Tests.Architecture
         private const string InsertPhotosReflectionConstructionPattern =
             @"CreateInstance\s*\(\s*(?:typeof\s*\(\s*InsertPhotosRequest\s*\)|""WordTools[^"";]*InsertPhotosRequest"")";
 
-        // InsertPhotosForm 1391→1394→1391：CFG-ALL 迁移曾把保存命令映射内联进窗体净增 3 行；
-        // Task 1 用 InsertPhotosSettingsCommandMapper 提取字段映射并加回写失败反馈后降回 1391。
-        // 下一闸门 ≤1391，只可再降，禁止放宽。
-        private const int InsertPhotosFormLineCeiling = 1391;
+        // InsertPhotosForm 1391→1394→1391→1187：CFG-ALL 迁移曾把保存命令映射内联进窗体净增 3 行；
+        // Task 1 用 InsertPhotosSettingsCommandMapper 提取字段映射并加回写失败反馈后降回 1391；
+        // Task 9 把决策与编排抽到 InsertPhotosPresenter（窄视图合同由窗体实现）后降为 1187。
+        // 下一闸门 ≤1187，只可再降，禁止放宽。计划 §5 原 ≤550 目标已于 2026-09-26 裁决撤销（方案 A）：
+        // 单是 #region Layout 就 551 行，≤550 与「布局留在视图文件」互斥；验收判据改为所有权/依赖/职责达标
+        // + 本地板值棘轮（见治理台账 Task 9 记录与基线 §4 修订）。
+        private const int InsertPhotosFormLineCeiling = 1187;
         private const int BatchInsertRunCoordinatorLineCeiling = 921;
         private const int TableServiceLineCeiling = 1018;
         private const int ImageServiceLineCeiling = 820;

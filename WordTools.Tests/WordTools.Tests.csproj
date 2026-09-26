@@ -140,6 +140,9 @@
     <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosInput.cs" Link="Services\InsertPhotos\InsertPhotosInput.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosRequest.cs" Link="Services\InsertPhotos\InsertPhotosRequest.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosRequestFactory.cs" Link="Services\InsertPhotos\InsertPhotosRequestFactory.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\InsertPhotosPresenter.cs" Link="Services\InsertPhotos\InsertPhotosPresenter.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\Presentation\InsertPhotosFormState.cs" Link="Services\InsertPhotos\Presentation\InsertPhotosFormState.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotos\Presentation\IInsertPhotosViewPort.cs" Link="Services\InsertPhotos\Presentation\IInsertPhotosViewPort.cs" />
     <!-- 主窗体的版式回归门禁直接构造真实窗体；Theme/UiToolkit 是它的编译依赖。 -->
     <Compile Include="..\WordTools\Forms\InsertPhotosForm.cs" Link="Forms\InsertPhotosForm.cs" />
     <Compile Include="..\WordTools\Theme.cs" Link="Theme.cs" />

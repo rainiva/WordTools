@@ -23,11 +23,12 @@ namespace WordTools.Forms
     /// <summary>
     /// 批量插图工具主窗体
     /// </summary>
-    public partial class InsertPhotosForm : Form
+    public partial class InsertPhotosForm : Form, IInsertPhotosViewPort
     {
         private readonly Application _application;
         private readonly INotificationService _notificationService;
         private readonly WordTools.Services.Settings.InsertPhotosSettingsService _settings;
+        private InsertPhotosPresenter _presenter;
         public InsertPhotosRequest PendingRequest { get; private set; }
 
         private TextBox txtFolderPath;
@@ -89,8 +90,9 @@ namespace WordTools.Forms
             _application = application;
             _notificationService = notificationService ?? new MessageBoxNotificationService();
             _settings = settingsService ?? WordToolsRuntime.InsertPhotosSettings;
+            _presenter = new InsertPhotosPresenter(this, _settings, _application);
             InitializeComponent();
-            LoadConfiguration();
+            _presenter.Initialize();
             if (InsertPhotosAutomationGate.ShouldPeekFormState)
             {
                 InsertPhotosAutomationGate.WriteFormPeekSnapshot(CaptureAutomationPeekSnapshot());
@@ -106,20 +108,22 @@ namespace WordTools.Forms
 
         internal System.Collections.Generic.Dictionary<string, object> CaptureAutomationPeekSnapshot()
         {
+            // 与提交校验读同一份状态：自动化 peek 与真实入口不会再各读一遍控件而漂移。
+            var state = CaptureState();
             return new System.Collections.Generic.Dictionary<string, object>
             {
-                ["folder_path"] = txtFolderPath.Text.Trim(),
-                ["image_height_cm"] = txtImageHeight.Text.Trim(),
-                ["need_description"] = optNeedDescription.Checked,
-                ["use_filename_as_description"] = optUseFilename.Checked,
-                ["use_folder_name_as_description"] = optUseFolderName.Checked,
-                ["include_root_images"] = chkIncludeRoot.Checked,
-                ["include_subfolder_images"] = chkIncludeSubFolder.Checked,
-                ["auto_numbering"] = chkAutoNumbering.Checked,
-                ["number_alignment_center"] = optAlignCenter.Checked,
-                ["number_after_description"] = optNumberAfterDesc.Checked,
-                ["images_per_row"] = (int)numImagesPerRow.Value,
-                ["continue_from_cursor"] = chkContinueFromCursor.Checked,
+                ["folder_path"] = state.FolderPath.Trim(),
+                ["image_height_cm"] = state.ImageHeightText.Trim(),
+                ["need_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.Manual,
+                ["use_filename_as_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.Filename,
+                ["use_folder_name_as_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.FolderName,
+                ["include_root_images"] = state.IncludeRootImages,
+                ["include_subfolder_images"] = state.IncludeSubFolderImages,
+                ["auto_numbering"] = state.AutoNumbering,
+                ["number_alignment_center"] = state.NumberAlignment == 2,
+                ["number_after_description"] = state.NumberPosition == 2,
+                ["images_per_row"] = state.ImagesPerRow,
+                ["continue_from_cursor"] = state.ContinueFromCursor,
             };
         }
 
@@ -895,97 +899,171 @@ namespace WordTools.Forms
 
         #endregion
 
-        #region Configuration
+        #region View port
 
-        private void LoadConfiguration()
+        /// <summary>
+        /// 唯一的控件读取点：校验、设置保存与请求构造的状态一律由 presenter 经端口向这里取，窗体只剩自动化 peek 直接调用。
+        /// 历史问题正是同一个 handler 逐字复制两段控件读取，只改一侧时不会同步。
+        /// </summary>
+        private InsertPhotosFormState CaptureState()
         {
-            try
+            return new InsertPhotosFormState
             {
-                var doc = _application != null ? _application.ActiveDocument : null;
-                var snapshot = _settings.LoadEffective(doc);
-                txtImageHeight.Text = snapshot.LastImageHeightCm;
-                string lastFolderPath = snapshot.LastFolderPath;
-                txtFolderPath.Text = Directory.Exists(lastFolderPath) ? lastFolderPath : string.Empty;
+                FolderPath = txtFolderPath.Text,
+                ImageHeightText = txtImageHeight.Text,
+                DescriptionSource = optUseFolderName.Checked
+                    ? InsertPhotosDescriptionSource.FolderName
+                    : optUseFilename.Checked
+                        ? InsertPhotosDescriptionSource.Filename
+                        : optNeedDescription.Checked
+                            ? InsertPhotosDescriptionSource.Manual
+                            : InsertPhotosDescriptionSource.None,
+                RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
+                IncludeRootImages = chkIncludeRoot.Checked,
+                IncludeSubFolderImages = chkIncludeSubFolder.Checked,
+                AutoNumbering = chkAutoNumbering.Checked,
+                UseNativeNumbering = chkUseNativeNumbering.Checked,
+                NumberPosition = optNumberAfterDesc.Checked ? 2 : 1,
+                NumberAlignment = optAlignCenter.Checked ? 2 : 1,
+                ImagesPerRow = (int)numImagesPerRow.Value,
+                ContinueFromCursor = chkContinueFromCursor.Checked,
+            };
+        }
 
-                bool needDesc = snapshot.NeedDescription;
-                bool useFilename = snapshot.UseFilenameAsDescription;
-                bool useFolderName = snapshot.UseFolderNameAsDescription;
+        /// <summary>
+        /// 唯一的控件写入点：把一份状态整体套回界面。
+        /// 赋值同值时不会触发 <c>CheckedChanged</c>，因此结尾显式结算一次三组联动，
+        /// 让「程序渲染」与「用户逐项点击」得到完全一致的最终界面状态。
+        /// </summary>
+        private void Render(InsertPhotosFormState state)
+        {
+            txtImageHeight.Text = state.ImageHeightText;
+            txtFolderPath.Text = state.FolderPath;
 
-                if (useFolderName)
-                {
+            SetDescriptionSource(state.DescriptionSource);
+            chkRemoveNumberPrefix.Checked = state.RemoveFilenameNumberPrefix;
+
+            // 每行图片数仅在当前 Word 会话内保留；接续开关不持久化，两者都由状态说了算。
+            numImagesPerRow.Value = state.ImagesPerRow;
+            chkContinueFromCursor.Checked = state.ContinueFromCursor;
+
+            chkIncludeRoot.Checked = state.IncludeRootImages;
+            chkIncludeSubFolder.Checked = state.IncludeSubFolderImages;
+            chkAutoNumbering.Checked = state.AutoNumbering;
+            chkUseNativeNumbering.Checked = state.UseNativeNumbering;
+            optAlignLeft.Checked = state.NumberAlignment == 1;
+            optAlignCenter.Checked = !optAlignLeft.Checked;
+            optNumberAfterDesc.Checked = state.NumberPosition == 2;
+            optNumberBeforeDesc.Checked = state.NumberPosition != 2;
+
+            UpdateRemoveNumberPrefixState();
+            UpdateAutoNumberingState();
+            UpdateContinueFromCursorState();
+        }
+
+        private void SetDescriptionSource(InsertPhotosDescriptionSource source)
+        {
+            switch (source)
+            {
+                case InsertPhotosDescriptionSource.FolderName:
                     optUseFolderName.Checked = true;
-                }
-                else if (useFilename)
-                {
+                    break;
+                case InsertPhotosDescriptionSource.Filename:
                     optUseFilename.Checked = true;
-                }
-                else if (needDesc)
-                {
+                    break;
+                case InsertPhotosDescriptionSource.Manual:
                     optNeedDescription.Checked = true;
-                }
-                else
-                {
+                    break;
+                default:
                     optNoDescription.Checked = true;
-                }
-
-                chkRemoveNumberPrefix.Checked = snapshot.RemoveFilenameNumberPrefix;
-
-                // 每行图片数仅在当前 Word 会话内保留；重启 Word 后恢复为 2。
-                // 接续开关每次打开窗体一律默认关闭。
-                numImagesPerRow.Value = snapshot.ImagesPerRow;
-                chkContinueFromCursor.Checked = false;
-
-                chkIncludeRoot.Checked = snapshot.IncludeRootImages;
-                chkIncludeSubFolder.Checked = snapshot.IncludeSubFolderImages;
-                chkAutoNumbering.Checked = snapshot.AutoNumbering;
-                chkUseNativeNumbering.Checked = snapshot.UseNativeNumbering;
-                optAlignLeft.Checked = snapshot.NumberAlignment == 1;
-                optAlignCenter.Checked = !optAlignLeft.Checked;
-                optNumberAfterDesc.Checked = snapshot.NumberPosition == 2;
-                optNumberBeforeDesc.Checked = !optNumberAfterDesc.Checked;
-
-                ApplyExistingNativeNumberingDefaults();
-
-                if (InsertPhotosAutomationGate.IsEnabled)
-                {
-                    ApplyAutomationFormPreset(InsertPhotosAutomationGate.ResolveFormPresetFromEnvironment());
-                }
-
-                if (InsertPhotosAutomationGate.IsEnabled
-                    && InsertPhotosAutomationGate.TryGetPresetFolderPath(out var presetFolder))
-                {
-                    txtFolderPath.Text = presetFolder;
-                }
-
-                UpdateAutoNumberingState();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[InsertPhotosForm] LoadConfiguration error: {ex.Message}");
+                    break;
             }
         }
 
-        private void SaveConfiguration()
+        InsertPhotosFormState IInsertPhotosViewPort.CaptureState() => CaptureState();
+
+        void IInsertPhotosViewPort.Render(InsertPhotosFormState state) => Render(state);
+
+        void IInsertPhotosViewPort.SetPendingRequest(InsertPhotosRequest request)
         {
-            try
+            PendingRequest = request;
+        }
+
+        void IInsertPhotosViewPort.AcceptAndClose()
+        {
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        void IInsertPhotosViewPort.ShowValidationError(string message, InsertPhotosValidationTarget focusTarget)
+        {
+            _notificationService.ShowWarning(message, "提示");
+            switch (focusTarget)
             {
-                var doc = _application != null ? _application.ActiveDocument : null;
-                var command = WordTools.Services.Settings.InsertPhotosSettingsCommandMapper.Map(
-                    txtImageHeight.Text.Trim(), txtFolderPath.Text.Trim(), optNeedDescription.Checked, optUseFilename.Checked,
-                    optUseFolderName.Checked, chkRemoveNumberPrefix.Checked, chkIncludeRoot.Checked, chkIncludeSubFolder.Checked,
-                    chkAutoNumbering.Checked, chkUseNativeNumbering.Checked, optAlignCenter.Checked,
-                    optNumberAfterDesc.Checked, (int)numImagesPerRow.Value);
-                var result = _settings.SaveEffective(doc, command);
-                if (!result.Ok)
+                case InsertPhotosValidationTarget.FolderPath:
+                    txtFolderPath.Focus();
+                    txtFolderPath.SelectAll();
+                    break;
+                case InsertPhotosValidationTarget.ImageHeight:
+                    txtImageHeight.Focus();
+                    txtImageHeight.SelectAll();
+                    break;
+            }
+        }
+
+        void IInsertPhotosViewPort.ShowSaveFailure(string message)
+        {
+            // 写失败必须经注入的 notification port 反馈（默认测试为无界面 fake），禁止静默伪成功。
+            _notificationService.ShowError(message, "保存失败");
+        }
+
+        void IInsertPhotosViewPort.ShowOperationFailure(string message)
+        {
+            _notificationService.ShowError(message, "错误");
+        }
+
+        string IInsertPhotosViewPort.PickFolder(string initialPath)
+        {
+            using (var dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "请选择文件夹...";
+                dialog.ShowNewFolderButton = false;
+
+                if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
                 {
-                    // 写失败必须经注入的 notification port 反馈（默认测试为无界面 fake），禁止静默伪成功。
-                    _notificationService.ShowError(string.Join(Environment.NewLine, result.Errors), "保存失败");
+                    dialog.SelectedPath = initialPath;
+                }
+
+                if (dialog.ShowDialog() == DialogResult.OK)
+                {
+                    return dialog.SelectedPath;
                 }
             }
-            catch (Exception ex)
+
+            return string.Empty;
+        }
+
+        string[] IInsertPhotosViewPort.PickImageFiles(string initialPath)
+        {
+            using (var dialog = new OpenFileDialog())
             {
-                Debug.WriteLine($"[InsertPhotosForm] SaveConfiguration error: {ex.Message}");
+                dialog.Title = "请选择图片文件...";
+                dialog.Multiselect = true;
+                dialog.Filter = "图片文件|*.jpg;*.jpeg;*.png|所有文件|*.*";
+                dialog.FilterIndex = 1;
+
+                if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
+                {
+                    dialog.InitialDirectory = initialPath;
+                }
+
+                if (dialog.ShowDialog() == DialogResult.OK && dialog.FileNames.Length > 0)
+                {
+                    return dialog.FileNames;
+                }
             }
+
+            return null;
         }
 
         #endregion
@@ -1038,31 +1116,6 @@ namespace WordTools.Forms
             };
         }
 
-        private void ApplyExistingNativeNumberingDefaults()
-        {
-            try
-            {
-                int existingAlignment;
-                bool found = InsertPhotosNumberingDefaultsReader.TryReadFromCurrentTable(
-                    _application,
-                    out existingAlignment);
-
-                var uiState = BuildNumberingUiState();
-                uiState.ApplyExistingNativeNumberingDefaults(
-                    found,
-                    existingAlignment);
-
-                optNumberBeforeDesc.Checked = uiState.NumberPosition == 1;
-                optNumberAfterDesc.Checked = uiState.NumberPosition == 2;
-                optAlignLeft.Checked = uiState.NumberAlignment == 1;
-                optAlignCenter.Checked = uiState.NumberAlignment != 1;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[InsertPhotosForm] ApplyExistingNativeNumberingDefaults error: {ex.Message}");
-            }
-        }
-
         private void UpdateAutoNumberingState()
         {
             if (optNoDescription.Checked)
@@ -1113,276 +1166,19 @@ namespace WordTools.Forms
             optAlignCenter.ForeColor = uiState.NumberAlignmentEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
         }
 
-        private void ApplyAutomationFormPreset(InsertPhotosAutomationFormPreset preset)
-        {
-            if (preset == null)
-            {
-                return;
-            }
-
-            optNoDescription.Checked = false;
-            optNeedDescription.Checked = false;
-            optUseFolderName.Checked = false;
-            optUseFilename.Checked = false;
-
-            if (preset.UseFileNameAsDescription)
-            {
-                optUseFilename.Checked = true;
-            }
-            else if (preset.UseFolderNameAsDescription)
-            {
-                optUseFolderName.Checked = true;
-            }
-            else if (preset.NeedDescription)
-            {
-                optNeedDescription.Checked = true;
-            }
-            else
-            {
-                optNoDescription.Checked = true;
-            }
-
-            chkRemoveNumberPrefix.Checked = preset.RemoveFilenameNumberPrefix;
-
-            // 每行图片数与接续开关来自预设；UI peek 与 RequestBuilder 必须输出同值。
-            numImagesPerRow.Value = InsertPhotosLayoutUiState.NormalizeImagesPerRow(preset.ImagesPerRow);
-            chkContinueFromCursor.Checked = preset.ContinueFromCursor;
-            UpdateContinueFromCursorState();
-
-            // 高度：默认留空自适应；特定用例可注入固定 cm
-            if (preset.MinHeightCm.HasValue && preset.MinHeightCm.Value > 0)
-            {
-                txtImageHeight.Text = preset.MinHeightCm.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                txtImageHeight.Text = string.Empty;
-            }
-
-            chkIncludeRoot.Checked = preset.IncludeRootImages;
-            chkIncludeSubFolder.Checked = preset.IncludeSubFolderImages;
-            chkAutoNumbering.Checked = preset.NeedAutoNumbering;
-            chkUseNativeNumbering.Checked = preset.UseNativeNumbering;
-            optAlignLeft.Checked = preset.NumberAlignment == 1;
-            optAlignCenter.Checked = preset.NumberAlignment != 1;
-            optNumberBeforeDesc.Checked = preset.NumberPosition != 2;
-            optNumberAfterDesc.Checked = preset.NumberPosition == 2;
-            UpdateAutoNumberingState();
-        }
-
         private void BtnBrowseFolder_Click(object sender, EventArgs e)
         {
-            string lastPath = _settings.LoadLastFolderUserDefault();
-            if (!string.IsNullOrEmpty(txtFolderPath.Text)) lastPath = txtFolderPath.Text;
-
-            string folderPath = SelectFolder("请选择文件夹...", lastPath);
-            if (!string.IsNullOrEmpty(folderPath))
-            {
-                txtFolderPath.Text = folderPath;
-                SaveLastFolderUserDefaultSafe(folderPath);
-            }
+            _presenter.BrowseFolder();
         }
 
         private void BtnInsertFromFolder_Click(object sender, EventArgs e)
         {
-            try
-            {
-                string folderPath = txtFolderPath.Text.Trim();
-                if (string.IsNullOrEmpty(folderPath))
-                {
-                    _notificationService.ShowWarning("请选择文件夹！", "提示");
-                    return;
-                }
-
-                if (!Directory.Exists(folderPath))
-                {
-                    _notificationService.ShowWarning("所选文件夹不存在，可能已被移动、删除，或当前不可访问。请重新选择有效文件夹。", "提示");
-                    txtFolderPath.Focus();
-                    txtFolderPath.SelectAll();
-                    return;
-                }
-
-                if (!BatchInsertPreflight.IsFolderScopeValid(chkIncludeRoot.Checked, chkIncludeSubFolder.Checked))
-                {
-                    _notificationService.ShowWarning("请至少勾选「根目录」或「子目录」之一。", "提示");
-                    return;
-                }
-
-                if (chkContinueFromCursor.Checked)
-                {
-                    // 双保险：按钮在接续勾选时已被禁用，但键盘路径也要在扫描前拒绝。
-                    _notificationService.ShowWarning("接续插图目前仅支持「选择文件」。插入文件夹会生成分组标题，无法从当前行中间安全接续。", "提示");
-                    return;
-                }
-
-                float minHeight;
-                if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
-                {
-                    _notificationService.ShowWarning("输入的高度无效，请输入大于 0 的数字。", "提示");
-                    txtImageHeight.Focus();
-                    txtImageHeight.SelectAll();
-                    return;
-                }
-
-                SaveConfiguration();
-
-                bool needDescription = optNeedDescription.Checked;
-                bool useFileNameAsDescription = optUseFilename.Checked;
-                bool useFolderNameAsDescription = optUseFolderName.Checked;
-                bool includeRootImages = chkIncludeRoot.Checked;
-                bool includeSubFolderImages = chkIncludeSubFolder.Checked;
-                bool needAutoNumbering = chkAutoNumbering.Checked;
-                bool useNativeNumbering = chkUseNativeNumbering.Checked;
-                var numberingUiState = BuildNumberingUiState();
-                numberingUiState.ApplyNativeNumberingConstraints();
-                int numberAlignment = optAlignCenter.Checked ? 2 : 1;
-                int numberPosition = numberingUiState.EffectiveNumberPosition;
-
-                PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput
-                {
-                    Mode = InsertPhotosRequestMode.Folder,
-                    FolderPath = folderPath,
-                    MinHeight = minHeight,
-                    NeedDescription = needDescription,
-                    UseFileNameAsDescription = useFileNameAsDescription,
-                    UseFolderNameAsDescription = useFolderNameAsDescription,
-                    RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
-                    IncludeRootImages = includeRootImages,
-                    IncludeSubFolderImages = includeSubFolderImages,
-                    NeedAutoNumbering = needAutoNumbering,
-                    UseNativeNumbering = useNativeNumbering,
-                    NumberAlignment = numberAlignment,
-                    NumberPosition = numberPosition,
-                    ImagesPerRow = (int)numImagesPerRow.Value,
-                    ContinueFromCursor = false
-                });
-
-                DialogResult = DialogResult.OK;
-                Close();
-            }
-            catch (Exception ex)
-            {
-                _notificationService.ShowError(string.Format("操作失败: {0}", ex.Message), "错误");
-            }
+            _presenter.InsertFromFolder();
         }
 
         private void BtnSelectFiles_Click(object sender, EventArgs e)
         {
-            try
-            {
-                string[] selectedFiles = null;
-                if (InsertPhotosAutomationGate.IsEnabled
-                    && InsertPhotosAutomationGate.TryGetPresetSelectedFiles(out var presetFiles))
-                {
-                    selectedFiles = presetFiles;
-                }
-                else
-                {
-                    string lastPath = _settings.LoadLastFolderUserDefault();
-                    selectedFiles = SelectImageFiles("请选择图片文件...", lastPath);
-                }
-
-                if (selectedFiles == null || selectedFiles.Length == 0)
-                {
-                    return;
-                }
-
-                SaveLastFolderUserDefaultSafe(FileService.GetParentFolder(selectedFiles[0]));
-
-                float minHeight;
-                if (!ImageService.ValidateAndConvertHeight(txtImageHeight.Text, out minHeight))
-                {
-                    _notificationService.ShowWarning("输入的高度无效，请输入大于 0 的数字。", "提示");
-                    txtImageHeight.Focus();
-                    txtImageHeight.SelectAll();
-                    return;
-                }
-
-                SaveConfiguration();
-
-                bool needDescription = optNeedDescription.Checked;
-                bool useFileNameAsDescription = optUseFilename.Checked;
-                bool useFolderNameAsDescription = optUseFolderName.Checked;
-                bool needAutoNumbering = chkAutoNumbering.Checked;
-                bool useNativeNumbering = chkUseNativeNumbering.Checked;
-                var numberingUiState = BuildNumberingUiState();
-                numberingUiState.ApplyNativeNumberingConstraints();
-                int numberAlignment = optAlignCenter.Checked ? 2 : 1;
-                int numberPosition = numberingUiState.EffectiveNumberPosition;
-
-                PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput
-                {
-                    Mode = InsertPhotosRequestMode.SelectedFiles,
-                    SelectedFiles = selectedFiles,
-                    MinHeight = minHeight,
-                    NeedDescription = needDescription,
-                    UseFileNameAsDescription = useFileNameAsDescription,
-                    UseFolderNameAsDescription = useFolderNameAsDescription,
-                    RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
-                    NeedAutoNumbering = needAutoNumbering,
-                    UseNativeNumbering = useNativeNumbering,
-                    NumberAlignment = numberAlignment,
-                    NumberPosition = numberPosition,
-                    ImagesPerRow = (int)numImagesPerRow.Value,
-                    ContinueFromCursor = chkContinueFromCursor.Checked
-                });
-
-                DialogResult = DialogResult.OK;
-                Close();
-            }
-            catch (Exception ex)
-            {
-                _notificationService.ShowError(string.Format("操作失败: {0}", ex.Message), "错误");
-            }
-        }
-
-        // 对话框选定后的 last-folder 保存步骤：写失败经注入 notification port 反馈，禁止逸出事件处理器。
-        private void SaveLastFolderUserDefaultSafe(string folderPath)
-        {
-            try { _settings.SaveLastFolderUserDefault(folderPath); }
-            catch (WordTools.Services.Settings.SettingsWriteException ex) { _notificationService.ShowError(ex.Message, "保存失败"); }
-        }
-
-        private string SelectFolder(string dialogTitle = "请选择文件夹...", string initialPath = "")
-        {
-            using (var dialog = new FolderBrowserDialog())
-            {
-                dialog.Description = dialogTitle;
-                dialog.ShowNewFolderButton = false;
-
-                if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
-                {
-                    dialog.SelectedPath = initialPath;
-                }
-
-                if (dialog.ShowDialog() == DialogResult.OK)
-                {
-                    return dialog.SelectedPath;
-                }
-            }
-            return string.Empty;
-        }
-
-        private string[] SelectImageFiles(string dialogTitle = "请选择图片文件...", string initialPath = "")
-        {
-            using (var dialog = new OpenFileDialog())
-            {
-                dialog.Title = dialogTitle;
-                dialog.Multiselect = true;
-                dialog.Filter = "图片文件|*.jpg;*.jpeg;*.png|所有文件|*.*";
-                dialog.FilterIndex = 1;
-
-                if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
-                {
-                    dialog.InitialDirectory = initialPath;
-                }
-
-                if (dialog.ShowDialog() == DialogResult.OK && dialog.FileNames.Length > 0)
-                {
-                    return dialog.FileNames;
-                }
-            }
-            return null;
+            _presenter.SelectFiles();
         }
 
         #endregion

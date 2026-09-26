@@ -339,10 +339,18 @@ namespace WordTools.Tests
             string addInSource = File.ReadAllText(Path.GetFullPath(addInPath));
 
             Assert.DoesNotContain("Hide();", source);
-            // 窗体只产出输入 DTO 并交给唯一工厂；自建合同即 REQ-001 回归。
-            Assert.Contains("PendingRequest = new InsertPhotosRequestFactory().Create(new InsertPhotosInput", source);
+            // 请求构造点已随 presenter 抽取搬离窗体：窗体只实现视图合同，
+            // 「只产出输入 DTO 并交给唯一工厂」的约束改由 presenter 源钉住（REQ-001 回归不变）。
+            string presenterPath = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "WordTools", "Services", "InsertPhotos", "InsertPhotosPresenter.cs");
+            string presenterSource = File.ReadAllText(Path.GetFullPath(presenterPath));
+
+            Assert.Contains("_view.SetPendingRequest(_requestFactory.Create(", presenterSource);
+            Assert.False(Regex.IsMatch(source, @"new\s+InsertPhotosInput\b"),
+                "窗体不再构造插图输入 DTO；请求组装归 presenter，窗体只保留视图职责。");
             Assert.False(Regex.IsMatch(source, @"new\s+InsertPhotosRequest\b"),
                 "窗体不得自建插图请求合同；唯一构造点是 InsertPhotosRequestFactory（REQ-001）。");
+            Assert.False(Regex.IsMatch(presenterSource, @"new\s+InsertPhotosRequest\b"),
+                "presenter 同样不得自建插图请求合同；唯一构造点是 InsertPhotosRequestFactory（REQ-001）。");
             Assert.Contains("DialogResult = DialogResult.OK;", source);
             Assert.Contains("ExecuteDeferred(pendingRequest);", orchestratorSource);
             Assert.True(

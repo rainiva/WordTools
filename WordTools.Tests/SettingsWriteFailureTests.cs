@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using WordTools.Forms;
+using WordTools.Services;
 using WordTools.Services.Adapters;
 using WordTools.Services.Settings;
 using WordTools.Tests.TestInfrastructure;
@@ -189,12 +190,14 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Form_browse_folder_save_failure_surfaces_notification_without_escaping_handler()
+        public void Browse_folder_save_failure_surfaces_save_failure_without_escaping_handler()
         {
-            // BtnBrowseFolder_Click 选目录后的保存步骤：失败必须经注入 notification port 反馈，
-            // SettingsWriteException 不得逸出事件处理器（窗体对话框无法在无头测试中点击，
-            // 故对提取出的保存步骤接缝做反射调用，行为合同不变）。
-            var notification = new CapturingNotificationService();
+            // 选目录后的保存步骤：失败必须经视图合同的写失败通道反馈，且不得逸出点击处理器。
+            // 真实 Store 链（注册表写失败）而非桩，确保「写失败→SettingsWriteException→通道」全程走生产代码。
+            var view = new FakeInsertPhotosViewPort
+            {
+                FolderToReturn = Path.GetTempPath(),
+            };
             var port = new InMemoryRegistryValueStore
             {
                 WriteFailure = new UnauthorizedAccessException("registry denied"),
@@ -204,20 +207,12 @@ namespace WordTools.Tests
                 new FakeDocStore(),
                 new FakeSessionStore());
 
-            using (var form = new InsertPhotosForm(null, notification, service))
-            {
-                var safeSave = typeof(InsertPhotosForm).GetMethod(
-                    "SaveLastFolderUserDefaultSafe",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                Assert.True(
-                    safeSave != null,
-                    "SaveLastFolderUserDefaultSafe 必须存在：浏览/选文件后的 last-folder 保存失败必须经 notification port 反馈且不得逸出事件处理器");
+            var presenter = new InsertPhotosPresenter(view, service, null);
 
-                var escaped = Record.Exception(() => safeSave.Invoke(form, new object[] { Path.GetTempPath() }));
+            var escaped = Record.Exception(() => presenter.BrowseFolder());
 
-                Assert.Null(escaped);
-                Assert.Contains(notification.Errors, e => e.Message.Contains("registry denied"));
-            }
+            Assert.Null(escaped);
+            Assert.Contains(view.SaveFailures, m => m.Contains("registry denied"));
         }
 
         [Fact]

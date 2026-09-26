@@ -7,6 +7,7 @@ using WordTools.Forms;
 using WordTools.Services;
 using WordTools.Services.Numbering;
 using WordTools.Services.Settings;
+using WordTools.Tests.TestInfrastructure;
 using Xunit;
 
 namespace WordTools.Tests
@@ -255,8 +256,19 @@ namespace WordTools.Tests
         private static InsertPhotosForm CreateForm(out RecordingNotificationService notifications)
         {
             notifications = new RecordingNotificationService();
+            // 三个作用域桩与 presenter 特征测试共用（见 TestInfrastructure），初值保持本类原样：
+            // 用户默认目录/高度非空，会话每行 2 张，文档不覆盖任何键。
             var service = new InsertPhotosSettingsService(
-                new StubUserStore(), new StubDocumentStore(), new StubSessionStore());
+                new StubInsertPhotosUserSettingsStore
+                {
+                    Value = new InsertPhotosUserSettings
+                    {
+                        LastFolderPath = StubFolder,
+                        LastImageHeightCm = "2",
+                    },
+                },
+                new StubInsertPhotosDocumentSettingsStore(),
+                new StubInsertPhotosSessionSettingsStore());
             return new InsertPhotosForm(null, notifications, service);
         }
 
@@ -337,43 +349,6 @@ namespace WordTools.Tests
             {
                 return DialogResult.No;
             }
-        }
-
-        private sealed class StubUserStore : IInsertPhotosUserSettingsStore
-        {
-            private InsertPhotosUserSettings _value = new InsertPhotosUserSettings
-            {
-                LastFolderPath = StubFolder,
-                LastImageHeightCm = "2",
-            };
-
-            public InsertPhotosUserSettings Load() => _value;
-
-            public void Save(InsertPhotosUserSettings value) => _value = value;
-
-            public string LoadLastFolderUserDefault() => StubFolder;
-
-            public void SaveLastFolderUserDefault(string folderPath)
-            {
-            }
-        }
-
-        private sealed class StubDocumentStore : IInsertPhotosDocumentSettingsStore
-        {
-            public InsertPhotosDocumentSettings Load(object document) => new InsertPhotosDocumentSettings();
-
-            public void Save(object document, InsertPhotosDocumentSettings value)
-            {
-            }
-        }
-
-        private sealed class StubSessionStore : IInsertPhotosSessionSettingsStore
-        {
-            private InsertPhotosSessionSettings _value = new InsertPhotosSessionSettings { ImagesPerRow = 2 };
-
-            public InsertPhotosSessionSettings Load() => _value;
-
-            public void Save(InsertPhotosSessionSettings value) => _value = value;
         }
     }
 }

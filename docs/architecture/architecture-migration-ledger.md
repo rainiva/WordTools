@@ -236,6 +236,9 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
 
 ## V2 Task 8 唯一插图请求合同与工厂落地记录（2026-09-25，REQ-001，INV-ENTRY/SOURCE/OWNER/DEPENDENCY/RATCHET）
 
+> **提交记录**：本波以单一提交 `a351cdb refactor(insert): centralize request construction` 落地
+> （基线 `01785b7`，19 文件 / +971 / −79；`.superpowers/`、`.vscode/` 为 scratch，未纳入）。两轮评审均 Approved 后才提交，未 push。
+
 ### 收敛内容
 
 - 合同迁出窗体层：`WordTools/Forms/InsertPhotosRequest.cs` → `WordTools/Services/InsertPhotos/InsertPhotosRequest.cs`
@@ -400,5 +403,133 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
   （= 修复前 634 + Important-1 新增的 8 条 UI 入口等价用例）；定向 `Architecture|InsertPhotos` filter **113 通过 / 10 跳过 / 123 总计**，
   且不再挂死。构建 0 警告（`xUnit2013` 已按建议改 `Assert.Single`）。
 - 真 Word 档的「串行 + 单一 MSBuild 口径」两条约束尚未进入任何自动门禁，目前只以本台账文本存在；Task 14 需把它们落成可执行检查。
+
+## V2 Task 9 插图窗体降为视图适配器落地记录（2026-09-26，INV-ENTRY/SOURCE/OWNER/DEPENDENCY/TEST-HEADLESS/RATCHET）
+
+> **状态**：实现与验证完成，**未提交**（提交需再次授权）。基线 `a351cdb`。
+> 本波同时带上一处未提交文档增量：本台账第 237 行起的「Task 8 提交记录」3 行（评审轮之后写入，随本波一并提交，非本波产物）。
+
+### 所有权转移（连续缩减，无文件搬家）
+
+- 新增 `Services/InsertPhotos/Presentation/InsertPhotosFormState.cs`（状态 DTO + `InsertPhotosDescriptionSource` /
+  `InsertPhotosValidationTarget` 两个视图意图枚举；`FromSnapshot` 内收敛「目录不存在即丢弃」与描述来源唯一优先级链）。
+- 新增 `Services/InsertPhotos/Presentation/IInsertPhotosViewPort.cs`（应用层定义、窗体实现的窄合同）。
+- 新增 `Services/InsertPhotos/InsertPhotosPresenter.cs`（加载投影、校验、选择结果解释、保存编排、请求委派、自动化 preset）。
+- `Forms/InsertPhotosForm.cs` 三个 Click 处理器降为一行委派；`LoadConfiguration`/`SaveConfiguration` 区整体替换为
+  `#region View port`（私有 `CaptureState()`/`Render()` + 9 个显式接口实现，`PickFolder`/`PickImageFiles` 承载模态对话框）。
+- 删除窗体侧旧逻辑：`ApplyExistingNativeNumberingDefaults`、`ApplyAutomationFormPreset`、`SaveLastFolderUserDefaultSafe`、
+  `SelectFolder`、`SelectImageFiles`。行数 **1391 → 1187（−204）**，棘轮同步下调。
+- 三处 csproj 登记（生产与测试工程都逐文件包含生产源码，缺登记即测试侧 CS0246）。
+
+### 两项既有登记待办在本波闭合
+
+- 上波 Minor「窗体两段重复控件读取」：收敛为单一私有 `CaptureState()`，自动化 peek 快照由它投影，键与值不变。
+- 上波 Minor-② 「窗体二次编号归一化」**部分**闭合：加载期那一次（`ApplyExistingNativeNumberingDefaults` 读表格默认值再回写单选）
+  已随窗体降级消失，presenter 原样传递 `NumberPosition`/`NumberAlignment`，归一唯一点回到工厂内的 `NumberingOptionsPolicy`；
+  由 `Non_native_numbering_keeps_the_number_after_the_description` 钉住「非原生 + 编号在描述后」必须原样进合同
+  （否则该判据会被静默抹平）。**仍保留** `UpdateAutoNumberingState()` 里的 `ApplyNativeNumberingConstraints()`：
+  它只做 Enabled/ForeColor 与「原生时强制勾选编号在描述前」的控件视觉反馈，委托同一 policy，非第二真源；
+  是否连视觉反馈一并移入 presenter 属 Task 10 生命周期收敛时裁决（本波不擅自扩大窗体职责搬迁）。
+- cm→pt 换算双实现（Task 8 第 2 轮 Minor-②）**未处理**，仍归 Task 10。
+
+### Task 10 收口清单（截至本波登记，Task 10 开工时按此核对，勿散落在各波记录里）
+
+1. `InsertPhotosRequest` 不可变化（当前 `{ get; set; }` 全开放，工厂产出后任何人可改）。
+2. `BatchInsertSourceMode` 与 `InsertPhotosRequestMode` 是否合并的裁决（当前两个平行枚举，语义不同、禁止互解）。
+3. `automation/dotnet/*` 三处 `Activator.CreateInstance(requestType)` 绕过工厂 → 改为反射调用
+   `InsertPhotosRequestFactory`，使「唯一构造点」棘轮对自动化入口同样成立。
+4. cm→pt 双实现收口（`InsertPhotosAutomationRequestBuilder.CmToPoints = 28.35f` vs
+   `ImageService.ValidateAndConvertHeight`）与工厂测试硬编码 `4f * 28.35f`；三入口等价性目前不比较 `MinHeight`。
+5. `InsertPhotosOrchestrator` 那 1 处 Services→Forms 依赖的归属（`NonAdapterServicesFormsDepCeiling = 1` 的唯一在案者）。
+6. `InsertPhotosForm.UpdateAutoNumberingState()` 内 `ApplyNativeNumberingConstraints()` 视觉反馈的归属。
+7. `InsertPhotosForm.ImagesPerRow_ValueChanged` 直读控件写会话设置、写失败仅 `Debug.WriteLine`（本波评审 Important-2）。
+8. 自动化 peek 快照（`CaptureAutomationPeekSnapshot`）外迁候选——布局之外唯一仍留在窗体的投影职责（本波 Minor-2）。
+9. 可测性缺陷：进程全局物理键盘态充当取消信号 → `ICancellationSignal` 注入改造（见本台账前文第 311 行）。
+
+
+### 合同相对计划 §5.2 示例的偏离（9 成员 vs 4 成员）
+
+`ShowValidationError` 增 `InsertPhotosValidationTarget focusTarget`（校验失败必须移光标，聚焦目标是视图知识）；
+新增 `PickFolder`/`PickImageFiles`（模态对话框属视图，取消必须对 presenter 可观察）；
+新增 `AcceptAndClose`（`DialogResult` 是 WinForms 专属，不得外泄给 presenter）；
+新增 `ShowSaveFailure`（写失败与校验失败是两条不同通道，混用会让「保存失败却显示校验文案」通过）。
+理由同步写入该合同的 XML 注释。
+
+### 搬迁暴露的两处弱断言已改写为行为断言（未为迁就旧断言而动生产代码）
+
+- `Tests.cs` 的请求构造检查原钉在窗体源字符串上：改钉 presenter 源含 `_view.SetPendingRequest(_requestFactory.Create(`，
+  并新增窗体源 `new InsertPhotosInput` / `new InsertPhotosRequest` 双零命中 + presenter 源 `new InsertPhotosRequest` 零命中。
+- `SettingsWriteFailureTests` 的浏览目录写失败用例原靠反射调用窗体私有 `SaveLastFolderUserDefaultSafe`（方法已随搬迁消失）：
+  改为驱动 `presenter.BrowseFolder()`，底层仍是真实注册表链（`InMemoryRegistryValueStore{WriteFailure=UnauthorizedAccessException}`），
+  断言「无异常逸出 + `view.SaveFailures` 含 registry denied」。窗体级通知通道由
+  `Form_surfaces_save_failure_through_injected_notification_without_messagebox`（反射 `Control.OnClick` 打真实按钮）继续覆盖。
+
+### 证据
+
+- committed-RED：新 API 缺失导致 5 个类型 CS0246（先失败后实现）。
+- 计划命令 `--filter "FullyQualifiedName~InsertPhotosPresenter|FullyQualifiedName~Architecture"` → **41 通过 / 0 失败**。
+- 扩含写失败三项的同族 filter → **50 通过 / 0 失败 / 0 跳过**。
+- 全量 xUnit → **失败 0，通过 652，已跳过 16，总计 668**（跳过集合与前后波次恒为 16，仍全是门控豁免项）。
+- `MSBuild.exe WordTools.sln /t:Rebuild /p:Configuration=Release` → **EXIT=0，warning 计数 0**。
+- 变异检验（单变异保证可归因）：把 `SaveLastFolderUserDefaultSafe` 的 catch 体改为只写 Debug 日志 →
+  恰好 1 条红（改写后的浏览用例），恢复后全绿。绕过工厂的形态由源码字符串断言按构造拦截，未额外跑变异。
+- 工具链事实（新登记，归 Task 14「单一 MSBuild 口径」）：本机 `dotnet build -c Release` 无法解析 Office interop
+  引用（MSB3245 → 203 个 CS0246/CS0234，全在未触碰文件），`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe`
+  因编译器版本过旧（C# 5）报 CS1519/CS1518。权威 Release 闸门只有 `D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe`。
+  两者失败均与本波改动无关，属基线工具链歧义。
+
+##BLOCK_CLEAR## 预算冲突（2026-09-26 用户裁决 = 方案 A）：计划 §5 原要求 `InsertPhotosForm.cs` ≤ 550，
+真实抽取后的实测地板值为 **1187**，按 region 构成为「前置 1–349（字段与 DPI 常量 51、`S()`/ctor 25、
+自动化 peek 投影 53、`InitializeComponent` 48、`OnLoad` 26、行收放 machinery 120）+ `#region Layout` 551 +
+`#region View port` 168 + `#region Events` 114」，即**单是 Layout 区（551）就超过整文件预算 550**，
+「≤550」与「布局留在视图文件」在当前单文件计数口径下互斥。
+裁决内容：撤销 ≤550 硬数字，Task 9 验收判据改为「窗体只剩布局/控件同步/事件转发（职责达标）+ Services 不依赖 Forms
+（依赖方向达标）+ 窗体旧逻辑物理删除（所有权达标）+ 地板值 1187 棘轮只可再降」；与基线 §4 预算执行规则
+「LOC 只是报警器，最终验收以所有权、依赖方向和旧路径删除为准」一致。
+被否决的选项 B（把布局外迁到 partial/Builder 并改单文件计数口径）登记为后续可选优化，其前置条件是
+`InsertPhotosFormLayoutTests`（9 条门控 skip）先补成默认可跑的布局回归覆盖，否则属在低覆盖区做批量重构。
+本波未拆文件、未放宽任何判据、未削减断言。
+
+### 第 1 轮合并评审发现与处置（2026-09-26，Spec ✅ / Approved / Critical 0 / Important 2 / Minor 7）
+
+评审员独立复现了本波全部关键读数（1187 地板值与三个 region 的构成、16 条 skip 全为门控豁免、
+被删旧方法名 `git grep` 零命中），并自行施加 2 枚单变异（删除 `ShowSaveFailure` 上报 → 恰好 2 条红；
+改动「请选择文件夹！」文案 → 恰好 1 条红），事后按 md5 逐字节恢复、零残留。
+
+- **Important-1（已修，committed-RED → GREEN）SelectedFiles 入口载荷漂移**：迁移后 `BuildInput` 用
+  `state.Include*` 填充全部入口，使 SelectedFiles 请求的目录范围标志由基线的 false 漂成 true。
+  基线证据：`git show a351cdb:WordTools/Forms/InsertPhotosForm.cs` 第 1253–1268 行的 SelectedFiles
+  输入对象根本不含这两个成员（留默认即 false）。修法：`BuildInput` 增
+  `includeRootImages`/`includeSubFolderImages` 两形参，Folder 入口传界面勾选、SelectedFiles 入口传
+  `false, false`，保持载荷逐字节等价；未「顺手统一」两个入口的差异。
+  RED 实测「失败 1 / 通过 25」（`Assert.False(request.IncludeRootImages)` Expected False, Actual True）。
+- **Important-2（登记，本波不改行为）**：`InsertPhotosForm.ImagesPerRow_ValueChanged`（窗体 548–558 行）
+  仍直读控件写会话设置，且写失败只 `Debug.WriteLine`（用户侧静默）。改它属行为变更，会与本波
+  「纯搬迁、零行为漂移」的验收判据混淆归因，故与 `UpdateAutoNumberingState()` 的视觉反馈一并归 **Task 10**
+  生命周期收敛时裁决。本波只改掉失真的注释：`CaptureState()` 上方不再声称「设置保存从这里取状态」，
+  改为「校验、设置保存与请求构造的状态一律由 presenter 经端口向这里取，窗体只剩自动化 peek 直接调用」。
+- **Minor-1（已修）死接缝**：删除 presenter 的 `ApplyAutomationPreset`（生产零调用，预设投影已在
+  `Initialize()` 内由门闩完成）。
+- **Minor-2/3/4/5/7（登记，不动代码）**：① 自动化 peek 快照是布局之外唯一仍留在窗体的投影职责，外迁候选；
+  ② 可加「presenter 源不含 `NumberingOptionsPolicy`」零命中断言以钉死归一唯一点；③ `FakeInsertPhotosViewPort`
+  未记录 `PickImageFiles` 的 `initialPath`，该参数暂无断言；④ `BrowseFolder` 的异常面比另外两个入口窄；
+  ⑤ `InsertPhotosForm.cs` 的 `using System.Linq` 为基线既有孤儿引用，归 Task 14 静态检查。
+- **Minor-6**：两处测试改写（`Tests.cs` 源码字符串断言、`SettingsWriteFailureTests` 浏览用例）经评审确认为增强，无需动作。
+- **一次棘轮自触发的处置（记为判别力证据）**：注释改写一度把窗体推到 1188/1189 行，
+  `God_module_line_count_does_not_exceed_frozen_ceiling(Forms/InsertPhotosForm.cs, 1187)` 立刻变红。
+  未上调 ceiling，而是压缩注释回到 1187，地板值棘轮方向保持不变。
+
+修复轮复跑证据（实测）：presenter 定向 **26 通过 / 0 失败**；`InsertPhotosPresenter|Architecture`
+**41 通过 / 0 失败**；扩含 `SettingsWriteFailure|InsertPhotosUiEntryEquivalence` **58 通过 / 0 失败**；
+全量 xUnit **652 通过 / 0 失败 / 16 跳过 / 668 总计**；`MSBuild.exe WordTools.sln /t:Rebuild /p:Configuration=Release`
+**EXIT=0，error 0，warning 0**；编码审计 **16 个改动文件全部 UTF-8 无 BOM、replacement 0、疑似乱码 0**；
+`automation/` 无界面档 **474 passed / 65 deselected（exit 0）**、无界面 integration 档 **39 passed / 1 skipped /
+499 deselected（exit 0，两档串行运行）**。
+
+**未验证项（显式披露，非实测通过）**：`ui_integration` 档与真 Word 插入/注册/卸载档本波未运行——改动面为窗体/presenter/
+测试与文档，未触碰 installer 与自动化脚本；真实插入路径的行为等价性仍只有 Task 8 之前的真机证据 + 本波
+headless 合同证据支撑，最终 ACCEPTED 归 **Task 15**（需再次授权）。
+
+
 
 

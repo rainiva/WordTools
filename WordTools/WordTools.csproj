@@ -117,6 +117,9 @@
     <Compile Include="Services\InsertPhotos\InsertPhotosInput.cs" />
     <Compile Include="Services\InsertPhotos\InsertPhotosRequest.cs" />
     <Compile Include="Services\InsertPhotos\InsertPhotosRequestFactory.cs" />
+    <Compile Include="Services\InsertPhotos\InsertPhotosPresenter.cs" />
+    <Compile Include="Services\InsertPhotos\Presentation\InsertPhotosFormState.cs" />
+    <Compile Include="Services\InsertPhotos\Presentation\IInsertPhotosViewPort.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertFailureKind.cs" />
