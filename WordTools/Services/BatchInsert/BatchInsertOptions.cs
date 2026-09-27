@@ -61,6 +61,9 @@ namespace WordTools.Services
 
         public bool NeedAutoNumbering { get; }
 
+        /// <summary>起始编号是否需要读表计算：自动编号已开启且光标不在表格首行（首行没有上一行可扫）。普通模式与接续模式共用此判据。</summary>
+        public bool RequiresStartNumberScan(int targetRowIndex) => NeedAutoNumbering && targetRowIndex > 1;
+
         public bool UseNativeNumbering { get; }
 
         public int NumberAlignment { get; }

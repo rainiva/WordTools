@@ -165,7 +165,7 @@
 
 **产出：** 当前分支、HEAD、工作树、编译输入、CodeGraph 状态、测试快照，以及“配置波次”和“编号波次”的精确文件归属。Task 0 不修改生产代码，不尝试把共享依赖拆成不可构建的小提交。
 
-- [ ] **步骤 1：记录实时现场**
+- [x] **步骤 1：记录实时现场**
 
 ```powershell
 git status --short
@@ -175,15 +175,15 @@ codegraph explore "current WordTools entry authority writer and god module topol
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter FullyQualifiedName~Architecture
 ```
 
-- [ ] **步骤 2：从两个 `.csproj` 建立真实编译输入清单**
+- [x] **步骤 2：从两个 `.csproj` 建立真实编译输入清单**
 
 配置波次必须包含全部 `Services/Settings/*`、`WordToolsRuntime`、五个生产调用方、`ConfigService` 删除、替代测试及对应项目项；编号波次必须包含 `NumberingOptionsPolicy`、所有生产调用方、旧 policy 删除、替代测试及对应项目项。
 
-- [ ] **步骤 3：记录而不美化冲突证据**
+- [x] **步骤 3：记录而不美化冲突证据**
 
 把当前受限环境 HKCU 失败、真实环境 flaky、3 个结构 Skip、Form 预算违规和至少 5 个注册 writer 写入基线；历史“555 通过”只保留为历史记录。
 
-- [ ] **步骤 4：提交文档基线**
+- [x] **步骤 4：提交文档基线**
 
 ```powershell
 git add docs/architecture/wordtools-governance-baseline.md docs/architecture/architecture-migration-ledger.md docs/superpowers/plans/2026-09-25-architecture-convergence-remediation-v2.md
@@ -224,7 +224,7 @@ git commit -m "docs(architecture): refresh convergence execution baseline"
 
 **产出：** 配置迁移形成一个可独立构建的提交；默认测试不写生产 HKCU、不显示插件 UI；写失败不伪报成功；日志只有一个有效状态投影；`ConfigService` 物理删除。
 
-- [ ] **步骤 1：先写四组 RED 合同**
+- [x] **步骤 1：先写四组 RED 合同**
 
 ```csharp
 [Fact]
@@ -252,7 +252,7 @@ public void Effective_logging_state_disables_benchmark_when_detailed_is_false()
 
 另两组合同：默认 registry store 测试只使用内存端口；RibbonAux E2E 能恢复“键原本不存在、原始类型、原始值”，而不是一律恢复为布尔 False。
 
-- [ ] **步骤 2：建立可注入注册表端口**
+- [x] **步骤 2：建立可注入注册表端口**
 
 ```csharp
 internal interface IRegistryValueStore
@@ -271,7 +271,7 @@ internal sealed class RegistryValueSnapshot
 
 单元测试使用内存实现；显式 HKCU 集成测试使用 `Software\WordTools\Tests\<run-id>`。RibbonAux 必须在 `finally` 中按 snapshot 精确恢复：原键不存在则删除，存在则恢复原值与原类型。
 
-- [ ] **步骤 3：让写失败进入用例结果**
+- [x] **步骤 3：让写失败进入用例结果**
 
 ```csharp
 public sealed class SettingsWriteException : Exception
@@ -289,7 +289,7 @@ public sealed class SettingsWriteException : Exception
 
 所有 writer 禁止捕获后只写 Debug；`SaveEffective` 只在真实成功后递增计数。Form 必须检查 `InsertPhotosSaveResult.Ok` 并通过注入的 notification port 返回错误；自动化/测试路径使用无界面 notification fake。
 
-- [ ] **步骤 4：统一日志有效投影**
+- [x] **步骤 4：统一日志有效投影**
 
 ```csharp
 public LoggingOptionsState GetEffectiveState()
@@ -303,11 +303,11 @@ public LoggingOptionsState GetEffectiveState()
 
 Ribbon pressed 状态、自动化 JSON、详细日志和 benchmark 写入均使用该投影；原始 `Load()` 仅限迁移诊断。
 
-- [ ] **步骤 5：降低 Form 而不是提高预算**
+- [x] **步骤 5：降低 Form 而不是提高预算**
 
 `InsertPhotosSettingsCommandMapper` 接收纯 state 并生成保存命令；从 Form 删除命令字段映射，使编译输入行数 `<=1391`。不得把 ceiling 提高到 1395，也不得用删除 ConfigService 抵消 Form 增长。
 
-- [ ] **步骤 6：验证整个配置波次**
+- [x] **步骤 6：验证整个配置波次**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~InsertPhotosSettings|FullyQualifiedName~Logging|FullyQualifiedName~Registry|FullyQualifiedName~Architecture"
@@ -317,7 +317,7 @@ rg -n "ConfigService" WordTools WordTools.Tests
 
 预期：默认测试不要求 HKCU 权限、不弹 UI；生产源码无 `ConfigService`；Release 构建通过；配置相关结构测试执行且通过。
 
-- [ ] **步骤 7：提交完整、可构建的配置波次**
+- [x] **步骤 7：提交完整、可构建的配置波次**
 
 ```powershell
 git add WordTools/Services/Settings WordTools/WordToolsRuntime.cs WordTools/Forms/InsertPhotosForm.cs WordTools/RibbonController.cs WordTools/ThisAddIn.cs WordTools/Services/InsertionResultPresenter.cs WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs WordTools/Services/ConfigService.cs WordTools.Tests/ConfigServiceImagesPerRowTests.cs WordTools.Tests/ConfigServiceNativeNumberingTests.cs WordTools.Tests/ConfigServiceRemoveFilenameNumberPrefixTests.cs WordTools.Tests/InsertPhotosSessionSettingsStoreTests.cs WordTools.Tests/InsertPhotosSettingsContractTests.cs WordTools.Tests/InsertPhotosSettingsResolverTests.cs WordTools.Tests/LoggingSettingsServiceTests.cs WordTools.Tests/RegistryInsertPhotosSettingsStoreTests.cs WordTools.Tests/SettingsWriteFailureTests.cs automation/dotnet/RibbonAuxE2E/LoggingRegistryReader.cs docs/architecture
@@ -341,11 +341,11 @@ git commit -m "refactor(settings): establish truthful isolated authorities"
 **接口：**
 - 产出：`NumberingOptionsPolicy.Normalize(bool useNative, int alignment, int position)` 为唯一决策。
 
-- [ ] **步骤 1：补齐入口等价测试**
+- [x] **步骤 1：补齐入口等价测试**
 
 同一输入必须在 UI state、automation builder、`BatchInsertOptions.Create` 得到完全相同的 alignment/position/normalization 标记；覆盖范围越界和 `native => before-description`。
 
-- [ ] **步骤 2：验证旧策略物理删除**
+- [x] **步骤 2：验证旧策略物理删除**
 
 ```powershell
 rg -n "NativeNumberingPolicy" WordTools WordTools.Tests
@@ -354,7 +354,7 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQ
 
 预期：生产代码零旧策略引用；结构测试 NUM-OPT 为执行态且通过。
 
-- [ ] **步骤 3：独立提交编号策略波次**
+- [x] **步骤 3：独立提交编号策略波次**
 
 ```powershell
 git add WordTools/Services/Numbering/NumberingOptionsPolicy.cs WordTools/Services/BatchInsert/BatchInsertOptions.cs WordTools/Services/InsertPhotosNumberingUiState.cs WordTools/Services/InsertPhotosAutomationRequestBuilder.cs WordTools/Services/BatchInsert/BatchInsertExecutorHelpers.cs WordTools.Tests/NumberingOptionsPolicyTests.cs WordTools.Tests/BatchInsertOptionsTests.cs WordTools.Tests/TableNumberingNativeWriteTests.cs
@@ -379,7 +379,7 @@ git commit -m "refactor(numbering): centralize option normalization"
 
 **产出：** 默认自动化只走 COM/headless 方法；任何 MessageBox、Form、进度窗或风险确认调用立即令测试失败。R02 About 等必须显示 UI 的案例移入显式 UI 分组，不进入默认命令。
 
-- [ ] **步骤 1：提供抛错 UI 适配器**
+- [x] **步骤 1：提供抛错 UI 适配器**
 
 ```csharp
 internal sealed class ThrowingNotificationService : INotificationService
@@ -414,11 +414,11 @@ internal sealed class PluginUiFactAttribute : FactAttribute
 
 `BatchInsertRiskConfirmationDialogLayoutTests` 与 `InsertPhotosFormLayoutTests` 中显示真实窗体的用例改用 `[PluginUiFact]`；不显示窗体的纯状态/测量断言继续作为默认测试执行。
 
-- [ ] **步骤 2：把 UI 案例与默认自动化分开**
+- [x] **步骤 2：把 UI 案例与默认自动化分开**
 
 默认 RibbonAux 命令只运行 R01 等 COM/headless 案例；R02 About 从 `RIBBON_STANDARD` 移出并归入现有 `ui_integration` 标记，使用 `--include-ui` 或独立命令，且执行前输出“将显示 Word/插件窗口”。禁止新增与现有 marker 重复的 `real_ui` 标记。
 
-- [ ] **步骤 3：验证默认命令无 UI 并提交**
+- [x] **步骤 3：验证默认命令无 UI 并提交**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter FullyQualifiedName~NoUnexpectedPluginUiTests
@@ -438,11 +438,11 @@ git commit -m "test(automation): keep default validation headless"
 **接口：**
 - 产出：纯 `RegistrationPlan`，字段固定为 `Operation`、`Host`、`Bitness`、`RegAsmPath`、`DllPath`、`RegistryPath`、`Values`。
 
-- [ ] **步骤 1：锁定至少五个入口的当前计划差异**
+- [x] **步骤 1：锁定至少五个入口的当前计划差异**
 
 测试扫描整个仓库的真实脚本输入，而不是固定四文件白名单。至少覆盖 `Setup.iss`、`RegisterPlugin.ps1`、`RegisterPlugin.bat`、`Installer.Core.ps1`、`automation/scripts/register-release-noninteractive.ps1`，比较 Word x86/x64 的 ProgID、FriendlyName、Description、LoadBehavior、CommandLineSafe、RegAsm 参数、卸载目标；现有中文/英文元数据差异应作为 RED 证据。
 
-- [ ] **步骤 2：运行特征测试确认 RED**
+- [x] **步骤 2：运行特征测试确认 RED**
 
 ```powershell
 python -m pytest automation/tests/test_registration_contract.py -q
@@ -450,7 +450,7 @@ python -m pytest automation/tests/test_registration_contract.py -q
 
 预期：至少因 FriendlyName/Description 或入口计划结构不一致失败。
 
-- [ ] **步骤 3：提交纯特征测试**
+- [x] **步骤 3：提交纯特征测试**
 
 ```powershell
 git add automation/tests/test_registration_contract.py installer/Registration/Registration.Contract.ps1 docs/architecture
@@ -476,7 +476,7 @@ git commit -m "test(installer): characterize registration entrypoints"
 - 产出：`New-WordToolsRegistrationPlan` 为纯函数。
 - 产出：`Invoke-WordToolsRegistrationPlan` 是唯一允许调用 RegAsm/写 Office Addins 的函数。
 
-- [ ] **步骤 1：实现唯一元数据和计划函数**
+- [x] **步骤 1：实现唯一元数据和计划函数**
 
 ```powershell
 function New-WordToolsRegistrationPlan {
@@ -492,7 +492,7 @@ function New-WordToolsRegistrationPlan {
 
 元数据只在 `Registration.Metadata.ps1` 定义一次，所有入口只传 Operation/Host/Bitness/DllPath。
 
-- [ ] **步骤 2：实现唯一执行函数**
+- [x] **步骤 2：实现唯一执行函数**
 
 ```powershell
 function Invoke-WordToolsRegistrationPlan {
@@ -503,7 +503,7 @@ function Invoke-WordToolsRegistrationPlan {
 
 执行结果必须包含每个 RegAsm/注册表步骤的成功、失败和回滚状态；不允许捕获后返回伪成功。
 
-- [ ] **步骤 3：提供所有入口都能调用的稳定 CLI 适配器**
+- [x] **步骤 3：提供所有入口都能调用的稳定 CLI 适配器**
 
 ```powershell
 param(
@@ -517,11 +517,11 @@ param(
 
 `Invoke-WordToolsRegistration.ps1` 只加载 Metadata/Plan/Execution 并调用唯一执行函数。`Setup.iss` 必须把 Registration 脚本作为安装资源打包，并用显式 `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ...` 调用该 CLI；安装与卸载参数都进入同一计划器。
 
-- [ ] **步骤 4：把全部旧入口降为纯参数适配器并删除旧函数**
+- [x] **步骤 4：把全部旧入口降为纯参数适配器并删除旧函数**
 
 删除五个已知入口及全仓扫描发现的其它入口中的 `RegAsm.exe`、`reg add`、`New-ItemProperty`、Office Addins 写入逻辑；`Installer.Core.ps1` 删除 `Invoke-RegAsm32/64` 和注册表写函数的旧实现。automation 注册脚本只负责定位 release DLL 和传参，不得保留自己的写逻辑。
 
-- [ ] **步骤 5：把结构测试改为全仓扫描并启用 REG-001**
+- [x] **步骤 5：把结构测试改为全仓扫描并启用 REG-001**
 
 扫描集合必须来自仓库脚本文件清单，排除 `bin/obj/.git` 和文档，不得再使用固定 `entryFiles` 数组；唯一允许项是 `installer/Registration/Registration.Execution.ps1`。
 
@@ -532,7 +532,7 @@ python -m pytest automation/tests/test_registration_contract.py -q
 
 预期：注册写入入口=1，REG-001 不再 Skip。
 
-- [ ] **步骤 6：提交注册收敛**
+- [x] **步骤 6：提交注册收敛**
 
 ```powershell
 git add installer/Registration Setup.iss RegisterPlugin.ps1 RegisterPlugin.bat Installer.Core.ps1 automation/scripts/register-release-noninteractive.ps1 automation/tests WordTools.Tests/Architecture docs/architecture
@@ -553,11 +553,11 @@ git commit -m "refactor(installer): centralize registration execution"
 - 产出：纯输入 `IReadOnlyList<NumberingRefreshRowSnapshot>`，复用现有 cell/row snapshot，不新增同义快照模型。
 - 产出：唯一输出 `NumberingRefreshPlan`，操作只能是 `Clear`、`WriteText`、`WriteNative`、`Skip`、`Failure`。
 
-- [ ] **步骤 1：建立覆盖矩阵**
+- [x] **步骤 1：建立覆盖矩阵**
 
 覆盖：纯文本编号、原生列表、SEQ 域、图片行、描述行、孤立编号、合并单元格、缺列、从光标刷新、取消、COM 读取失败。
 
-- [ ] **步骤 2：写逐操作序列断言**
+- [x] **步骤 2：写逐操作序列断言**
 
 ```csharp
 internal enum NumberingOperationKind
@@ -585,7 +585,7 @@ Assert.Collection(plan.Operations,
 
 禁止只断言最终计数；每个案例必须固定目标行列、操作类型和失败策略。
 
-- [ ] **步骤 3：运行当前三路径并记录不一致**
+- [x] **步骤 3：运行当前三路径并记录不一致**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter FullyQualifiedName~NumberingRefreshEquivalenceTests
@@ -593,7 +593,7 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter FullyQu
 
 预期：旧路径不一致必须以明确失败案例保留，不得通过放宽断言隐藏。
 
-- [ ] **步骤 4：提交特征集**
+- [x] **步骤 4：提交特征集**
 
 ```powershell
 git add WordTools.Tests/NumberingRefreshEquivalenceTests.cs WordTools.Tests/Fixtures/NumberingRefreshCases.cs WordTools/Services/Numbering/NumberingRefreshPlanner.cs
@@ -617,11 +617,11 @@ git commit -m "test(numbering): lock refresh operation semantics"
 - `NumberingRefreshUseCase.Execute(NumberingRefreshCommand): NumberingOperationResult`。
 - Reader 只读取 COM；Planner 只做纯决策；Executor 只执行计划。
 
-- [ ] **步骤 1：先接入 planner 路径但保留旧执行适配器**
+- [x] **步骤 1：先接入 planner 路径但保留旧执行适配器**
 
 所有 Ribbon/自动化入口先进入 `NumberingRefreshUseCase`；临时适配器必须登记删除条件，禁止增加第四条语义。
 
-- [ ] **步骤 2：实现快照读取与计划执行**
+- [x] **步骤 2：实现快照读取与计划执行**
 
 ```csharp
 internal sealed class NumberingRefreshCommand
@@ -644,11 +644,11 @@ internal sealed class NumberingRefreshUseCase
 }
 ```
 
-- [ ] **步骤 3：迁移全部调用方并删除 pipeline**
+- [x] **步骤 3：迁移全部调用方并删除 pipeline**
 
 删除 Regex 快速路径、InlineShapes 回退路径、pipeline 文件和 csproj 项；不得保留死代码作保险。
 
-- [ ] **步骤 4：启用 NUM-REF 最终测试**
+- [x] **步骤 4：启用 NUM-REF 最终测试**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~NumberingRefresh|FullyQualifiedName~Architecture"
@@ -656,7 +656,7 @@ dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQ
 
 预期：语义路径=1，pipeline 文件不存在，NUM-REF 不再 Skip。
 
-- [ ] **步骤 5：提交编号刷新收敛**
+- [x] **步骤 5：提交编号刷新收敛**
 
 ```powershell
 git add WordTools/Services/Numbering WordTools/Services/NumberingRefreshService.cs WordTools/Services/TableNumberingService.cs WordTools/WordTools.csproj WordTools.Tests docs/architecture
@@ -681,11 +681,11 @@ git commit -m "refactor(numbering): execute one refresh plan"
 - 产出：唯一 `Create(InsertPhotosInput): InsertPhotosRequest`；模式差异由 `InsertPhotosInput.Mode` 表达，不再提供两个可独立解释规则的 factory 方法。
 - 禁止：非 Adapter service 依赖 `WordTools.Forms`。
 
-- [ ] **步骤 1：写三入口等价测试**
+- [x] **步骤 1：写三入口等价测试**
 
 同一 `InsertPhotosInput` 经文件夹 UI、选文件 UI、自动化适配后必须生成等价请求；覆盖描述模式、目录范围、编号归一和每行图片数。
 
-- [ ] **步骤 2：移动合同并实现唯一工厂**
+- [x] **步骤 2：移动合同并实现唯一工厂**
 
 ```csharp
 internal sealed class InsertPhotosInput
@@ -738,11 +738,11 @@ internal sealed class InsertPhotosRequestFactory
 }
 ```
 
-- [ ] **步骤 3：迁移三个构造点并删除 Forms 反向依赖**
+- [x] **步骤 3：迁移三个构造点并删除 Forms 反向依赖**
 
 Form 与自动化 builder 只产生输入 DTO；Orchestrator 只接收服务层合同。删除所有 factory 外的 `new InsertPhotosRequest`。
 
-- [ ] **步骤 4：启用 REQ-001 最终测试并提交**
+- [x] **步骤 4：启用 REQ-001 最终测试并提交**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~InsertPhotosRequestFactory|FullyQualifiedName~Architecture"
@@ -802,6 +802,8 @@ git add WordTools/Forms WordTools/Services/InsertPhotos WordTools.Tests docs/arc
 git commit -m "refactor(ui): reduce insert form to a view adapter"
 ```
 
+提交完成：**41fbd7a**（16 文件 +1520/−431，基线 a351cdb，用户授权单一提交，未 push）。
+
 ### Task 10：统一普通插入与续插运行生命周期
 
 **文件：**
@@ -816,11 +818,17 @@ git commit -m "refactor(ui): reduce insert form to a view adapter"
 - 共同生命周期固定为：resolve → prepare → risk → recovery scope → progress → execute mode → result → audit → cleanup。
 - mode executor 只实现 normal/continuation 的差异步骤。
 
-- [ ] **步骤 1：写生命周期顺序测试**
+- [x] **步骤 1：写生命周期顺序测试**
 
 使用 recording fakes 断言成功、取消、预检失败、执行异常、回滚失败五类序列；风险确认、审计和 cleanup 每次最多出现一次。
 
-- [ ] **步骤 2：实现唯一 session**
+实测（2026-09-26）：新建 `WordTools.Tests/BatchInsertRunSessionTests.cs`（步骤 1 首写 **23** 用例，recording fakes 断言
+成功 / 取消 / 预检失败 / 执行异常 / 回滚失败五类序列，且风险确认、审计、cleanup 每次最多一次）。
+用例数随评审轮次增长（第 5 轮评审 M-7 跨文档口径更正）：收口 **38** → 第 4 轮 **39** → 第 5 轮 C-1 修复后 **40**，
+逐轮读数以治理台账「V2 Task 10」段为准。
+committed-RED 成立：新 API 缺失导致 CS0246，先失败后实现。
+
+- [x] **步骤 2：实现唯一 session**
 
 ```csharp
 internal sealed class BatchInsertRunResult
@@ -846,13 +854,31 @@ internal BatchInsertRunResult Run(BatchInsertRequest request, BatchInsertTarget 
 }
 ```
 
-- [ ] **步骤 3：删除 coordinator 中重复生命周期**
+实施偏离（已写入台账「偏离计划的决定」）：① 示例的 `using (var recovery = ...)` 无法区分
+`TryComplete`（决定回滚与否，在结果呈现之前）与 `Dispose`（释放 UndoRecord/COM，在结果呈现之后），
+session 改为显式两阶段并在 finally 兜底 Dispose；② **非偏离**（第 2 轮评审 I-5 更正本句）：会话
+`BatchInsertRunSession.Run` 返回 `BatchInsertRunResult`（审计构造与生命周期用例都必须消费该结果），
+对外门面 `BatchInsertRunCoordinator.Run` 维持 `void`，与基线一致；③ 新增文件由 3 个变为
+**6 个生产文件 + 2 个测试文件**（另需 `WordBatchInsertRunPorts.cs`、`BatchInsertModeExecution.cs`、
+`BatchInsertRunResult.cs` 与两个模式实现），6 个生产文件均已登记 `<Compile Include>`；
+④ 计划列出的 `BatchInsertContinuationExecutor.cs` 未改（重复生命周期在 coordinator 层，不在执行器内）。
+
+- [x] **步骤 3：删除 coordinator 中重复生命周期**
 
 `RunBatchInsert` 与 `RunContinuation` 不再各自拥有准备、确认、回滚、进度完成和审计；coordinator 只选择 mode 并调用 session。
 
-- [ ] **步骤 4：验证并提交**
+实测口径分三段（第 3 轮评审修正本段措辞，完整版见台账「所有权转移」）：
+① **生产代码零命中**：`RunBatchInsert`、`RunContinuation`、`ReadColumnCount`、`RecordRunAudit`、`CloseProgressForm`、
+`RunAuditState`、`MapColumnPolicy` 及 `BenchmarkLogEntry` 段；② **属搬迁而非删除，故仍有命中**：
+`ResolveNumberAlignment` → `BatchInsertExecutorHelpers`（唯一持有），`SafeIgnore` 未在本波收敛
+（仍是多模块共用的工具，收敛归 Task 11）；③ **口径限制**：`git grep` 默认不扫未跟踪文件，
+本波 6 个新生产文件当时未跟踪，零命中结论以 `ArchitectureSourceInventory.LoadProduction()`
+（以 `WordTools.csproj` `<Compile Include>` 为权威）为准。另删除历史死字段 `_saveInterval`。
+coordinator 只剩 7 参构造 + 两个 `Run` 重载。
+三处历史差异（否决原因是否进基准日志、呈现文案、呈现顺序）按用户裁决**各自保留现状、零行为漂移**，
+以 `IBatchInsertModeExecution` 槽位显式建模（`ReportsRejectionReasonInBenchmark` + 各自 `PresentResult`）。
 
-预期：coordinator `<=350` 行，共同生命周期关键调用各只有一个生产位置。
+- [x] **步骤 4：验证并提交**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~BatchInsertRunSession|FullyQualifiedName~BatchInsert"
@@ -860,7 +886,60 @@ git add WordTools/Services/BatchInsert WordTools.Tests docs/architecture
 git commit -m "refactor(insert): unify batch run lifecycle"
 ```
 
+预期：coordinator `<=350` 行，共同生命周期关键调用各只有一个生产位置。
+
+实测结果（2026-09-27 **提交前最终冻结树**；本段取代此前所有轮次的读数快照，
+逐项台账记录见「第 8 轮合并评审发现与收口」的读数表）：
+coordinator **921 → 实测 79 行**（棘轮上限原记 80、第 8 轮 R8-6 下调为 **79 = 实测**，远优于 ≤350），
+生命周期单归属与全部门禁转绿。八项棘轮逐项等于上限：**79/478/166/101/245/147/410/188**。
+MSBuild Release `/t:Rebuild` **error 0 / warning 0 / EXIT=0**；会话 **43/43**；架构 **48/48**；
+定向 Architecture+BatchInsert **281 通过 / 0 失败 / 3 跳过 / 284**；
+全量 xUnit **失败 0 / 通过 739 / 已跳过 16 / 总计 755**；
+`automation/` 无界面档 **513 passed / 1 skipped / 25 deselected / exit 0**；编码审计 **19 文件 `BAD=0`**。
+最终复审补齐三条状态优先级组合合同并完成 RED→GREEN：取消信号与运行级错误、成功回滚的致命失败、
+失败回滚并存时，状态分别保持 `Error`、`Rollbacked`、`RollbackFailed`；取消只作为并行事实写入
+`Cancelled`，不得把需要人工检查文档的结论降级为普通 `Cancelled`。修复后 session 仍为 **478 行**，未放宽棘轮。
+**覆盖边界（非实测通过）**：端口适配器与两个模式实现不在无界面测试的编译输入内（`WordTools.Tests.csproj`
+只链接 3 个 COM-free 文件，无 `ProjectReference`），行为级证据只能来自真 Word 端到端 + 源码顺序/字符串门禁 +
+会话冻结时序；本波已对其门禁逐条做变异检验（详见台账「门禁判别力」）。第 8 轮评审为 Minor-only，
+按用户收口判据走**方案 2**：不再新增文本门禁，端口/模式实现的真实可测性并入 **Task 12**，
+其交付判据固化为四类变异（删端口收尾关窗 / 挪 `Freeze` / 改模式槽位取值 / 挪组装位置必须在 headless 各自变红）。
+**真机档尚未取得当前树读数**：修复前的树曾报 39 passed / 1 skipped / 499 deselected，该读数**不属于当前冻结树**，
+不得作为本波验收依据；当前树需用户按台账「第 8 轮真机收口清单」串行实测后按口述入账（清单 `读数` 列留空）。
+提交由本次 `refactor(insert): unify batch run lifecycle` 原子提交落地；`.superpowers/`、`.vscode/` 不纳入提交。
+
+### Task 10b：插图窗体生命周期与写路径收口（新增，2026-09-26 用户裁决）
+
+**来源：** Task 9「视图适配器」波次遗留的收口清单中，属窗体/presenter 侧的 4 项。
+归属裁决见台账 `##BLOCK_CLEAR##` 表。本波允许行为变更（不像 Task 9 那样受「纯搬迁」约束），
+但每项变更必须独立可归因：先写失败测试，再改，且一次只改一项。
+
+**范围（四项，逐项验收）：**
+
+1. `InsertPhotosForm.UpdateAutoNumberingState()` 内 `ApplyNativeNumberingConstraints()` 的归属裁决：
+   控件 Enabled/ForeColor 与「原生时强制勾选编号在描述前」的视觉反馈是否移入 presenter。
+   验收判据：无论是否搬迁，`NumberingOptionsPolicy` 仍是唯一归一点，不得出现第二真源。
+2. `InsertPhotosForm.ImagesPerRow_ValueChanged`（Task 9 合并评审 Important-2）：
+   当前直读控件写会话设置且写失败只 `Debug.WriteLine`（用户侧静默）。
+   验收判据：写失败必须进入用户可观察通道（复用 Task 9 的 `ShowSaveFailure`），并由测试钉住
+   「写失败 → 视图收到通知、无异常逸出」。
+3. 自动化 peek 快照（`CaptureAutomationPeekSnapshot`，Task 9 Minor-2）：布局之外唯一仍留在窗体的投影职责，
+   外迁为 presenter/状态投影，窗体只被读取。验收判据：窗体源不再包含键值组装。
+4. 可测性缺陷：进程全局物理键盘态充当取消信号 → 改为 `ICancellationSignal` 注入
+   （与 Task 10 的端口注入同构）。验收判据：取消语义可在 headless 测试中触发，不再依赖 env 门闩或真机按键。
+
+**验证：** 每项各自的定向测试 + 本波末全量 xUnit、MSBuild Release 零警告、编码审计。
+预算：`InsertPhotosFormLineCeiling` 当前 1187，只可再降。
+
 ### Task 11：按变化原因拆分 TableService
+
+**本波额外收口（2026-09-26 用户裁决，来自 Task 9 的 9 项清单；定义与理由见台账 `##BLOCK_CLEAR##` 表）：**
+- `InsertPhotosRequest` 不可变化（当前 `{ get; set; }` 全开放，工厂产出后任何人可改）。
+- `automation/dotnet/*` 三处 `Activator.CreateInstance(requestType)` 改为反射调用 `InsertPhotosRequestFactory`，
+  使「唯一构造点」棘轮对自动化入口同样成立。
+- cm→pt 双实现收口（`InsertPhotosAutomationRequestBuilder.CmToPoints = 28.35f` vs
+  `ImageService.ValidateAndConvertHeight`）、工厂测试硬编码 `4f * 28.35f`、三入口等价性不比较 `MinHeight` 的缺口。
+- `InsertPhotosOrchestrator` 那 1 处 Services→Forms 依赖的归属（`NonAdapterServicesFormsDepCeiling = 1` 的唯一在案者）。
 
 **文件：**
 - 修改：`WordTools/Services/Tables/TableCellInspector.cs`
@@ -895,6 +974,10 @@ git commit -m "refactor(table): transfer table operation ownership"
 ```
 
 ### Task 12：分离图片策略与 Word COM 写入
+
+**本波额外收口（2026-09-26 用户裁决，来自 Task 9 的 9 项清单）：**
+- `BatchInsertSourceMode` 与 `InsertPhotosRequestMode` 是否合并的裁决（当前两个平行枚举、语义不同、禁止互解）；
+  其边界只有在图片策略与 COM 写入分离后才可判定，故归本任务而非 Task 11。
 
 **文件：**
 - 新建：`WordTools/Services/Images/ImageDimensionPolicy.cs`
@@ -1053,7 +1136,7 @@ git commit -m "docs(architecture): record convergence acceptance evidence"
 2. **M1 真源可信：** Task 1–3。配置/日志形成一个原子可构建提交，编号策略独立提交，默认验证无界面。
 3. **M2 外部写入收敛：** Task 4–5。注册写入从至少 5 降为 1。
 4. **M3 业务决策收敛：** Task 6–8。编号刷新从 3 降为 1，请求构造从 3 降为 1。
-5. **M4 所有权转移：** Task 9–13。Form、Coordinator、Table、Image、Installer Core 按变化原因拆分并删除旧实现。
+5. **M4 所有权转移：** Task 9–13（含 2026-09-26 新增的 Task 10b）。Form、Coordinator、Table、Image、Installer Core 按变化原因拆分并删除旧实现。
 6. **M5 证据闭环：** Task 14–15。静态闸门无 Skip、测试稳定、真实宿主签收。
 
 任一里程碑出现以下情况必须停止推进并复审：

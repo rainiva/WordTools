@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Microsoft.Office.Interop.Word;
+using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 using WordTools.Services.Numbering;
 
 namespace WordTools.Services
@@ -111,6 +113,71 @@ namespace WordTools.Services
             {
                 overwriteWarnings.Add(warning);
             }
+        }
+
+        /// <summary>
+        /// 编号对齐选项值到段落对齐枚举的唯一映射。普通与接续模式共用，
+        /// 未知取值一律按居中处理（历史口径）。
+        /// </summary>
+        internal static WdParagraphAlignment ResolveNumberAlignment(int numberAlignment)
+        {
+            switch (numberAlignment)
+            {
+                case 1: return WdParagraphAlignment.wdAlignParagraphLeft;
+                case 3: return WdParagraphAlignment.wdAlignParagraphRight;
+                default: return WdParagraphAlignment.wdAlignParagraphCenter;
+            }
+        }
+
+        /// <summary>
+        /// 批量插图执行上下文的唯一组装点。
+        ///
+        /// 普通与接续模式历史上用同一套环境字段建立上下文，因此新增字段必须在这里一次落地；
+        /// 模式只允许把自己独有的差异位传进来（来源标签、编号撤销会话与结果、起始编号），
+        /// 否则「两模式各存一份组装」会让漏改一半变成静默行为差异。
+        /// </summary>
+        internal static BatchInsertContext NewBatchInsertContext(
+            BatchInsertRequest request,
+            BatchInsertTarget target,
+            Table table,
+            BatchInsertPreparedRun prepared,
+            BatchInsertRunTelemetry telemetry,
+            BatchInsertRecoverySession recoverySession,
+            IWordApplicationContext appContext,
+            IProgressReporter progressReporter,
+            EscapeKeyMonitor escapeMonitor,
+            string sourceLabel,
+            NumberingUndoSession numberingUndoSession,
+            NumberingOperationResult numberingResult,
+            int currentNumber)
+        {
+            var context = new BatchInsertContext(
+                request,
+                table,
+                target.Document,
+                sourceLabel,
+                request.SourcePath,
+                prepared.ValidFileCount,
+                telemetry.StartTime,
+                new ImageInsertionBatchContext(telemetry.Diagnostics),
+                numberingUndoSession,
+                numberingResult,
+                telemetry.Diagnostics,
+                appContext,
+                progressReporter,
+                escapeMonitor)
+            {
+                Target = target,
+                RecoverySession = recoverySession,
+                // 两条链的新行都只允许以写前捕获的可信普通行列形为恢复模板。
+                ColumnShape = prepared.ColumnShape,
+                RowIndex = target.RowIndex,
+                CurrentNumber = currentNumber,
+                NumberAlignment = ResolveNumberAlignment(request.Options.NumberAlignment),
+                FailCount = prepared.InvalidFiles.Count,
+            };
+            context.FailedFiles.AddRange(prepared.InvalidFiles);
+            return context;
         }
 
         internal static void SafeIgnore(Exception ex, string context)

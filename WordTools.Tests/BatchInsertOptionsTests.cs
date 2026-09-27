@@ -138,5 +138,44 @@ namespace WordTools.Tests
             Assert.Equal(0, request.CountFiles());
             Assert.Equal(string.Empty, request.SourcePath);
         }
+
+        /// <summary>
+        /// V2 Task 10 评审修复 I-4：「起始编号要不要读表计算」在普通模式与接续模式必须是同一判据，
+        /// 判据归属持有 NeedAutoNumbering 的选项本身；rowIndex 1 是表格首行，没有上一行可扫描。
+        /// </summary>
+        [Theory]
+        [InlineData(false, 0, false)]
+        [InlineData(false, 7, false)]
+        [InlineData(true, 0, false)]
+        [InlineData(true, 1, false)]
+        [InlineData(true, 2, true)]
+        [InlineData(true, 37, true)]
+        public void Start_number_scan_is_decided_by_the_numbering_option_and_the_cursor_row(
+            bool needAutoNumbering,
+            int targetRowIndex,
+            bool expected)
+        {
+            var options = BatchInsertOptions.Create(2, false, -1f, needAutoNumbering: needAutoNumbering);
+
+            Assert.Equal(expected, options.RequiresStartNumberScan(targetRowIndex));
+        }
+
+        /// <summary>
+        /// 第 3 轮评审 I-3：「本次是否为续插」的判据必须只有一个定义点。
+        /// 协调器据此选模式实现、运行生命周期据此决定风险确认与恢复边界必要性，
+        /// 两处各写一份表达式时，一旦不同步就会出现「按普通执行但按接续确认风险」或反之。
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Request_is_the_single_source_of_the_continuation_judgement(bool continueFromCursor)
+        {
+            var options = BatchInsertOptions.Create(2, continueFromCursor, -1f);
+            var request = BatchInsertPreflight.CreateSelectedRequest(
+                new[] { @"C:\images\01.jpg" },
+                options);
+
+            Assert.Equal(continueFromCursor, request.IsContinuation);
+        }
     }
 }

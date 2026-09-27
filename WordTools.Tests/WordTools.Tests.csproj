@@ -131,6 +131,16 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRecoverySession.cs" Link="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRiskSummary.cs" Link="Services\BatchInsert\BatchInsertRiskSummary.cs" />
+    <!-- 唯一运行生命周期（V2 Task 10）：会话与它的端口/结论合同都是 COM-free 的，
+         可以脱离 Word 穷举时序；COM 侧适配器（WordBatchInsertRunPorts）刻意不链接进来。
+         实测边界（第 3 轮评审 I-5）：链接两个模式实现还缺 8 个生产类型（含 BatchInsertNormalExecutor /
+         BatchInsertContinuationExecutor 这类真实 COM 写入器），单独链接适配器也还要 4 个 COM 辅助类型，
+         并且 SDK 隐式 using 会让 interop 的 Application 与 WinForms 的同名类型冲突。
+         解除条件：Task 12 拆掉图片 COM 写入耦合、Task 14 解决测试宿主命名空间冲突；在此之前端口/模式
+         的收尾时序由 ArchitectureConvergenceTests 的源码顺序门禁钉住。 -->
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunResult.cs" Link="Services\BatchInsert\BatchInsertRunResult.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertModeExecution.cs" Link="Services\BatchInsert\BatchInsertModeExecution.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunSession.cs" Link="Services\BatchInsert\BatchInsertRunSession.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertMemoryManager.cs" Link="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertStatusReporter.cs" Link="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationGate.cs" Link="Services\InsertPhotosAutomationGate.cs" />

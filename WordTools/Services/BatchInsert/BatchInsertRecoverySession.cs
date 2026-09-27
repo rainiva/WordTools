@@ -1,5 +1,6 @@
 using System;
 using WordTools.Services.Abstractions;
+using WordTools.Services.BatchInsert;
 
 namespace WordTools.Services
 {
@@ -35,8 +36,11 @@ namespace WordTools.Services
     /// 顺序固定为：TryBegin → 写入（RecordWrite）→ TryComplete。
     /// 失败时整次回滚；取消按 <see cref="BatchInsertCancellationPolicy"/> 决定提交或回滚；
     /// 成功时提交记录，用户仍可用一次 Ctrl+Z 撤销整次操作。
+    ///
+    /// 它直接实现 <see cref="IBatchInsertRecoveryScope"/>：运行生命周期需要的正是这套动作，
+    /// 再包一层只会多出第二个「谁允许结束恢复边界」的定义点。
     /// </summary>
-    internal sealed class BatchInsertRecoverySession : IDisposable
+    internal sealed class BatchInsertRecoverySession : IBatchInsertRecoveryScope
     {
         /// <summary>固定记录名，与 Word 撤销列表中的显示一致。</summary>
         internal const string RecordName = "WordTools 批量插图";
@@ -72,17 +76,14 @@ namespace WordTools.Services
         /// <summary>自定义撤销记录是否已成功开始。</summary>
         internal bool Started => _started;
 
-        /// <summary>本次是否至少发生过一次写入。</summary>
-        internal bool HasWrites => _hasWrites;
-
         /// <summary>是否已经提交或回滚过。Dispose 不会重复结束记录。</summary>
         internal bool IsFinished => _finished;
 
         /// <summary>是否真的执行过整次回滚（Undo）。审计字段使用，提交路径恒为 false。</summary>
-        internal bool RollbackAttempted { get; private set; }
+        public bool RollbackAttempted { get; private set; }
 
         /// <summary>整次回滚是否成功。</summary>
-        internal bool RollbackSucceeded { get; private set; }
+        public bool RollbackSucceeded { get; private set; }
 
         internal string LastError { get; private set; }
 
@@ -117,7 +118,7 @@ namespace WordTools.Services
         }
 
         /// <summary>标记本次已经产生真实文档写入。只有在此之后才允许回滚。</summary>
-        internal void RecordWrite()
+        public void RecordWrite()
         {
             _hasWrites = true;
         }
@@ -128,7 +129,7 @@ namespace WordTools.Services
         /// 用户取消按本会话的取消语义决定（普通模式保留已完成，接续模式整次回滚）；
         /// 其余情况提交。
         /// </summary>
-        internal bool TryComplete(bool cancelled, bool failed, out string error)
+        public bool TryComplete(bool cancelled, bool failed, out string error)
         {
             if (failed)
             {

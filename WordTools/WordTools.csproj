@@ -149,6 +149,12 @@
     <Compile Include="Services\BatchInsert\BatchInsertNormalExecutor.cs" />
     <Compile Include="Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRiskSummary.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertRunResult.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertModeExecution.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertRunSession.cs" />
+    <Compile Include="Services\BatchInsert\WordBatchInsertRunPorts.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertNormalModeExecution.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertContinuationModeExecution.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="Services\InsertPhotosAutomationGate.cs" />

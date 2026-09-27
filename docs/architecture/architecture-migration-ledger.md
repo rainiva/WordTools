@@ -16,10 +16,11 @@
 | NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
 | NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支，934 行） | `NumberingRefreshUseCase` + `WordNumberingSnapshotReader`/`WordNumberingCellWriter` + `NumberingRefreshPlanner` + `WordNumberingPlanExecutor` | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | V2 Task 7 达成：`NumberingRefreshPipeline.cs` 已删除（-934 行），`TableNumberingService` 两个 Refresh 入口为唯一门面；语义棘轮 3→1（口径改为 `new WordNumberingPlanExecutor` 出现文件数，见基线 §4 V2 Task 7 修订注）；取消/验收证据 = xUnit 契约 13 项 + 真 Word AC-EQ-* 6/6 GREEN（文本/原生/孤立/缺号/光标锚定/合并/SEQ）；**AC-N01/N01b/N02/N03/N04/COM-N01/RIBBON-N01 因插图准备阶段 0 图片而无法验收，已证实在 Task 6 基线 `71da8db` 同样失败（非本波回归），登记见「V2 Task 7 编号刷新唯一计划路径落地记录」ALERT** | DELETE_DONE | 无（ACCEPTED 待 Task 15 真机全量编号验收） |
 | REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`Services/InsertPhotos/`，命名空间 `WordTools.Services`，见 V2 Task 8 偏离登记） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 三处只产出 `InsertPhotosInput` | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | V2 Task 8 达成：棘轮口径 = 裸名/限定名/反射三类新建形态的生产文件集合，命中 = {`Services/InsertPhotos/InsertPhotosRequestFactory.cs`} 且工厂内构造语句数锁为 1；`Forms/InsertPhotosRequest.cs` 源文件+两处 csproj 编译项删除、`Forms.InsertPhotosRequest` 在**生产编译输入**内零命中（docs/ 历史文本仍含该字面量，属口径不含）；最终目标断言 `Request_construction_owned_by_single_factory` 解除 Skip 转绿；三入口等价含两个真实 UI 入口的行为门禁（`InsertPhotosUiEntryEquivalenceTests`，变异检验：只改一侧 handler 的对齐映射 → 6/6 转红）；真 Word 侧串行权威值 = 编号 66 passed + 批插 244 passed | DELETE_DONE | 无外部消费者：`AssemblyInfo.cs:21` `[assembly: ComVisible(false)]`，请求类型未进 COM 公开面，消费者仅本仓 `WordTools.Tests`（Link 再编译）与 `automation/dotnet/*`（反射，已迁移）；残留「依赖 2->0」一条由 Task 9/10 的 `InsertPhotosOrchestrator` 收口完成，见基线 §4 V2 Task 8 修订注 |
-| RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession` + `BatchInsertModeExecution` | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口 | 共同生命周期每步只出现一次；coordinator <= 350 行 | Task 12/13 | NOT_STARTED | 无 |
-| UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（1391 行混合） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 窗体 <= 550 且只剩视图/事件/控件同步 | Task 11 | NOT_STARTED | 无 |
-| TBL-001 | 表格职责拆分 | `TableService.cs`（1018 行，读/判定/结构/描述/编号混合） | `WordTableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | Task 14 | NOT_STARTED | EX-ARCH-001（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
-| IMG-001 | 图片职责拆分 | `ImageService.cs`（820 行，换算/验证/COM 写入/批处理混合） | `ImageDimensionPolicy`/`WordImageCellWriter`/`WordImageBatchOperations` | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `ImageService` <= 200 且无分支/循环/COM 写入，或直接删除 | Task 15 | NOT_STARTED | EX-ARCH-002（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
+| RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（基线冻结 921 行，普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession`（唯一时序）+ `IBatchInsertModeExecution`（7 成员差异槽，第 5 轮 C-1 后由 8 降为 7）+ `WordBatchInsertRunPorts`（COM/提示/审计/收尾） | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口（降为 79 行装配门面） | 共同生命周期每步只出现一次；coordinator <= 350 行 | V2 Task 10 达成（静态）：coordinator 921→**79**（棘轮冻结 **79**）；生命周期单归属 needle 10 例、协调器第二写入路径门禁、端口收尾顺序门禁、模式槽位/呈现口径门禁、组装期异常运行级门禁全部转绿并经变异实测；`BatchInsertRunSessionTests` **43** 例冻结共同生命周期及状态优先级（取消不得覆盖 `Error`/`Rollbacked`/`RollbackFailed`）；权威 Release `EXIT=0`/0 error/0 warning；全量 xUnit **739/0/16/755**；无界面 pytest **513 passed / 1 skipped / 25 deselected**。**ACCEPTED 待用户真机串行实测（当前冻结树的真 Word 档读数尚未取得）** | IN_PROGRESS | 无 |
+| UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（基线冻结 1391 行混合；V2 Task 9 之后实测 **1187** 行，棘轮已下调冻结为 1187） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 原判据「窗体 ≤ 550」已于 2026-09-26 撤销（方案 A：单是 `#region Layout` 就 551 行，与「布局留在视图文件」互斥）；改为「所有权/依赖/职责达标 + 本地板值棘轮只可下调」 | V2 Task 9 达成（静态）：presenter 特征测试先行、窗体降为视图适配器、`IInsertPhotosViewPort` 窄合同；1391→1187 行由棘轮冻结。残余 9 项收口已裁决派给 Task 10b/11/12（见「V2 Task 10 收口记录」§BLOCK_CLEAR 归属表），其中 `InsertPhotosForm`/取消信号侧的 **4 项**归 Task 10b，仍在案未闭 | IN_PROGRESS | 无 |
+| TBL-001 | 表格职责拆分 | `TableService.cs`（1018 行，读/判定/结构/描述/编号混合） | `WordTableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | Task 11 | NOT_STARTED | EX-ARCH-001（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
+| IMG-001 | 图片职责拆分 | `ImageService.cs`（820 行，换算/验证/COM 写入/批处理混合） | `ImageDimensionPolicy`/`WordImageCellWriter`/`WordImageBatchOperations` | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `ImageService` <= 200 且无分支/循环/COM 写入，或直接删除 | Task 12 | NOT_STARTED | EX-ARCH-002（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
+| INS-001 | 安装器发现、证据与决策职责 | `Installer.Core.ps1`（基线 4666 行，注册收敛后当前 4277 行，仍混合发现/证据/决策/执行编排） | `installer/Discovery/*` + `installer/Evidence/*` + `installer/Decision/*` | 1 上帝 | 各聚焦 owner | `Installer.Core.ps1` 仅保留兼容编排 | 下一闸门 <= 3200；最终 <= 1800 且无注册写原语 | Task 13 的模块责任测试、行数棘轮、行为等价与旧函数删除证据 | NOT_STARTED | EX-ARCH-003（最晚 1.5.0 收口；责任人：治理执行者；删除条件：只读职责迁移完成且兼容入口无独立决策） |
 
 ## 采集记录
 
@@ -406,7 +407,7 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
 
 ## V2 Task 9 插图窗体降为视图适配器落地记录（2026-09-26，INV-ENTRY/SOURCE/OWNER/DEPENDENCY/TEST-HEADLESS/RATCHET）
 
-> **状态**：实现与验证完成，**未提交**（提交需再次授权）。基线 `a351cdb`。
+> **状态**：已提交 **41fbd7a**（用户在会话内授权单一提交；未 push）。基线 `a351cdb`。
 > 本波同时带上一处未提交文档增量：本台账第 237 行起的「Task 8 提交记录」3 行（评审轮之后写入，随本波一并提交，非本波产物）。
 
 ### 所有权转移（连续缩减，无文件搬家）
@@ -530,6 +531,692 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
 测试与文档，未触碰 installer 与自动化脚本；真实插入路径的行为等价性仍只有 Task 8 之前的真机证据 + 本波
 headless 合同证据支撑，最终 ACCEPTED 归 **Task 15**（需再次授权）。
 
+### Task 9 提交记录
+
+- **41fbd7a** `refactor(ui): reduce insert form to a view adapter`（16 文件，+1520/−431，基线 `a351cdb`；
+  用户会话内授权单一提交，未 push；`.superpowers/`、`.vscode/` 刻意保持未跟踪）。
+- 该提交同时带入本台账「Task 8 提交记录」的 3 行未提交文档增量（评审轮之后写入，非 Task 9 产物）。
+- 本段（状态行改为已提交 + 本提交记录）属提交之后的文档增量，随下一波提交。
+
+## V2 Task 10 唯一运行生命周期收口记录（2026-09-26，INV-OWNER/SOURCE/DEPENDENCY/RATCHET/EVIDENCE）
+
+### 所有权转移（coordinator 921 → 实测 79 行，棘轮冻结 79；计划目标 ≤350）
+
+| 职责 | 旧归属（重复点） | 新唯一归属 |
+|------|------------------|------------|
+| 运行时序 acquire→prepare→risk→recovery→enter-scope→progress→write-started→execute→exit-scope→complete→result→dispose-recovery→audit→cleanup | `RunBatchInsert` 与 `RunContinuation` 各一份 | `BatchInsertRunSession.Run` |
+| 模式差异（**7 个成员** = 取消策略、`NewRowShape`、进入段、退出段、写入执行、结果呈现、否决原因是否进基准日志；第 5 轮 C-1 前为 8 个，`DescribeException`「异常口径」槽位随二次捕获网一并物理删除） | 同一对方法内的 if/else 与两套私有方法 | `IBatchInsertModeExecution` + `BatchInsertNormalModeExecution` / `BatchInsertContinuationModeExecution` |
+| COM 读取、恢复边界创建、提示、审计落盘、收尾（含 `WriteBenchmarkLog` 逐字段复刻） | coordinator 私有 `ReadColumnCount`/`MapColumnPolicy`/`RecordRunAudit`/`SafeIgnore`/`CloseProgressForm`/`BenchmarkLogEntry` 段 | `WordBatchInsertRunPorts` |
+| `BatchInsertContext` 组装（历史上两模式各一份、字段逐条重复） | 两模式各一份 | `BatchInsertExecutorHelpers.NewBatchInsertContext`（第 3 轮评审 I-2） |
+| coordinator 自身 | 921 行编排 + 两条生命周期 | 79 行门面：创建端口 → 选择模式 → 交给 session |
+
+旧路径物理删除的口径（第 3 轮评审修正本段措辞）：
+
+- **旧 coordinator 符号在生产编译输入内零命中**（第 6 轮评审 M-2 把口径收窄到能被证伪的范围；
+  实测方式：`Grep` 扫 `WordTools/**/*.cs`，判据以 `ArchitectureSourceInventory.LoadProduction()` 为准）：
+  `RunBatchInsert` 0、`RunContinuation` 0（该字面量在源码中 0 命中，此前记的「1 处命中」是架构门禁
+  自己的断言字符串，属测试侧，不算生产残留）、`ReadColumnCount` 0、`CloseProgressForm` 0、`RecordRunAudit` 0。
+- **属搬迁而非删除，故仍有命中（第 6 轮评审 M-2 补正：此前把这两个符号写进「零命中」清单是不实的）**：
+  `RunAuditState`（3 处）与 `MapColumnPolicy`（4 处）在 `BatchInsertRunSession.cs:144/:180/:184/:394/:414/:416/:434`
+  以**会话私有形态**重建，是旧 coordinator 私有的审计状态载体与列形映射的归宿，不是未删净的残留；
+  coordinator 门面不复活任何私有实现这一点由门禁 `Batch_insert_coordinator_no_longer_owns_a_second_write_path`
+  （`ArchitectureConvergenceTests.cs:274`，含 `RunContinuation`/`BatchInsertRecoverySession`/`ShowWarning` 等
+  逐项 `DoesNotContain`）钉住。`SafeIgnore` 同理属唯一实现 + 私有副本并存。
+- **属搬迁而非删除，故仍有命中**：`ResolveNumberAlignment` 现由 `BatchInsertExecutorHelpers.cs:122` 唯一持有；
+  `SafeIgnore` 在本波之后仍有 56 处命中（`BatchInsertExecutorHelpers` 为批插侧唯一实现，
+  `NumberingScanService`/`NumberingClearService`/`NumberingWriteService`/`NumberingRefreshUseCase`/
+  `WordNumberingSnapshotReader`/`TableService`/`InsertionResultPresenter` 各留私有副本，归 Task 11/14）。
+- **口径限制（不可忽略）**：`git grep` 默认不扫未跟踪文件，而本波 6 个新生产文件与 2 个新测试文件当时均未跟踪；
+  因此「零命中」结论一律以 `ArchitectureSourceInventory.LoadProduction()`（以 `WordTools.csproj`
+  `<Compile Include>` 为权威）为准，`git grep` 只作旁证。docs/ 下的历史文本仍含这些字面量，属口径外。
+
+
+### 历史差异显式建模（用户裁决 2026-09-26 = 全部保留各自现状，零行为漂移）
+
+- **差异 a**：风险确认被否决时是否把原因写进基准日志 `ErrorMessage` → `IBatchInsertModeExecution.ReportsRejectionReasonInBenchmark`
+  （普通 `true`、接续 `false`）。
+- **差异 b/c**：结果呈现的文案与顺序 → 各自 `PresentResult` 实现，会话只保证「每次运行最多调用一次」，
+  不统一两条链的呈现。呈现段的关进度窗次数是历史差异的一部分：普通链 3 次、接续链 0 次
+  （基线 `RunBatchInsert` 的三个提前返回分支各调一次 `CloseProgressForm`；`RunContinuation` 整段 0 次命中）。
+  **收尾的关闭不属于该差异**：基线 `RunContinuation` 是从 `RunBatchInsert` 的 `try`（`:112`）内部于 `:163` 调用后
+  `return`，因此两条链都经过同一个 `finally`（`:476`）并各关一次进度窗（`:531`）——
+  新结构里这一次由 `WordBatchInsertRunPorts.CompleteRun:326` 唯一执行，等价而非新增行为。
+- **接续模式的进入段不是空实现**：它承担编号起始值扫描（基线位置 `:669-673`，在进度窗 `:708` 之前、
+  执行器 `try`（`:713`）之外）。第 3 轮修复前它被放在 `Execute` 内，读取失败会从「运行级错误 + 原始消息 + 整次回滚」
+  变成「执行期分类结论」，属未经裁定的行为漂移，已移回进入段并由源码顺序门禁钉住。
+  接续仍不开高性能模式、不建编号撤销会话。
+
+
+### 偏离计划的决定（登记备查）
+
+> 本段第 1 项的文件行号与 csproj 链接行号是**第 1 轮落地时的快照**，终态行数见「棘轮口径变更」的冻结值表
+> （79/478/166/101/245/147/410/188），csproj 链接现为 `WordTools.Tests.csproj:141-143`（第 6 轮评审 M-5 补注）。
+
+1. 计划「文件」只列 3 个新文件，实际新增 **6 个生产文件 + 2 个测试文件**：
+   `BatchInsertRunSession.cs`(493)、`BatchInsertRunResult.cs`(166)、`BatchInsertModeExecution.cs`(108，含
+   `IBatchInsertModeExecution`/`IBatchInsertRunPorts`/`IBatchInsertWriteMarker` 等合同)、
+   `WordBatchInsertRunPorts.cs`(410)、`BatchInsertNormalModeExecution.cs`(251)、
+   `BatchInsertContinuationModeExecution.cs`(152)；测试侧新增 `BatchInsertRunSessionTests.cs`(1178) 与
+   `BatchInsertModeOutcomeTests.cs`(104)。
+   端口适配器是「共同生命周期只有一处」的必要条件：若把 COM 读取/审计/收尾留在 coordinator，
+   session 就得回调 coordinator，等于第二条真源。6 个新生产文件全部登记 `WordTools.csproj` `<Compile Include>`
+   （评审实测 `:222/:225/:231/:234/:237/:243`）；测试工程只链接 3 个 COM-free 文件
+   （`WordTools.Tests.csproj:48/49/50` = `BatchInsertRunResult.cs`、`BatchInsertModeExecution.cs`、
+   `BatchInsertRunSession.cs`），这正是 INV-TEST-HEADLESS 所需，见「覆盖边界」。
+2. 计划要求修改 `BatchInsertContinuationExecutor.cs`，实际未改。该执行器本身已是单一写入路径，
+   重复的生命周期在 coordinator 层，差异切走后它无需变动。
+3. 计划步骤 2 示例把恢复边界写成 `using (var recovery = _recovery.Begin(...))`。
+   历史语义要求区分两个时点：`TryComplete`（决定回滚与否）在结果呈现**之前**。`Dispose`（释放
+   UndoRecord/COM）的时点**分链不同**（第 8 轮评审 R8-1 更正：此前写成「两链都在呈现之后」，只对普通链成立）：
+   ① 普通链基线 `Dispose` 在 `baseline-coord-git.cs:479`（finally，晚于呈现 `:399-418`）；
+   ② 接续链基线 `recoverySession.Dispose()` 在 `:750`，**早于**该链全部呈现 `:752-795`，
+   且回滚失败分支 `:740-743` 在 `:750` 之前就 `return`。
+   `using` 无法表达任一链条的次序，故 session 显式管理两阶段，并在 finally 兜底 Dispose。
+   统一 14 步时序（`dispose-recovery` 固定在 `result` 之后、`audit` 之前）把接续链这一步**后移到呈现之后**，
+   是相对基线的次序差异，不是相对普通链的差异；净零证明见「行为刻意变更」第 8 轮登记条。
+4. 计划示例的 `Run` 返回 void。实现改为 `BatchInsertRunSession.Run` 返回 `BatchInsertRunResult`
+   （会话用例需要断言结果对象本身，否则状态/计数只能靠副作用反推），
+   而对外合同未变：`BatchInsertRunCoordinator.Run` 仍是 void 并丢弃该返回值
+   （基线两条路径历史上都不向调用方返回结果）。
+
+
+### 行为刻意变更（非纯搬迁，逐项登记）
+
+- **纠正集合只有这三条**「首次写入之前停止」路径（第 5 轮评审 M-4 更正：此前把「大批量否决」也算进来，
+  与基线逐行复核不符，现按证据收窄；本节改动历史读数不删、只标注）：
+  ① 目标解析失败（基线 `:118-123` ShowWarning + `return`）、② 未找到任何图片文件（基线 `:129-133`）、
+  ③ 写前复核失败（基线 `:150-155`）——三处都让基线 `:95 string benchmarkStatus = "Completed";` 的默认值
+  原样落盘，新代码转为真实 `Rejected`。这是 INV-EVIDENCE 要求的「读数必须是真源」，且历史值本身是错的。
+  **不属于纠正集合（行为无漂移）**：大批量开工否决（基线 `:144 _escapeMonitor.Cancel()` → 外层 finally
+  `:497-500` 把状态覆盖为 `"Cancelled"`）历史净读数本就是 `Cancelled`，新代码经 `_ports.IsCancelled`
+  得到同一结果；准备失败 / 结构变更未确认 / 恢复边界建立失败（基线 `:185`、`:209`、`:234`）历史即写
+  `"Rejected"`，与新代码一致。
+  **下游消费者实测（第 2 轮评审 §6 + 本轮独立复核）**：全仓 `status` 消费点只有
+  `scripts/lib/BenchmarkCsv.ps1:199-208` 的 `Test-BenchmarkRowEligible`（判据 `$status -eq 'Completed' -and $cancelled -ne 'True'`），
+  其消费者为 `scripts/capture-benchmark-baseline.ps1` 与 `scripts/compare-benchmark.ps1`（两处后者自建模板行恒写 `'Completed'`）。
+  CSV 表头与列序未变。净效果是「以前混进基线池的脏行现在被正确排除」。
+  **必须向使用方交代两点**：① 历史基线 CSV 与新采集 CSV 的行池分布不再可比，跨波对比前需重跑
+  `capture-benchmark-baseline.ps1`；② `total_seconds` 的停表点是**两条链各自的历史口径**，本波逐行核对基线后
+  确认未被改动（详见「收尾停表点」条），因此新旧 CSV 在该字段上仍可比，但**普通链与接续链之间**本来就不可互比。
+  **未验证项（不以推测补全）**：本轮没有真机跑过「解析失败 / 未找到文件」并核对落盘的 CSV `Status` 列，
+  该逐路径映射留待 Task 15 真机验收取信。
+- 编号起始值读取与上下文组装的相对位置（第 6 轮 I-1 + 第 7 轮 N-1 两次按用户裁定复位，2026-09-26 = 均采纳「复位基线序」）：
+  **普通链**在 `BatchInsertNormalModeExecution.Execute` 顶部、上下文组装与写入声明之前
+  （对应基线 `:262 Performance.Enter` → `:263 进度窗 Show` → `:270-272 扫描` → `:280 组装`）；
+  **接续链**在 `EnterRunScope` 内完成「扫描 → 组装上下文 → 构造执行器」三步
+  （对应基线 `:669-673 扫描` → `:677-702 组装` → `:704 执行器构造` → `:708 进度窗 Show`）。
+  ~~两链落在不同成员里不是合流不彻底，而是基线次序本来就不同：接续先扫描后开窗，普通先开窗后扫描。~~
+  **第 7 轮 N-1 更正该措辞**：基线两链的次序本来就不同（接续三步全在开窗之前，普通的扫描在开窗之后），
+  新结构复位后与各自基线一致；两步落在不同成员是「基线差异保留」的结果，不是合流不彻底。
+  两者都在高性能模式 Enter/Exit 作用域内、都在执行器 `try` 之外，读取或组装失败仍是
+  「运行级错误 + 原始消息 + 整次回滚」。这也不是「纯 UI 时序」——读取与组装都是真实 COM 调用，
+  位置决定失败时走运行级错误还是执行期分类结论，并把进度窗是否出现过暴露给用户。
+  口径由源码顺序门禁钉住：`Start_number_scan_reads_the_table_inside_the_high_performance_scope`
+  （普通链：`Performance.Enter()` < `Execute` 起点 < 扫描 < 上下文组装；接续链：进入段起点 < 扫描 < `Execute` 起点；两链各恰好一次）、
+  `Continuation_builds_its_context_and_executor_before_the_progress_window`（第 7 轮 N-1 新增：接续进入段起点 < 上下文组装 < 执行器构造 < `Execute` 起点，执行器构造恰 1 次）、
+  `Mode_assembly_sits_outside_the_executor_try_so_its_failure_stays_run_level`（两模式：组装锚点 < 写入声明 < 执行期 catch，且写入声明处前缀 catch 计数 0 + 未闭合 try 深度 0）。
+  合同 `EnterRunScope` 因此增形参 `BatchInsertPreparedRun prepared`（接续组装需要 prepared.Plan/映射），
+  归属点 5 处同步（合同、两实现、会话调用、替身），编译一致由权威 Release `-t:Rebuild` 证明。
+  第 5 轮曾把它写成「两条模式上互换」的措辞不实（仅普通链变过），第 6 轮复位普通链，第 7 轮复位接续链，
+  现在次序层面与基线零漂移；历史措辞不删、就地标注。
+- **接续链另有两处「被统一时序挪位」的次序差异，行为净零**（第 8 轮评审 R8-1/R8-2 登记；此前只登记了普通链，
+  这两条跨轮未登记，属台账不完整，不是新发现的缺陷）：
+  ① **`Dispose` 相对结果呈现后移一次**。基线接续链 `recoverySession.Dispose()` 在 `baseline-coord-git.cs:750`，
+  早于该链全部呈现 `:752-795`；新结构统一为 `dispose-recovery` 步落在 `result` 之后、`audit` 之前
+  （`BatchInsertRunSession.cs` finally 内的 `boundary.Dispose()`，次序由 `BatchInsertRunSessionTests` 的
+  `FrozenLifecycle` 数组钉住）。**净零证明**：`TryComplete` 两条分支都置 `_finished = true`
+  （`BatchInsertRecoverySession.cs:155`、`:184`），`Dispose` 只调 `TryDispose`（`:244-247`），后者在
+  `_disposed` 或 `_finished` 任一为真时直接返回（`:230-239`）⇒ 呈现前释放与呈现后释放的净效果相同；
+  异常路径两侧也都是「弹窗之后释放」。**未验证项**：Word 侧 `UndoRecord` 关闭早晚是否可观察，静态判不了，
+  留 Task 15 真机收口（见「覆盖边界」）。
+  ② **`RecordWrite` 声明点从执行器 `try` 内移到 `try` 外**。基线 `:713-718` 是
+  `try { recoverySession.RecordWrite(); … Execute }`，新树 `BatchInsertContinuationModeExecution.cs:77` 在
+  `try :81` 之前（普通链基线 `:318-320` 本来就在 try 外，新 `:107` 与之一致）。
+  **净零证明**：`RecordWrite` 只做 `_hasWrites = true`（`BatchInsertRecoverySession.cs:121-124`，无 COM 调用、不可抛），
+  会话侧 `WriteTrackingScope.RecordWrite` 只做 `_audit.WriteStarted = true` + 转发，故两种位置在当前实现下等价。
+  **前瞻差异（必须记账）**：若将来该声明变成可抛，基线语义是「执行期分类结论」，新语义是「运行级错误 + 整次回滚」。
+  该位置不是意外，而是门禁 `Mode_assembly_sits_outside_the_executor_try_so_its_failure_stays_run_level`
+  的硬要求（写入声明处前缀 catch 计数 0 + 未闭合 `try` 深度 0 + `writes.RecordWrite();` 恰 1 次）。
+- **`total_seconds` 的停表点是两条链的历史差异**（第 4 轮以 git HEAD 逐行复核后更正本条，见「流程事实登记」）：
+  基线普通链在呈现段**之前**停总表（`:399 stopwatch.Stop();` → `:400 double seconds = stopwatch.Elapsed.TotalSeconds;`），
+  基准日志 `:550 TotalSeconds = stopwatch.Elapsed.TotalSeconds` 取的是那个已停的读数 → **不含**用户停留在结果对话框的时间；
+  基线接续链只拿到分段表 `sw`（`:163` 传参，全程不碰 `stopwatch`），总表由外层 finally `:502-504`
+  在接续呈现**之后**停 → **含**该时间。fatal/回滚/错误的提前返回分支（`:362/:388`）同样不经 `:399`，也含呈现耗时。
+  新结构的落点：普通链在 `BatchInsertNormalModeExecution.cs:150` 调 `telemetry.Freeze()` 后再读秒数（`:151`，
+  第 8 轮评审 R8-3 ① 校正：原写 `:156/:157` 是历史快照），
+  接续链与其提前返回分支不调，停表统一发生在 `WordBatchInsertRunPorts.CompleteRun` 的 `Freeze()`。
+  `ElapsedTotalSeconds` 保持纯读（不含停表副作用），停表权由调用点显式决定。口径由源码门禁
+  `Normal_chain_freezes_the_total_watch_before_presenting` 钉住（含「接续链不得提前 Freeze」的反向断言）。
+  **对 `compare-benchmark.ps1` 的影响**：普通链与基线同口径；接续链与基线同口径；两链之间不可互相比较。
+
+- **接续链在「恢复边界已开启、写入尚未发生」窗口抛异常时的收口**（第 2 轮评审 I-1，本条为精确补披露，替换原第 8 项口径）：
+  基线 `RunContinuation` 自有 try/catch（`:713-723`）只包住 `RecordWrite()`+`Execute`，恢复边界创建于 `:657`，
+  而 `:657 → :713` 之间（起始号扫描 `:669-673`、`ResolveNumberAlignment` `:675`、`new BatchInsertContext` `:677-691`、
+  执行器构造 `:704`、进度上报 `:708`）**不在任何 handler 内**；异常因此逃逸到 `RunBatchInsert` 的 catch（`:454-475`），
+  而那里的 `recoverySession` 是**普通路径的局部**（`:106` 声明、只在 `:227` 赋值），接续路径下恒为 null
+  → `:460` 的回滚与 `:479` 的 `Dispose` 双双跳过，边界既不回滚也不释放（UndoRecord 留在打开状态）。
+  新会话在该窗口执行 `boundary.TryComplete(false, true, …)` + finally `Dispose()`，即**实际会整次回滚**，
+  不只是「补一次 Dispose」。
+  **净效果核对**：① 文档内容无差异——该窗口内不可能有写入（`RecordWrite` 在 `:715`，晚于窗口），
+  回滚调用对空改动是幂等收口；② 用户提示文案与基线逐字一致（基线 `:474` = `处理过程中发生错误: {0}`，
+  新代码 `BatchInsertRunSession.cs:317` 同串（R8-3 ② 校正，原 `:316` 为历史快照）；回滚失败时两者同样输出「且未能恢复到执行前状态」串），
+  评审所称「用户看不到已恢复说明」不成立——基线在该情形下同样不给这句说明；③ 差异只在撤销记录是否被收口。
+  **覆盖**（第 6 轮评审 M-3 更正本条：此前引用的用例名 `Continuation_execution_exception_rolls_back_the_whole_run_and_keeps_write_started`
+  在当前树已不存在，且期望状态写成 `Rollbacked` 与红因日志互斥）：现行用例是
+  `BatchInsertRunSessionTests.cs:455` 的
+  `A_continuation_exception_escaping_the_execution_step_is_a_run_level_error_not_a_failed_continuation_prompt`，
+  断言 `Status=Error`、`ErrorMessage` 为原始消息、`Errors == ["处理过程中发生错误: 接续上下文组装失败"]`、
+  `result` 恰 0 次、`UiActions` 空、`complete` 恰一次、失败位 true / 取消位 false、`Audit.WriteStarted == false`
+  （组装窗口内还没有声明写入）。C-1 之前该用例期望 `Rollbacked`，C-1 把组装期异常改道为运行级错误后期望改为
+  `Error`（红因证据 `t10-c1-red.txt`）。**该用例是补覆盖，不是 RED→GREEN**：被测行为在上一轮 I-3 修复时已落地，
+  本轮先写测试即通过；判别力改用变异证明（见「证据」）。
+- 端口实例改为每次 `Run` 新建。真正修掉的跨运行残留是历史 coordinator 的**进度/状态栏间隔字段**
+  （`_refreshInterval`、`_memoryCleanInterval`、`_saveInterval`、`_fullGcInterval`、`_statusBarUpdateInterval`，
+  基线 `:29-33` 声明、`:253-259` 按文件数写入、`:303-305` 注入执行上下文）：单实例跨运行复用，
+  上一次大批量运行的间隔参数会漏进下一次小批量运行。`_deferredCleanup` **不是**基线字段，
+  它是新端口类自己的延迟释放列表（基线无对应物），不构成跨运行残留。
+- 删除历史死字段 `_saveInterval`（普通模式原声明/赋值但从未读取；保留会触发 CS0414 打破零警告门禁）。
+- `ResolveNumberAlignment` 提取到 `BatchInsertExecutorHelpers` 供两条模式共用，避免第 4 份重复副本。
+  **同向（int→`WdParagraphAlignment`、1=Left/3=Right/default=Center）现场实为 1 份**：
+  `NumberingRefreshUseCase.cs:189-196` 的 `ToAlignment(int)`，映射与 `BatchInsertExecutorHelpers.cs:122-129`
+  逐字相同（归 Task 11 合并）。其余三处**形态不同，不算同型副本**，此前记为「另有 3 份」是口径错误（第 2 轮评审 M-14）：
+  `NumberingScanService.cs:44-55`（default→**Left**、2→Center、3→Right，语义不同）、
+  `NumberingClearService.cs:110/207`（**enum→int** 反向映射）、
+  `InsertPhotosNumberingUiState.cs:97`（enum→UI 勾选态投影）。
+- `BatchInsertRecoverySession` 直接实现 `IBatchInsertRecoveryScope`，删除原端口内的 `WordRecoveryScope` 包装类：
+  包装类的 `.TryComplete(` 转发会让架构单归属 needle 出现第二个定义点。放宽 needle 还是删包装，选后者。
+
+### 分层与收尾隔离裁定（第 2/3 轮评审 I-4 / I-5 / I-6）
+
+- **I-4（端口收尾顺序与提示标题归属）**：不改结构，改由两条源码门禁钉住 ——
+  `Run_wrap_up_sequence_is_pinned_in_the_ports_adapter`（收尾段内 `Freeze();`/`CloseProgress();`/`WriteBenchmarkLog(`
+  各恰一次，且停表早于高性能退出、关窗早于写日志）与 `Mode_implements_do_not_own_prompt_titles`；
+  变异实测见「证据」③。
+- **I-5（模式实现持具体端口类 = 已裁定的分层折中，非疏漏）**：会话只依赖 `IBatchInsertRunPorts`
+  （`BatchInsertRunSession.cs:117`），两个模式实现刻意持 `WordBatchInsertRunPorts` 具体类
+  （`BatchInsertNormalModeExecution.cs:16`、`BatchInsertContinuationModeExecution.cs:15`），
+  因为它们要用适配器上不属于会话合同的 COM 侧窄面（`App`/`Table`/`Target`/`Performance`/`Telemetry`/`DeferCleanup`）；
+  把这些成员抬进接口只会让会话看见它不该看见的东西。**折中以白名单门禁显式登记**：
+  `Concrete_batch_insert_ports_dependency_stays_within_the_registered_set` 断言 `Assert.Equal` 精确三元素
+  （两个模式实现 + 创建端口的 coordinator），`WordBatchInsertRunPortsConcreteDependencyFileCeiling = 3` 只可下调；
+  要消除该折中须先把高性能模式/遥测/延迟释放拆成独立端口，归 **Task 12 / Task 14**。
+- **I-6（会话 finally 的收尾链不做逐句隔离 = 继承基线，本波不改）**：会话 `:344-351`（R8-3 ③ 校正值）
+  的 `audit.Build(ReadTargetColumnCount())` → `RecordAudit` → `CompleteRun` 逐句裸露，
+  任何一句抛异常都会让后续句子跳过（审计不落、进度窗不关、基准日志不写）并由 finally 异常掩盖原始异常。
+  基线同形：`finally`（`:476`）的 `RecordRunAudit(audit, tbl)`（`:495`）与 `TryWriteBenchmarkLog`（`:533`）
+  同样不包 `SafeIgnore`，基线只对消息泵与域代码两句做了隔离（`:511-529`）。
+  **本波已比基线多隔离一处**：`boundary.Dispose()` 包进 try/catch（`:325-332`，R8-3 ④ 校正值），避免释放失败吞掉整条收尾链。
+  进一步逐句隔离会改变「收尾失败时用户看到什么」的可观察行为，属行为变更，归 **Task 15 真机验收后**的独立波次裁定。
+
+### 第 2 轮评审 Minor 残留处置（M-6 / M-11，本波最后闭合）
+
+- **M-6「14 步时序中 `acquire` 无断言」= 前提已部分过期 + 残留已闭合**：评审时 `FrozenLifecycle` 为 13 步、
+  端口替身不记 `acquire`。当前树里替身 `TryAcquireTarget` 已记 `acquire`（`BatchInsertRunSessionTests.cs:802`，
+  R8-3 ⑤ 校正值；原写 `:754`，第 8 轮评审给出的 `:794` 经我本波 Grep 复核亦不符，以本值为准），
+  `FrozenLifecycle` 为 14 步且被两条成功链逐条 `Assert.Equal` 核对，故「13 步」不再成立。
+  **残留部分是列数活读**：`ReadTargetColumnCount()` 是真实 COM 调用，审计的 `ColumnsBefore`（会话 `:173`）
+  与 `ColumnsAfter`（收尾 `Build(...)`，`:343`）分别取自写前与收尾两次活读；替身原先返回常量，
+  把写前读取删掉、挪到收尾之后、或多读一次都不会让任何用例变红。
+  处置：替身改为**按调用次序返回**（`ColumnReadSequence`）并计次（`ColumnReads`），新增用例
+  `The_column_count_is_live_read_once_before_the_writes_and_once_at_the_end` 钉住次序（2→5）、
+  `StructureChanged` 派生、次数恰为 2 且 `audit` 恰一次。
+  **该用例是补覆盖，不是 RED→GREEN**（被测行为本已正确）；判别力以变异实测：
+  删 `:173` 的写前活读 → 该用例红（`Expected: 2, Actual: 0`，测试文件 `:125`，R8-3 ⑥ 校正值，原 `:121`）；
+  在 `:173` 之后多加一次活读 → 同一用例红（次数断言 3≠2）。两次变异均已复原，复原后
+  `BatchInsertRunSession.cs` 回到 493 行 / 21233 字节、无 `MUTATION-CHECK` 残留。
+- **M-11「`isContinuation` 两处判定 = 第二真源」= 前提已不成立，但据其新增门禁防回归**：
+  评审所指 coordinator `:73` 与会话 `:130` 在当前树分别为 `BatchInsertRunCoordinator.cs:72` 与
+  `BatchInsertRunSession.cs:145`，两处都读同一个命名谓词 `BatchInsertRequest.IsContinuation`
+  （唯一定义 `BatchInsertRequest.cs:46`，`= Options.ContinueFromCursor`），生命周期层内已无重新推导，
+  故「第二真源」不成立；评审建议的「在 `IBatchInsertModeExecution` 暴露 `IsContinuation`」**不采纳**——
+  模式由该谓词**选出**，让被选出的对象再自报身份会引入「请求与模式不一致」这一新失败模式（无对应历史行为）。
+  为防回归，新增源码门禁 `The_continuation_predicate_has_exactly_one_source_in_the_run_lifecycle`：
+  谓词表达式在请求合同里恰 1 处、两个生命周期文件必须用 `request.IsContinuation` 且 `Options.ContinueFromCursor`
+  命中 0 次。判别力双向变异实测：会话改回 `request.Options.ContinueFromCursor` → 门禁红；
+  在请求合同里加第二个同向谓词 → 同一门禁红（`Assert.Equal()`）。两处变异均已复原
+  （`BatchInsertRequest.cs` 回到 61 行 / 2166 字节，会话回到 493 行 / 21233 字节）。
+
+### 棘轮口径变更（INV-RATCHET，只可下调）
+
+`BatchInsertRunCoordinatorLineCeiling` 921 → **80**（实测 79）。本波拆出的归属点全部纳入地板值棘轮，
+并在评审轮次中持续下调（下调链本身即证据：每一轮的净删除量都落进上限，未放宽过一次）：
+
+| 归属点 | 第 2 轮评审时 | 第 4 轮冻结值 | **第 5 轮冻结值** | 第 5 轮实测 |
+|--------|--------------|--------------|-----------------|------------|
+| `BatchInsertRunSession.cs` | 510 | 493 | **478** | 478 |
+| `WordBatchInsertRunPorts.cs` | 412 | 410 | **410** | 410 |
+| `BatchInsertNormalModeExecution.cs` | 281 | 251 | **245** | 245 |
+| `BatchInsertContinuationModeExecution.cs` | 181 | 152 | **147** | 147 |
+| `BatchInsertExecutorHelpers.cs` | —（未覆盖） | 188 | **188** | 188 |
+| `BatchInsertModeExecution.cs`（合同） | —（未覆盖） | 108 | **101** | 101 |
+| `BatchInsertRunResult.cs` | —（未覆盖） | 166 | **166** | 166 |
+
+第 5 轮的四处下调全部来自 C-1 修复的物理删除（二次捕获网 + `DescribeException` 槽位 + `HasWrites` 死成员），
+其中 `HasWrites` 在第 5 轮实际未删（第 6 轮评审 M-1 指出该表述与树不符），本轮才物理删除，见「第 6 轮合并评审发现与处置」。
+端口因「删参数未减行」保持 410。
+
+- `BatchInsertRunResult.cs` 的第 3 轮冻结值原为 **171**，第 2 轮评审 I-2 修复（`ElapsedTotalSeconds` 由「读时停表」
+  改为纯读，停表唯一权归 `Freeze()`）后净删 5 行，**下调为 166**；上限常量 `BatchInsertRunResultLineCeiling` 同步。
+
+- 合同与结果载体在第 3 轮评审前**没有任何棘轮覆盖**，本轮补齐；`BatchInsertExecutorHelpers` 因 I-2 合流成为
+  新的唯一归属点，同步纳入地板值。
+- `God_module_line_count_does_not_exceed_frozen_ceiling` 的 `[Theory]` 由 4 例增至 **11 例**。
+- 单归属 needle `[Theory]` 由 4 例增至 **10 例**（含新增的 `new BatchInsertContext(` → `BatchInsertExecutorHelpers.cs`，
+  该 RED 实测报 `Assert.Single() Failure: The collection contained 2 items`）。
+- 依赖扩散门禁 `WordBatchInsertRunPortsConcreteDependencyFileCeiling = 3`（第 2 轮评审 I-5 的过渡保护）。
+- 行数口径与既有棘轮一致：`ArchitectureSourceInventory.LineCount` = `\n` 计数（末尾无换行时 +1）≡ `wc -l`。
+- 接续模式在 I-6 修复后一度 154 行 > 152，处理方式是压缩注释与内联局部变量回到 152，**没有放宽上限**。
+
+
+### 证据（第 4 轮冻结树实测快照）
+
+> 第 5 轮 C-1 修复后的读数见下方「第 5 轮合并评审发现与处置」一节；本节历史数字保留不删。
+> 冻结树 = 该轮 `git status` 的 11 改 + 8 未跟踪新增，之后无生产代码净改动；M-6/M-11 为证明判别力对生产文件做过
+> 临时变异，均已按行数+字节数复原并核对无 `MUTATION-CHECK` 残留，见「判别力」⑨。
+
+- committed-RED：生命周期单归属架构门禁与 `BatchInsertRunSessionTests`（收口时 **38 用例**，其中生命周期时序由
+  recording fakes 断言成功/取消/预检失败/执行异常/回滚失败五类序列，风险确认、审计、cleanup 每次最多一次）先失败后实现；
+  后续评审轮次补的用例若被测行为已存在（I-1、M-6 各一条），改以变异证明判别力，不冒充 RED。
+  **该类现为 39 用例**（+1 = M-6 的列数活读次序/次数用例）。
+- 新 API 缺失导致 CS0246（`IBatchInsertModeExecution`/`WordBatchInsertRunPorts` 等），先失败后实现。
+- **MSBuild Release `-t:Rebuild`**（M-6/M-11 闭合后的最终树）：`: error ` 命中 **0**、`: warning ` 命中 **0**，
+  日志尾行含 Rebuild 完成行（`.superpowers/sdd/logs/t10-final-build.txt`，命令
+  `D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe WordTools.sln -t:Rebuild -p:Configuration=Release -v:n -nologo`）。
+  **第 5 轮评审 M-6 更正（原称日志可证 `EXIT=0`，不可证）**：`t10-build.ps1` 把 MSBuild 输出写入日志，
+  而 `EXIT=`/`ERR=`/`WARN=` 三个令牌由 `Write-Output` 只回显到终端 stdout，**不在日志文件内**。
+  因此该轮 `EXIT=0` 的依据是当时的终端回显，未被落盘，事后不可复核。按本节自设的「三方对账方可入账」纪律，
+  后续构建证据必须把 stdout 一并落盘（`t10-build.ps1` 第 5 轮起改为 stdout 与日志同时保留），
+  否则只允许申报日志可复核的口径（error/warning 命中数 + 完成行）。
+- **全量 xUnit**（最终冻结树复跑）：失败 **0** / 通过 **730** / 已跳过 **16** / 总计 **746**，`EXIT=0`
+  （读数链：725/0/16/741 → 727/0/16/743（I-1 补覆盖 + `WriteStarted` 断言拆分）→ 728/0/16/744（I-2 回正的新门禁）
+  → 729（M-6 列数活读用例）→ 730（M-11 单一真源门禁）；跳过集合自始至终恒为 16 条门控豁免，无新增豁免）。
+- **定向 Architecture + BatchInsert**：272 通过 / 0 失败 / 3 跳过 / 275 总计。
+- **architecture 单跑**：**43 / 43 通过**；**会话单跑**：**39 / 39 通过**；两者合跑 **82 / 82 通过**。
+- **`automation/` 无界面档**（`python -m pytest -q`，走 `pytest.ini` 默认 `-m "not integration and not ui_integration"`）：
+  **474 passed / 65 deselected / 58.11s / EXIT=0**。
+- **编码审计**（M-6/M-11 改动后复跑）：19 个改动/新增文件全部 `bom=False`、`utf8strict=True`、乱码标记 0，
+  `TOTAL=19 BAD=0`（`.superpowers/sdd/encoding-audit.ps1`，文件清单由 `.superpowers/sdd/t10-enc-audit.ps1` 固定）。
+- **行数实测与棘轮逐项相等**：79 / 493 / 166 / 108 / 251 / 152 / 410 / 188
+  （`.superpowers/sdd/logs/t10-linecounts.ps1`）。
+- **门禁判别力（变异实测，逐次复原）**：
+  ① 把接续链起始号扫描从 `EnterRunScope` 挪进 `Execute` → `Start_number_scan_reads_the_table_inside_the_high_performance_scope`
+  转红（38 例中 1 失败），复原后 38/38 绿；首轮变异「只在 `Execute` 里新增一次读取」因门禁取首个 `IndexOf` 命中而 38/38 仍绿，
+  已改为中和 `EnterRunScope` 内的唯一读取，证明「挪位」与「加一份」都必须红。
+  ② 把接续 `ReportsRejectionReasonInBenchmark` 由 `false` 改 `true` 且把回滚失败的 `ShowCompletion(0, 0,` 改为真实计数 →
+  新增两个门禁同时转红（41 例中 2 失败），复原后 41/41 绿、行数回到 152。
+  ③ 端口收尾顺序与提示标题门禁（I-4/I-5）由第 2、3 轮评审的变异实测确立，本轮沿用。
+  ④ **I-1 补覆盖的判别力**（因该用例写入时被测行为已存在，无法走 RED→GREEN，改用变异证明）：
+  把 `BatchInsertRunSession.cs:241` 改为 `audit.WriteStarted = scope.HasWrites && outcome.Succeeded;` →
+  `Continuation_execution_exception_rolls_back_the_whole_run_and_keeps_write_started` 转红（2 例中 1 失败），
+  `Execution_exception_is_classified_by_the_mode_and_rolls_back_exactly_once` 亦单独转红（1 例中 1 失败）；
+  复原补丁后 79/79 绿（会话 38 + 架构 41）。
+  ⑤ **I-2 停表点**：`Reading_the_elapsed_total_does_not_stop_the_total_watch` 在修复前实测 1 失败（读取即停表），
+  修复（getter 改纯读）后转绿；该用例是真 RED→GREEN。
+  ⑥ **I-2 前提否证后的回正（第 4 轮）**：新增门禁 `Normal_chain_freezes_the_total_watch_before_presenting`
+  先写即红（42 例中 1 失败，红因 = 普通链没有呈现前停表），加 `telemetry.Freeze()` 后 80/80 绿（会话 38 + 架构 42）；
+  两个方向的变异实测：a) 把 `Freeze()` 挪到读秒数**之后** → 该门禁转红；b) 在接续链呈现段加一次 `Freeze()`
+  （同行替换，行数不变）→ 同一门禁的 `Assert.Equal()` 转红；复原后 80/80 绿。
+  ⑦ **M-6 列数活读次序/次数**（补覆盖，写入即绿，故用变异定论）：a) 删会话 `:173` 的写前活读 →
+  `The_column_count_is_live_read_once_before_the_writes_and_once_at_the_end` 转红（1 例中 1 失败，
+  `Expected: 2, Actual: 0`，`t10-m6-mutA.txt`）；b) 在 `:173` 之后多加一次活读 → 同一用例转红，
+  **第 5 轮评审 M-5 更正红因登记**：日志 `t10-m6-mutB.txt` 的首个失败断言是
+  `BatchInsertRunSessionTests.cs:122`（`Assert.Equal(5, result.Audit.ColumnsAfter)`，`Expected: 5 / Actual: 2`），
+  **不是**此前登记的「`ColumnReads` 3≠2」；机理 = 多余的活读把 `ColumnReadSequence = {2, 5}` 的第二个读数消耗掉，
+  收尾列数拿到 2。`Assert.Equal(2, ports.ColumnReads)`（`:124`）在同一用例内但因先红于 `:122` 而未及执行，
+  故当时无法从日志证到；复原后 39/39 绿。
+  ⑧ **M-11 单一真源门禁**（同样写入即绿）：a) 会话 `:145` 改回 `request.Options.ContinueFromCursor` →
+  `The_continuation_predicate_has_exactly_one_source_in_the_run_lifecycle` 转红（1 例中 1 失败）；
+  b) 在 `BatchInsertRequest.cs` 加第二个同向谓词 → 同一门禁的 `Assert.Equal(1, ...)` 转红；复原后 43/43 绿。
+  ⑨ 变异复原的对账方式：每次复原后核 `LINES` 与 `BYTES` 回到变异前读数（会话 493/21233、请求 61/2166），
+  并核 `MUTATION-CHECK` 命中 0 次；不依赖记忆判定「已复原」。
+
+### 流程事实登记（不粉饰，供 Task 14 与后续波次参考）
+
+- **并发违规一次**：本波曾把一条 `python -m pytest -q -m "not word_required"` 误判为「无界面档」并在其后并发执行 Release Rebuild。
+  实际 `word_required` 不是 `pytest.ini` 注册的 marker（只是 `automation/lib/expectations.py` 的局部变量），
+  该表达式等于跑全档含真 Word；`bin/Release/WordTools.dll` 被 `NumberingRefreshE2E`(PID 50424) 锁定，
+  构建产出 3 条 `MSB3061/MSB3026`，且那次测试结果不可归属。
+  处置：`stop-pytest.ps1` 停止（`residual=0`）→ 确认无 WINWORD/E2E 残留 → 冻结树串行重跑全部证据（即上一节读数）。
+  **教训**：`automation` 档的「无界面」判据只能是 `pytest.ini` 里真实注册的 marker 表达式
+  （`not integration and not ui_integration`），且真 Word 档与 build/`dotnet build` 严禁并发。
+- **评审自述对账纪律**：第 1 轮合并评审因「评审对象错位 + 声称的修复与 md5 复原在 git 中毫无痕迹 + 读数不符」被整轮作废，
+  处置见下一节。任何「已修复/已复原」类自述必须以 `git status` + 行数 + 测试读数三方对账后方可入账。
+- **第 2 轮评审 I-1 的前提更正**（登记以免后续照错误前提返工）：其「基线 `RunContinuation` 无自身 try、
+  `recoverySession` 是普通路径局部变量，因此既不回滚也不释放」只对 `:657 → :713` 的组装窗口成立；
+  进入执行段后基线自有 try/catch（`:713-723`）与 `TryComplete`（`:734`）、`Dispose`（`:750`）。
+  该窗口内不可能有写入（`RecordWrite` 在 `:715`），故新代码的整次回滚对文档内容是幂等收口，
+  且两侧用户提示串逐字相同（基线 `:474` / 新 `BatchInsertRunSession.cs:317`，R8-3 ②' 校正值）。
+  据此**不改动代码**，只做补披露与补覆盖（见「行为刻意变更」与「证据」）。
+- **第 2 轮评审 I-2 的前提不实 + 本波据此引入的漂移（第 4 轮发现并回正）**：评审称「基线在呈现处
+  `stopwatch.Elapsed.TotalSeconds` 不停表，停表发生在 finally，因此新代码的 `total_seconds` 系统性变小」。
+  以 `git show HEAD:WordTools/Services/BatchInsert/BatchInsertRunCoordinator.cs` 逐行复核后否证：
+  普通链在呈现前**就**停表（`:399` Stop → `:400` 读），日志 `:550` 取已停读数。
+  本波当时照该前提把 getter 改成纯读，结果让普通链的停表点后移到收尾，**反而把结果对话框的停留时间计入
+  `total_seconds`** —— 一次由错误评审前提驱动的、真实引入的行为漂移（影响 `compare-benchmark.ps1` 阈值判据字段）。
+  现按基线口径回正：普通链在呈现段显式 `Freeze()`，接续链不调；getter 仍为纯读（保留评审的样式诉求）。
+  **教训**：评审发现的「与基线不同」必须以基线原文行号复核后方可动生产代码；评审条目的证据行号若来自评审包
+  （含 diff 头），偏移不可直接引用。本轮另据此复核了 I-1，同样只否证了其范围（见上）。
+- **行尾状态登记（第 2 轮评审 M-16）**：`git diff --stat` 对 **10 个**受改文件提示
+  `LF will be replaced by CRLF the next time Git touches it`
+  （`ArchitectureConvergenceTests.cs`、`BatchInsertOptionsTests.cs`、`WordTools.Tests.csproj`、
+  `BatchInsertExecutorHelpers.cs`、`BatchInsertOptions.cs`、`BatchInsertRecoverySession.cs`、
+  `BatchInsertRequest.cs`、`BatchInsertRunCoordinator.cs` 及台账、计划两份 docs）。这是**仓库既有行尾状态**（`.gitattributes`/
+  autocrlf 组合造成），非本波引入，本波未做行尾归一化；登记在此以免后续把行尾噪声误读成本波改动。
+
+
+### 第 5 轮合并评审发现与处置（2026-09-26，Spec ❌ / Needs fixes / Critical 1 + Important 3 + Minor 7）
+
+评审报告 `.superpowers/sdd/v2/task-10-review-round5.md`。其行号引用逐条以 `git show HEAD` 基线取证文件
+`.superpowers/sdd/logs/baseline-coord-git.cs`（920 行）与新树实际行号复核后成立，方可动生产代码（沿袭「评审自述对账纪律」）。
+
+**C-1（Critical，行为漂移，已修复）**：会话在执行段之外另设第二层捕获网，并把异常交回模式做「二次分类」。
+基线两条链都只在 `executor.Execute` 外面套 try（普通 `:324-332`、接续 `:713-723`），
+**「组装上下文 + 构造执行器」位于该 try 之外**（普通 `:280-314`、接续 `:677-704`），
+所以组装期异常在基线走**运行级错误**：外层 catch `:454-474` → `Status="Error"`（`:456`）、
+`ShowError("处理过程中发生错误: {原始消息}", "错误")`（`:474`）、**不调 ShowCompletion**、关窗在 finally（弹窗之后）。
+新代码的二次捕获网把同一异常改判为「致命回滚分支」，产生四处可见漂移：提示文案/标题（`提示` + 「…本次接续失败。文档已恢复到执行前的状态…」，接续基线 `:762-765`）、
+`ShowCompletion` 多调用一次（基线致命分支 `:387-388` 只在该分支自有语义下成立）、基准 `Status` 由 `Error` 变 `Rollbacked`、
+关窗时序前移到弹窗之前。台账此前断言「与基线逐字一致」——**不实**，随本轮一并更正。
+- 修法：删除会话对 `Execute` 的第二层捕获网（会话现 `:232` 单点调用、`:289` 唯一外层 catch、`:317` 原始消息口径），
+  并删除合同里的 `DescribeException` 槽位（模式不再持有异常口径权）。
+- 连带修复本轮自身引入的回归：`audit.WriteStarted` 原由执行段之后的 `scope.HasWrites` 回填，异常路径直接丢失该事实；
+  改为「声明写入的那一刻即落账」（`WriteTrackingScope.RecordWrite` → 会话 `:425`），与基线 `:318-320`（`RecordWrite()` 紧邻
+  `audit.WriteStarted = true;`）同位。~~`HasWrites` 成员随之删除~~（第 6 轮评审 M-1 更正：该成员第 5 轮并未删除，
+  台账当时写强了；第 6 轮才物理删除，见「第 6 轮合并评审发现与处置」M-1 行）。
+- 行为用例：新增 3 条（普通/接续组装期异常 = 运行级错误且呈现面为空；写入声明后抛异常仍保留 `WriteStarted` 且整次回滚），
+  改写 1 条回滚失败用例。committed-RED 实测 `t10-c1-red.txt`：**4 失败 / 36 通过 / 40 总计**，红因
+  `Expected: "Error" / Actual: "CompletedWithFailures"`（`:417`、`:446`、`:470`）与
+  `Expected: "RollbackFailed" / Actual: "CompletedWithFailures"`（`:546`）。
+  删网后复跑 `t10-c1-green.txt` 剩 1 失败 = `Assert.True(result.Audit.WriteStarted)`（`Expected: True / Actual: False`，`:447`），
+  即上条回归；落账时机修复后 `t10-c1-green2.txt` **40/40 绿**。
+
+**Important 三项 = 门禁判别力，全部以变异实测闭合**（续上节「判别力」①–⑨，本轮新增 ⑩–⑭，日志同目录）：
+
+> **行号口径（第 7 轮评审 N-3 整改，第 8 轮评审 R8-3/R8-4 扩围并校正自指指针）**：
+> **本台账内所有** `文件:行号` 引用（不限某个文件），除紧邻标注「当轮实测」者外一律视为**历史快照**；
+> 因为每轮都会插入新断言与新登记条目，声明行与段落行号必然整体漂移。定位一律以**方法名 / 条目名**为准，
+> 不以行号为准。当前树的生产/测试/门禁声明行现值，登记在「第 7 轮合并评审发现与处置」节的 **N-3 处置行**
+> 与「第 8 轮收口」节的读数表里；历史段落中的旧行号不回填、只就地校正为本节口径下的当轮实测值。
+- **I-1** `Normal_chain_freezes_the_total_watch_before_presenting` 原判据取首个命中，
+  「把 `Freeze()` 上提到 `_ports.ShowError(` 之前」可静默绕过；现补唯一性断言 + 「最后一次 `_ports.ShowError(` 必须早于冻结点」。
+  变异 ⑩：普通链新增一次提前 `Freeze()` → 该门禁转红（`Expected: 1 / Actual: 2`，`t10-r5-mutBC.txt`，架构 46 例中 4 失败，
+  另 2 项为注入行触发的行数棘轮 250>245 / 150>147，属预期的连带红）。
+- **I-2** `The_continuation_predicate_has_exactly_one_source_in_the_run_lifecycle`（`:436`）原扫描面不含端口与模式实现，
+  宣称口径大于验证口径；现把合同、结果载体、端口、两模式、`BatchInsertExecutorHelpers` 全部纳入 `.Options.ContinueFromCursor` 0 命中断言。
+  变异 ⑪：在普通模式实现加一处同向谓词 → 转红（`Expected: 0 / Actual: 1`，`:470`，`t10-r5-mutD.txt`）。
+- **I-3** `Start_number_scan_reads_the_table_inside_the_high_performance_scope`（`:297`）只钉次序不钉唯一，
+  「复制一份读取」恒绿（第 4 轮台账已自认）；现补两模式各 `CalculateNextSequenceNumber` 恰好 1 次。
+  变异 ⑫：与 I-1 同批注入重复读取 → 转红（`Expected: 1 / Actual: 2`，`:321`，`t10-r5-mutBC.txt`）。
+- 新增两条 C-1 防回归门禁：`The_session_does_not_reclassify_exceptions_that_escape_the_execution_step`（`:482`，
+  会话内 `DescribeException` 0 命中、`mode.Execute(` 恰 1 次、原始消息串恰 1 次）与
+  `Mode_assembly_sits_outside_the_executor_try_so_its_failure_stays_run_level`（`:505`，`[Theory]` 2 例，
+  判据 = 组装锚点 < `writes.RecordWrite();` < `catch (Exception ex)` 且 RecordWrite 恰 1 次）。
+  变异 ⑬：把普通链组装挪进执行器 try → Theory 的普通例转红
+  （断言消息「组装与执行器构造必须早于写入声明、且整体位于执行器 try 之外（基线两条链同形）」，`:520`，`t10-r5-mutA.txt`，45/1/46）。
+- M-3 一并闭合：`Mode_implements_do_not_own_prompt_titles`（`:335`）补 `Assert.DoesNotContain("MessageBox.", text)`，
+  堵住模式直达第二呈现路径。变异 ⑭：接续模式加一处 `MessageBox.Show` → 该门禁转红（`t10-r5-mutE.txt`，2 失败含行数连带）。
+  门禁注释已声明：字面型门禁防「无意漂移」，不防「蓄意伪装」（串拼接/注释复述仍可绕过）。
+- 全部变异复原后对账：`t10-r5-restored-arch.txt` **46/46 绿**，行数/字节数回到变异前读数，`MUTATION-CHECK` 命中 0。
+
+**Minor 处置**：
+- **M-1 已修**：端口 `ConfirmRisk(riskSummary, isContinuation)` 的 `isContinuation` 从未被使用（服务缺失一律拒绝与模式无关），
+  参数删除（合同 `BatchInsertRunSession.cs:45`、端口 `:211`、会话调用 `:191` 同步），替身改由 `riskSummary.IsContinuation` 记录接续位。
+- **M-2 登记为「已接受的与基线差异」，不改代码**：会话收尾无条件读一次列数（`BatchInsertRunSession.cs` 审计段），
+  基线在 sink 为空时早退不读（`:883`），净效果 = 多一次只读 COM 调用，无用户可见差异、无写入。
+  理由：审计列数的单一归属在会话侧，按 sink 是否存在分支会把「审计事实来源」重新分散到两个所有权层；
+  端口 `ReadTargetColumnCount` 自带 `try/catch → 0`（`:166-182`），只读失败不影响收尾。
+- **M-4/M-5/M-6/M-7 为文档不实更正**，逐条落在本节上方对应登记处（「行为刻意变更」纠正集合收窄、
+  判别力⑦b 红因改写、构建证据 `EXIT=` 可证口径改写、报告 §4.4 与计划用例数对齐）。
+
+**棘轮下调（INV-RATCHET，只可再降）**：会话 493→**478**、普通模式 251→**245**、接续模式 152→**147**、合同 108→**101**；
+端口 410 不变（删参数未减行）。`[Theory]` 行数例的 ceiling 实参随常量同步，实测逐项目标相等。
+
+**第 5 轮冻结树读数**（本机实测，日志落盘）：全量 xUnit **失败 0 / 通过 734 / 已跳过 16 / 总计 750**
+（`EXIT=0`，`.superpowers/sdd/logs/t10-full-run.txt`）；会话 **40/40**、架构 **46/46**；
+Release `-t:Rebuild` **`EXIT=0` / `ERR=0` / `WARN=0`**，stdout 摘要已落盘
+`.superpowers/sdd/logs/summary-t10-r5-build.txt`（M-6 纪律整改后的新采集方式）。
+**第 6 轮评审 M-4b 更正本行口径**：`t10-full-run.txt` 内当时**没有** `EXIT=` 令牌（脚本只把它打到 stdout），
+所以该 `EXIT=0` 是由「失败: 0」推得、非落盘直证；`t10-full.ps1` 已改为将 `EXIT=<code>` 追加进同一日志文件，
+第 6 轮档 `t10-r6-full-run.txt` 尾部含 `EXIT=0` 令牌，属落盘直证。
+
+**本轮主动披露的两处残余事项（不粉饰，交第 6 轮评审与用户裁决）**：
+1. **起始号扫描与进度窗的相对次序**：新代码的接续/普通链起始号读取位于 `EnterRunScope`（14 步时序的 enter-scope 步），
+   在 progress 步之前；基线普通链的对应读取在 `_progressReporter?.Show()`（`:263`）之后的 `:272`。
+   净影响面 = 「扫描失败时进度窗是否曾出现过一瞬」。这是本波冻结 14 步时序时已定的次序选择（第 4 节「行为刻意变更」第 2 条），
+   本轮未擅自改动；是否需要按基线逐链复位，请评审与用户裁定。
+   **→ 第 6 轮已裁定并执行**（见下节 I-1）：用户 2026-09-26 裁定「复位基线序」，普通链扫描移入 `Execute` 顶部。
+2. **`BatchInsertModeOutcome.FromContext(null)` 的空上下文兜底在生产路径已不可达**
+   （C-1 修复后组装期异常不再进模式结论）；保留为防御，列 **Task 14 死代码候选**，本轮不删以维持棘轮只降不改口径。
+
+
+### 第 6 轮合并评审发现与处置（2026-09-26，Spec 有条件通过 / Critical 0 + Important 3 + Minor 7）
+
+评审报告：`.superpowers/sdd/v2/task-10-review-round6.md`（评审对象 = 第 5 轮修复后的冻结树，base `41fbd7a`）。
+本轮逐条独立复核后处置如下；**每条的「成立/不成立」判定都给出当前树或基线的行号证据**，未按评审结论盲改。
+
+| 项 | 评审判定 | 本轮复核 | 处置 |
+|----|----------|----------|------|
+| **I-1** | 普通链起始号扫描相对进度窗的位置与基线不同 | **成立**：会话 `BatchInsertRunSession.cs:227-228` 是 `EnterRunScope` → `ShowProgress`，扫描原在第 5 轮的 `EnterRunScope` 尾部；基线 `:262 Enter` → `:263 Show` → `:272 扫描`。**本条「接续链 `:669-673 < :708` 与基线一致，不受影响」口径过强（第 7 轮评审 N-1 证伪）**：该半句只核对了「扫描」一步，未核对基线接续链的上下文组装 `:677-702` 与执行器构造 `:704` 相对进度窗 `:708` 的位置 —— 那两步在第 5 轮已被挪进 `Execute`（即晚于进度窗），接续链同样存在次序漂移，只是本轮没查到。见下节 N-1 | **用户裁定 = 复位基线序（2026-09-26）**。扫描移到 `BatchInsertNormalModeExecution.Execute` 顶部（`telemetry.T2` 之前、`:100` 组装之前、executor `try` 之外），仍在会话保证的 `Performance.Enter/Exit` 作用域内，异常继续逃逸到会话 `:289` 外层 catch（运行级语义不变）。RED 先行：`t10-r6-red-i1.txt` 该门禁按新序转红（`:314` 断言，1 失败 / 46 通过）→ 移动后 `t10-r6-green-arch2.txt` **47/47**。同步：接口文档 `BatchInsertModeExecution.cs:24` 措辞回调（进入段不再声明扫描），「行为刻意变更」第 2 条按裁定改写；第 5 轮「两条模式上互换」的不实措辞一并纠正（实际只有普通链变过） |
+| **I-2** | `Mode_assembly_sits_outside_the_executor_try_…` 对「写入声明之前新增 catch」静默放行 | **成立**：原 `:517` 从 `writeMarker` 起找 catch，只钉「之后有执行期 catch」，不钉「之前零 catch」 | 补 `Assert.Equal(0, CountOccurrences(text.Substring(0, writeMarker), "catch (Exception"))`（两个 `[InlineData]` 均生效）。判别力变异 **MutF**：在普通链 `writes.RecordWrite();` 之前注入 `if (false) { try … catch (Exception ex) … }` → `t10-r6-mutF.txt` 该 Theory 转红（另 1 例失败是行数连带 248>245，符合棘轮口径）；复原后回绿 |
+| **I-3** | 端口 `_runStarted` 是基线「未选文件 → 不写审计、不写基准日志」（基线 `:85-89`）的唯一持有者，无门禁无 headless 覆盖 | **成立**：`WordBatchInsertRunPorts.cs:51/:122/:282/:292`，端口不在 headless 编译输入（`WordTools.Tests.csproj:141-143`），本轮前无任何门禁引用 `_runStarted` | 新增源码门禁 `The_run_started_gate_is_the_only_barrier_a_rejected_run_meets`（开工标记恰 1 次 + 「未选择任何图片文件」早于它 + `if (!_runStarted` 恰 2 次 + 两处早退分别落在 `RecordAudit`/`CompleteRun` 体内）。判别力 **MutG**：删 `CompleteRun` 的早退 → `t10-r6-mutG.txt` **恰好 1 例红**（计数断言），证实评审「删此行全量仍绿」的推断已被封堵。**MutH**：把 `_runStarted = true;` 移到无文件否决之前 → `t10-r6-mutH.txt` 同一门禁转红（位置断言）。**披露**：第三条「方法体内位置」断言未单独变异验证（前两条已覆盖同一场景的主要后果），登记为未证面板 |
+| **M-1** | 台账称 `HasWrites` 已删除，实际 `BatchInsertRecoverySession.cs:80` 仍在 | **成立**：本轮 Grep 全库，生产侧无消费方，只有基线快照与历史文档引用 | 物理删除该属性（`_hasWrites` 内部仍用于 `:123/:195`），`BatchInsertRecoverySession.cs` 实测 **251→249** 行（该文件不在棘轮表内，无需改冻结值）；台账 :737 与第 5 轮处置段的原表述就地标注「第 5 轮实际未删，第 6 轮补删」，不静默改写历史。删除后全库 `HasWrites` 在生产 `.cs` 0 命中 |
+| **M-2** | 「零命中」清单含当前树存在的 `RunAuditState`/`MapColumnPolicy`，`SafeIgnore` 自述有 56 处命中却列入删除清单 | **成立**：`RunAuditState` 3 处 + `MapColumnPolicy` 4 处均在 `BatchInsertRunSession.cs:144/:180/:184/:394/:414/:416/:434` | 「旧路径物理删除的口径」一节收窄为「旧 coordinator 符号在生产编译输入内零命中」，并把两个符号改登记为**在会话内以私有形态重建的搬迁归宿**（附行号与钉住它们的门禁名）；`SafeIgnore` 从删除清单移出 |
+| **M-3** | 台账 :653 引用的用例名不存在，且期望状态写成 `Rollbacked` 与同段 `Error` 口径互斥 | **成立**：现树实际用例是 `BatchInsertRunSessionTests.cs:455` 的 `A_continuation_exception_escaping_the_execution_step_is_a_run_level_error_not_a_failed_continuation_prompt`，断言 `Status=Error` | 该条改写为真实用例名 + 逐条真实断言（含 `complete` 恰一次、失败位 true、`Audit.WriteStarted == false`），并注明 C-1 前期望是 `Rollbacked`、红因证据 `t10-c1-red.txt` |
+| **M-4a** | 编码审计「20 个文件全部通过」不实：`MISSING` 条目被计入 `TOTAL=20` | **不成立（评审误判）**：`summary-t10-r5-verify.txt:7` 是 `--- LINECOUNTS ---` 段标记、`:19` 是 `--- ENCODING ---`，`MISSING` 在 `:18`（属行数清单段）；编码段 `:20-39` 恰 20 行 `OK` 且 `:40 TOTAL=20 BAD=0`。故「20 个文件 UTF-8 严格解码通过」与树一致 | 不改结论，只登记误判理由。**但其中有一条真实子问题**：`t10-linecounts.ps1:13` 的旧路径 `.superpowers\logs\review10-baseline-coordinator.cs` 已失效（快照早改名），本轮重指向 `.superpowers\sdd\logs\baseline-coord-git.cs` 并补入 `BatchInsertRecoverySession.cs`；第 6 轮读数额无 `MISSING` |
+| **M-4b** | 全量运行的 `EXIT=0` 在 `t10-full-run.txt` 内无对应令牌，属「表述强于证据」 | **成立**：旧 `t10-full.ps1` 只把 `EXIT=` 打到 stdout，未落盘 | `t10-full.ps1` 已改为把 `EXIT=<code>` `Add-Content` 进同一日志文件；第 6 轮全量档 `t10-r6-full-run.txt` 尾部含 `EXIT=0` 令牌，报告 §12 的「由 失败:0 推得」措辞作废（改为落盘直证） |
+| **M-5** | 报告/台账的行号与计数引用簇过期（报告 §2 表、台账偏离登记的行数与 csproj 链接行号） | **成立** | 台账「偏离计划的决定」段首加快照声明引用块（终态行数与 `WordTools.Tests.csproj:141-143` 指向冻结值表）；报告 §2 同类过期在 §13 统一声明「§2 为第 1 轮快照」 |
+| **M-6** | `BatchInsertModeExecution.cs:74` 注释「上下文为 null 表示进入段自身出错」已被 C-1 推翻 | **成立** | 注释改为「防御分支：现生命周期下进入段出错直接落会话的运行级 catch，生产不可达」。分支本体仍由 `BatchInsertModeOutcomeTests.cs:57-71` 钉住，删除留 Task 14 |
+| **M-7** | `BatchInsertNormalModeExecution.cs:96 var target = _ports.Target;` 死局部变量 | **成立** | 随 I-1 的扫描搬迁一并删除（扫描直接用 `_ports.Target.RowIndex`），普通模式维持 **245** 行不动 |
+
+**变异复原三方对账**：`MUTATION-CHECK` 在 `WordTools/**/*.cs` 命中 **0**；八项生产行数回到冻结值
+（79/478/166/101/245/147/410/188）；架构档 `t10-r6-restored-arch2.txt` **47/47 绿**。
+**流程事实（不粉饰）**：MutH 复原时曾漏回原 `_runStarted = true;` 行，导致第一次「复原确认」档
+`t10-r6-restored-arch.txt` 出现 1 例红（锚点消失断言）；补回该行后重跑才得到 47/47。
+即「已复原」结论第 6 轮再次由门禁而非记忆判定，且判定过程含一次真实失败。
+
+**第 6 轮冻结树读数**（本机实测，全部落盘）：权威 Release `-t:Rebuild`
+`EXIT=0 / ERR=0 / WARN=0`（`summary-t10-r6-build.txt`）；定向 **277 通过 / 3 跳过 / 280**；
+会话 **40/40**；架构 **47/47**（+1 = 新端口门禁）；全量 **失败 0 / 通过 735 / 已跳过 16 / 总计 751**
+且 `EXIT=0` 令牌已落盘（`t10-r6-full-run.txt`）。编码审计 20 文件 `TOTAL=20 BAD=0`，行数清单无 `MISSING`。
+
+
+### 第 7 轮合并评审发现与处置（2026-09-26，Spec 有条件通过 / Critical 0 + Important 1 + Minor 3）
+
+评审报告：`.superpowers/sdd/v2/task-10-review-round7.md`（评审对象 = 第 6 轮修复后的冻结树）。
+评审员自报本轮**零写入、零变异**，其重跑读数只有控制台回显、未落盘 ⇒ 其 277/47/40 不作为证据档，
+本章所有读数由我按第 7 轮当前树重跑并落盘（见末段）。
+
+| 项 | 评审判定 | 本轮复核 | 处置 |
+|----|----------|----------|------|
+| **N-1** | 接续链「进度窗 vs 上下文组装/执行器构造」次序与基线相反，且未登记为刻意变更（Important） | **成立**。我先独立对读基线 `baseline-coord-git.cs:648-727`：接续扫描 `:669-673` → 组装 `:677-702` → 执行器构造 `:704` → **进度窗 `:708`（全链唯一一次，且在三步之后）**；第 5 轮树把组装与构造放在 `Execute` 内，而会话 `BatchInsertRunSession.cs:227→:228` 是 `EnterRunScope` → `ShowProgress`，净次序为「开窗早于组装」，与基线相反。本波第 6 轮只核了扫描一步（见上节 I-1 行的就地标注），**这是我自己漏查的镜像漂移**，不是评审扩大解释 | **用户裁定 = 复位基线序（2026-09-26，与 I-1 同方案）**。接续的「组装 + 执行器构造」上移进 `EnterRunScope`（`_executor` 成为该实现字段），`Execute` 收窄为 `RecordWrite` + 执行器 `try/catch`。合同 `EnterRunScope` 增形参 `BatchInsertPreparedRun prepared`（组装需要 `prepared.Plan`/映射），5 个归属点同步（合同、两实现、会话调用、替身）。**committed-RED 先行**：新门禁 `Continuation_builds_its_context_and_executor_before_the_progress_window` 转红 `t10-r7-red-n1.txt` **1 失败 / 47 通过 / 48**（堆栈 `:560`，`EXIT=1` 落盘）→ 搬迁后 `t10-r7-green-n1.txt` **48/48**。接口文档 `BatchInsertModeExecution.cs:24` 与「行为刻意变更」第 2 条按裁定改写。**编译一致性由权威 Release `-t:Rebuild` 证明**（模式实现与端口不在 headless 编译输入） |
+| **N-2** | I-2 的「写入声明之前零 catch」仍可被「外层 try 起在组装之前、catch 落在写入声明之后」绕过（Minor·门禁残余） | **成立**。评审员自述该形状未经变异实测（其 §4.4 标注 unverified），我复核索引推理后接受前提，但把结论等级留给自己的变异实测 | 前缀计数升级为**配对检查**：在原 `Assert.Equal(0, CountOccurrences(prefix, "catch (Exception"))` 之后补 `Assert.Equal(0, OpenTryDepthAt(text, writeMarker))`（新私有 helper：截断行内注释后按 `try/catch/finally` 词边界配对计数）。判别力变异 **MutI**：在普通链组装之前起一层未闭合 `try`、把 `catch` 落在 `writes.RecordWrite();` 之后 → `t10-r7-mutI-run.txt` **恰好 1 例红**（只命中新断言，`Expected: 0 / Actual: 1`，堆栈 `:537`），且为行内改写、行数保持 245，未触发行数棘轮连带红。复原对账 `t10-r7-mutI.txt`：BEFORE/AFTER **同 `LINES=245` / `BYTES=11300` / `SHA256=993F8DB8…542`**、`MUTATION-CHECK=0`；复原后 `t10-r7-restored-arch.txt` **48/48**。**披露**：`[Theory]` 的接续例未单独注入变异（其锚点形状与普通例同源），登记为未证面板 |
+| **N-3** | 台账第 5 轮处置段的门禁行号在本轮插入后整体错位约 10 行（Minor·文档过期） | **成立**。评审给的 `:900/:904/:910/:913/:916` 我实测确为过期行号 | 取评审提供的第二方案（**不回填历史段落冒充现值**）：在第 5 轮「Important 三项」段首加「行号口径」引用块，声明历史行号为当轮快照、定位一律以门禁方法名为准、现值只在第 7 轮读数段给出。**第 7 轮当前树声明行实测**（`ArchitectureConvergenceTests.cs`，Grep 逐名核对）：`Batch_insert_lifecycle_calls_have_exactly_one_production_owner` `:265`、`Batch_insert_coordinator_no_longer_owns_a_second_write_path` `:274`、`Start_number_scan_reads_the_table_inside_the_high_performance_scope` `:297`、`Mode_implements_do_not_own_prompt_titles` `:345`、`Normal_chain_freezes_the_total_watch_before_presenting` `:414`、`The_continuation_predicate_has_exactly_one_source_in_the_run_lifecycle` `:446`、`The_session_does_not_reclassify_exceptions_that_escape_the_execution_step` `:492`、`Mode_assembly_sits_outside_the_executor_try_so_its_failure_stays_run_level` `:515`、`Continuation_builds_its_context_and_executor_before_the_progress_window` `:553`（本轮新增）、`The_run_started_gate_is_the_only_barrier_a_rejected_run_meets` `:602` |
+| **N-4** | 第 6 轮变异复原对账缺「字节数/哈希」维度；`logs/` 残留两份同轮构建档（`t10-r6-build.txt` 与怪名 `r6`）（Minor·证据卫生） | **成立**。r6 的 `t10-r6-mut*.txt` 只有测试读数与 `EXIT=` 令牌，无 SHA256/字节数；重复档属实 | ① 从第 7 轮起把**哈希纳入变异对账口径**：新增 `.superpowers/sdd/logs/t10-r7-hash.ps1`（参数 `-Path -Log -Label`，ASCII-only，`Add-Content -Encoding ascii` 落 BEFORE/AFTER 的 `FILE/LINES/BYTES/SHA256` + `MUTATION-CHECK`），MutI 已按该口径出档；② **不追溯伪造 r6 哈希**（注入现场已不可复现，只能承认口径弱一档），r6 的复原结论改由「行数 + 门禁」限定表述；③ 权威档注明：第 6 轮 Release 构建的权威日志 = `logs/t10-r6-build.txt`（`summary-t10-r6-build.txt` 的 `LOG=` 令牌指向它），`logs/r6` 与 `logs/summary-r6` = 同轮早跑的**作废重跑档**，仅留存不删（不是我本轮创建，不擅自删他人证据）；④ 评审附带指出的 `t10-full.ps1` 用 `-Encoding utf8`（Windows PowerShell 下带 BOM）只影响**证据档自身**，被评审源码 20 文件在编码审计里全部 `bom=False`，本波不改脚本以免破坏已落盘档的可比性 |
+
+**评审 §4「无法从静态输入判定」五项的归属**：①真 Word 当前树读数（N-1 后接续进度窗可见性、普通链开窗时机、
+收尾消息泵/关窗现场感受、`total_seconds` 新旧 CSV 可比性）= **待用户串行实测后口述入账，禁止预填**；
+②`UiActions` 行为级验证 = 真 Word 档；③M-7「注释未用来挤行数」的历史逐行比对 = 承认无法证明（文件未跟踪、无 git 历史可比），
+只保留「现文注释皆为设计意图」的当轮判定；④N-2 绕过形状的「确实全绿」= 本轮已由 MutI 实测升级为事实（评审的 unverified 标注作废）；
+⑤r6 变异的操作过程 = 不可复核，台账只登记红因与日志文本。
+
+**第 7 轮冻结树读数**（本机实测，全部落盘）：权威 Release `-t:Rebuild` **`EXIT=0 / ERR=0 / WARN=0 / DONE=4`**
+（`summary-t10-r7-build.txt`，原始档 `t10-r7-build.txt`）；定向 **278 通过 / 3 跳过 / 281**（`t10-r7-directed.txt`，
+较第 6 轮 +1 = N-1 新门禁）；会话 **40/40**；架构 **48/48**；全量 **失败 0 / 通过 736 / 已跳过 16 / 总计 752**
+且尾部含 `EXIT=0` 令牌（`t10-r7-full-run.txt`）。八项生产行数回到冻结值 **79/478/166/101/245/147/410/188**
+（`summary-t10-r7-verify.txt:18-25`，逐行实测相等；`BatchInsertRecoverySession.cs` 249、会话替身档 1192、
+`BatchInsertModeOutcomeTests.cs` 104、基线快照 920）；编码审计 20 文件 `TOTAL=20 BAD=0`，行数清单无 `MISSING`。
+**注**：`summary-t10-r7-verify.txt` 的中文行在读取端显示为乱码，属显示层解码错误（同一文件 `TOTAL=20 BAD=0`、
+`bom=False utf8strict=True` 为 ASCII 直读），按仓库规则不据此改文件。
 
 
 
+### 覆盖边界（显式披露，非实测通过）
+
+- **机制（第 3 轮评审 I-5）**：`WordTools.Tests.csproj` 是 SDK 风格工程，靠手工 `<Compile ... Link=...>` 挑选
+  生产文件且**无 `ProjectReference`** —— 本波只链接 3 个 COM-free 文件（`BatchInsertRunResult.cs`、
+  `BatchInsertModeExecution.cs`、`BatchInsertRunSession.cs`）。因此 `WordBatchInsertRunPorts.cs` 与两个模式实现
+  **根本不在无界面测试的编译输入内**：删掉端口收尾的关进度窗、把停表点后移、改模式槽位取值，
+  都不会让任何无界面测试变红（评审与本波均以变异实测确认）。
+- **为何不在本波补链接**：把两个模式实现纳入 headless 编译会被 COM 执行器闭包
+  （`BatchInsertContinuationExecutor`/`BatchInsertNormalPlanActions` 等）与 SDK 隐式 using 造成的
+  `Application` 二义性挡住，属结构改造而非补 using，归 **Task 12（图片 COM 写入拆分）/ Task 14（静态总闸门）** 闭合。
+  该判断已写入 `WordTools.Tests.csproj` 注释，避免后人重复尝试。
+- **过渡保护（当前非实测通过的等价物）**：① 源码字符串/顺序门禁 **7 条**，逐条点名如下：
+  `Batch_insert_lifecycle_calls_have_exactly_one_production_owner`（单归属 needle `[Theory]` 10 例）、
+  `Batch_insert_coordinator_no_longer_owns_a_second_write_path`、
+  `Start_number_scan_reads_the_table_inside_the_high_performance_scope`、
+  `Mode_implements_do_not_own_prompt_titles`、
+  `Mode_implementations_keep_their_adjudicated_slot_values_and_prompt_shape`（`[Theory]` 2 例）、
+  `Continuation_rollback_failure_presentation_reports_zero_counts`、
+  `Run_wrap_up_sequence_is_pinned_in_the_ports_adapter`；
+  另有两条第 4 轮新增、同属该保护网：`Normal_chain_freezes_the_total_watch_before_presenting`（I-2 回正）与
+  `The_continuation_predicate_has_exactly_one_source_in_the_run_lifecycle`（M-11 防回归），共 **9 条**；
+  **第 5 轮 C-1 后再补 2 条**（`The_session_does_not_reclassify_exceptions_that_escape_the_execution_step`、
+  `Mode_assembly_sits_outside_the_executor_try_so_its_failure_stays_run_level`，`[Theory]` 2 例），
+  **第 6 轮 I-3 再补 1 条**（`The_run_started_gate_is_the_only_barrier_a_rejected_run_meets`，端口 `_runStarted` 门禁），
+  源码级门禁 **12 条**；另有 3 条第 6 轮就地强化（扫描位置、写入前零 catch、`MessageBox.` 口径归入既有门禁）；
+  **第 7 轮 N-1 再补 1 条**（`Continuation_builds_its_context_and_executor_before_the_progress_window`，
+  接续组装/执行器构造早于进度窗），源码级门禁合计 **13 条**；第 7 轮就地强化 1 条
+  （写入声明前由「catch 前缀计数」升级为「未闭合 try 深度配对」，封堵跨声明绕过）；
+  **第 8 轮不新增源码门禁**（用户裁定 = 方案 2 收口，判据见「第 8 轮合并评审发现与收口」节）：
+  门禁数仍 13 条，动能判力改动两处 —— 一条行为断言补进既有会话用例（进入段收到 `prepared` 的实例同一性，
+  已用生产侧变异证明），一处棘轮下调（coordinator 80→79）；R8-7 的四类绕过形状**以门禁注释显式登记为盲区**，
+  不写成断言、也不静默忽略；
+  ② 权威 Release 构建 0 error/0 warning；
+  ③ 会话侧 **40** 条冻结时序用例约束端口调用序列（含 14 步时序与列数活读次序/次数）；
+  ④ 真 Word 端到端档承担行为验证，**其当前树读数尚未取得**（收口清单见「第 8 轮真机收口清单」）。
+- **`UiActions` 断言缺口（第 2 轮评审 M-8）**：`RecordingRunPorts.UiActions` 在 headless 只能由 `ScriptedMode` 触达，
+  真实呈现参数（「接续不关进度窗」「回滚失败显示 0/0」）此前无任何保护；本轮以源码门禁钉住口径，
+  行为级验证仍留真 Word 档。
+- **当前冻结树无界面宿主档**（2026-09-27）：`python -m pytest automation/tests -q -p no:cacheprovider
+  --basetemp=<仓库内全新目录> -m "not ui_integration"` → **513 passed / 1 skipped / 25 deselected / EXIT=0 / 766.23s**；
+  命令结束后 `WINWORD` 进程为 0。本次 `-q` 回执未展开唯一 skip 的用例身份，因此只登记计数，不把该 skip 推断成既有管理员门控。
+- **状态优先级阻塞修复（2026-09-27，TDD）**：新增三条组合合同，分别覆盖「取消 + 回滚失败」、
+  「取消 + 运行级异常」、「取消 + 已成功回滚的致命失败」。撤回修复时三条均以实际状态 `Cancelled` 变红；
+  恢复修复后 **3/3 GREEN**，完整 `BatchInsertRunSessionTests` **43/43**。最终不变量为
+  `RollbackFailed` / `Rollbacked` / `Error` 优先于并行取消信号，`Cancelled` 事实仍单独保留；session 保持 **478 行**。
+- 当前树的 Task 10 人工真机收口清单仍待用户串行实测后按口述入账，禁止预填；`ui_integration` 与真实安装/注册/卸载档本波未运行，最终 ACCEPTED 仍归 **Task 15**（需再次授权）。
+
+
+##BLOCK_CLEAR## Task 10 收口清单 9 项归属已裁决（2026-09-26 用户裁决 = **拆并入 Task 11/12 + 新建 Task 10b**；
+用户选项文案含 Task 14，但逐项分配后无项落在 Task 14，故未给 14 增派收口项）：
+本波做的是计划 §Task 10 的「统一运行生命周期」，而清单里那 9 项是 Task 9 视图适配器波次遗留的**插图请求/窗体侧**
+收口项，两者同名不同物。裁决后的逐项归属（唯一定义点见计划 §Task 10b / §Task 11 / §Task 12 的新增条目）：
+
+| # | 收口项 | 新归属 | 理由 |
+|---|--------|--------|------|
+| 1 | `InsertPhotosRequest` 不可变化 | Task 11 | 下游要往这个对象上继续搭写入侧，先冻构造再拆才不返工 |
+| 2 | automation 三处 `Activator.CreateInstance` 绕过工厂 | Task 11 | 「唯一构造点」棘轮必须对自动化入口同样成立，属请求侧 |
+| 3 | cm→pt 双实现（builder `28.35f` vs `ImageService.ValidateAndConvertHeight`） | Task 11 | 与图片写入同轴，三入口等价性目前不比较 `MinHeight` |
+| 4 | `InsertPhotosOrchestrator` 的 1 处 Services→Forms 依赖 | Task 11 | 依赖方向收敛与请求/编排拆分同批做 |
+| 5 | `BatchInsertSourceMode` 与 `InsertPhotosRequestMode` 合并裁决 | Task 12 | 两个平行枚举的语义边界由图片策略/COM 写入拆分才能判定 |
+| 6 | `UpdateAutoNumberingState()` 内 `ApplyNativeNumberingConstraints()` 视觉反馈归属 | **Task 10b** | 窗体生命周期收敛 |
+| 7 | `ImagesPerRow_ValueChanged` 直读控件写会话、写失败仅 `Debug.WriteLine`（Task 9 Important-2） | **Task 10b** | 属行为变更，不能混进纯搬迁波次 |
+| 8 | 自动化 peek 快照（`CaptureAutomationPeekSnapshot`）外迁 | **Task 10b** | 布局之外唯一仍留在窗体的投影职责 |
+| 9 | 进程全局物理键盘态充当取消信号 → `ICancellationSignal` 注入 | **Task 10b** | 可测性缺陷，与 Task 10 的端口注入同构 |
+
+第 1 项之外的其余项在 Task 9 台账段的原文描述继续有效，本表只登记归属，不重述内容。
+`NonAdapterServicesFormsDepCeiling = 1` 的唯一在案者（第 4 项）在 Task 11 之前保持现状。
+
+### 第 1 轮合并评审：**作废**（结论未采信，发现清单未登记）
+
+评审员返回「Spec ✅ / Approved / Critical 0 / Important 2 / Minor 7」，但三条可核验矛盾使它不可采信：
+
+1. **评审对象错误**：其全部核验点与发现都落在 `InsertPhotosForm.cs`、`IInsertPhotosViewPort` 9 成员、
+   `ImagesPerRow_ValueChanged`、presenter、26 条 presenter 用例——这些是**已提交且已评审过的 Task 9** 主题，
+   与本波改动面（`Services/BatchInsert/**`）无交集。
+2. **声称的动作与 git 真相冲突**：它声称对自己评审的代码施加变异并改动生产文件
+   （"applied fixes ... 1189/1191"、"fix commit pending"、"4 new test cases added by this wave"）。
+   实测：`git status --porcelain` 仍是本波自身的 8 改 + 7 新增，`WordTools/Forms/InsertPhotosForm.cs`
+   **未出现在改动列表**且仍为 **1187** 行（`wc -l`），协调器 80 行。即其声称的修复与 md5 复原**均不存在**。
+3. **读数不符**：它报全量 700/0/16/716；本波两次实测均为 **696/0/16/712**。
+   它把 +44 条通过归因于"本波新增 4 条用例"，实际是 `BatchInsertRunSessionTests` 30 条 + 架构门禁 14 条。
+4. 其承诺写入的交付物 `.superpowers/sdd/task-10-review.md` 最终**不存在**（`find`/`ls`/`Read` 三方核验），
+   报告本体无法复核。
+
+处置：不登记其任何发现，不据此改代码；重派第 2 轮评审并在派发词里显式列明本波文件范围、
+把 Task 9 主题列为「不在范围」、**禁止写文件与禁止变异检验**（判别力只许靠阅读推理判断，
+需变异才能定论的项必须写成"未验证：需单独授权"）。第 2 轮派发目标交付物 = `.superpowers/sdd/v2/task-10-review-round2.md`。
+
+**流程事实登记（供 Task 14 参考）**：评审子代理可以声称自己改了代码而工作树毫无痕迹，因此
+**任何「已修复 / 已复原」类自述都必须用 `git status` + 行数 + 测试读数三方对账后才能入账**。
+本轮正是靠这一步拦下了不可采信的结论。
+
+### 第 8 轮合并评审发现与收口（2026-09-26，Spec 有条件通过 / Critical 0 + Important 0 + Minor 8）
+
+评审报告 = `.superpowers/sdd/v2/task-10-review-round8.md`。第 7 轮四项处置（N-1..N-4）经评审独立复核
+**全部成立**（N-1 闭合、N-2 现树判定准确、N-3 十声明行 10/10 相等、N-4 哈希对账升级为「日志↔现树互相对」）。
+收口方式经用户裁定 = **方案 2（真机收口）**：本波只做下列 8 项登记/文档/断言动作，
+不再扩结构；方案 1（补 headless 可测面）未触发其前提条件，其工作并入 **Task 12**。
+
+| 项 | 评审判定 | 主控处置 | 落点 |
+|----|----------|----------|------|
+| **R8-1** | 台账「偏离计划的决定 3」把接续链 `Dispose` 写成普通链次序，且接续该步后移未登记（行为净零） | 采纳。决定 3 改为**分链表述**（普通链基线 `baseline-coord-git.cs:479` 在呈现后；接续链基线 `:750` 在呈现前），并在「行为刻意变更」新增登记条含净零证明（`_finished` 使 `TryDispose` 成空操作：`BatchInsertRecoverySession.cs:155/:184/:230-239/:244-247`） | 「行为刻意变更」第 8 轮条 |
+| **R8-2** | 接续链 `RecordWrite` 相对执行器 `try` 的位置与基线相反，由门禁要求但未登记 | 采纳。与 R8-1 并入同一条目登记，并显式记账**前瞻差异**：若该声明将来可抛，基线判「执行期分类结论」、新结构判「运行级错误 + 整次回滚」 | 同上 |
+| **R8-3** | 行号口径只覆盖 `ArchitectureConvergenceTests.cs`，7 处生产/测试行号仍以现值口径过期引用 | 采纳（扩围 + 就地校正 6 项）。口径改为「本台账内所有 `文件:行号`，除标注当轮实测者外一律视为历史快照」；校正值见各处内联标注 | 「行号口径」块 + ①–⑥ |
+| **R8-4** | 口径声明的自指指针不实（声称现值在「第 7 轮冻结树读数」段，实际在 N-3 处置行） | 采纳。声明改为指向 N-3 处置行与本节读数表 | 「行号口径」块 |
+| **R8-5** | 门禁注释把基线行数写成 921（实测 920，`git hash-object` 与 HEAD blob 同源） | 采纳。注释改 920（纯注释，不动棘轮、不增行） | `ArchitectureConvergenceTests.cs` RUN-LIFECYCLE 注释 |
+| **R8-6** | coordinator 上限 80 而实测 79，「八项逐项相等」对该项弱 1 行 | 采纳修法一：上限**下调为 79**（符合棘轮只可下调），下调后八项全部等于实测，表述重新成立 | `BatchInsertRunCoordinatorLineCeiling` |
+| **R8-7** | `OpenTryDepthAt` + 前缀计数仍可被 4 类形状绕过（现树四类均无触发面；评审未注入变异） | **不升级**（用户裁定）。在门禁内显式登记四类盲区 ①块注释 ②行内字符串含 `//` ③只认 `catch (Exception` ④物理位置=语义位置假设，并给出现树无触发面的实测依据；真实行为覆盖归 Task 12 + 真 Word 档 | `Mode_assembly_sits_outside…` 注释 |
+| **R8-8** | 会话把 `prepared` 传给进入段这一事实**无任何断言**（`BatchInsertRunSession.cs` 在 headless 编译输入内 ⇒ 可补的缺口，非已登记边界） | 采纳修法 ①（行为断言，非文本门禁）：替身记 `PreparedSeenFromEnterScope`，普通成功链加 `Assert.Same(ports.PreparedRun, …)`。判别力以**生产侧变异**证明（调用点改传 `null` ⇒ 恰该断言红） | `BatchInsertRunSessionTests.cs` |
+
+**R8-8 的 RED 说明（不以推测补全）**：被测行为（会话把 prepared 交给进入段）在第 7 轮 N-1 时已正确落地，
+因此补断言后先绿、无法 committed-RED。这与台账既有口径一致（第 2 轮评审 I-1 条：补覆盖 ≠ RED→GREEN，
+判别力改用变异证明）。红/绿/复原三份日志见本节末尾读数。
+
+**Task 12 交付判据登记（方案 1 的形态，本波不做）**：若下列四类变异中任何一类在无界面测试下**全绿**，
+说明文本门禁路线已到收益边界，Task 12 必须补对应的 headless 可测面（执行器构造注入缝 + 端口行为替身），
+不得再以源码顺序门禁交差：
+① 端口/模式实现类（`WordBatchInsertRunPorts.cs`、两模式 `.cs`）内的 COM 写入口径被删或挪位；
+② 进入段收到的 `prepared` 与执行段使用的 `prepared` 被换成不同实例（本波已钉住会话调用点，模式内部仍不可判）；
+③ `BatchInsertRecoverySession.Dispose` 与结果呈现的相对次序在真实 Word 侧的差别（静态只能判 .NET 侧空操作）；
+④ 组装路径上新增捕获结构（R8-7 四类形状的任一变体）。
+
+**第 8 轮冻结树读数（2026-09-26 21:4x–21:51 本机实测，全部落盘）**：
+
+| 命令 / 度量 | 读数 | 档 |
+|-------------|------|----|
+| MSBuild Release `-t:Rebuild`（权威构建） | `EXIT=0` / `ERR=0` / `WARN=0`；原始输出仅 3 行（`WordTools -> bin\Release\WordTools.dll` + 构建完成提示）。**披露**：本轮脚本的 `DONE` 令牌正则（`'--> Project'`）在该 MSBuild 版本输出下命中 0，故 `DONE=0` 是**脚本口径失效**，不是「没构建」；不再据此推断项目数 | `logs/summary-t10-r8-build.txt`、`logs/t10-r8-msbuild-out.txt` |
+| 全量 xUnit | 失败 **0** / 通过 **736** / 已跳过 **16** / 总计 **752**，`EXIT=0` | `logs/t10-r8-full-run.txt:39-40` |
+| `~BatchInsertRunSessionTests` | **40 / 40**（本轮未新增用例，R8-8 是把断言加进既有用例） | `logs/t10-r8-session-r88.txt` |
+| `~ArchitectureConvergenceTests` | **48 / 48**（本轮未新增门禁，R8-6/R8-7 改常量与注释） | `logs/t10-r8-arch-r88.txt` |
+| 定向 `~Architecture\|~BatchInsert` | **278 / 0 失败 / 3 跳过 / 281 总计** | `logs/t10-r8-directed-r88.txt` |
+| R8-8 判别力变异（会话进入段调用点改传 `null`） | **恰好 1 例红**：`Assert.Same() Failure: Values are not the same instance / Expected: BatchInsertPreparedRun / Actual: null`，堆栈 `BatchInsertRunSessionTests.cs:line 71`，`EXIT=1`；变异态 BEFORE/AFTER 同 `LINES=478`/`BYTES=21093`/`SHA256=CC3A5164…BB12`、`MUTATION-CHECK=0` | `logs/t10-r8-red-r88.txt` |
+| 复原后哈希（本轮改动面） | `BatchInsertRunSession.cs` LF=478 BYTES=21097 `66CDC1E2…2483`；`BatchInsertRunSessionTests.cs` LF=1197 BYTES=52815 `E2127A2B…E62`；`ArchitectureConvergenceTests.cs` LF=826 BYTES=56110 `2257700F…DF9F`；本台账 LF=1171 `DE026DE3…7FC2`；四档全 `bom=False CR=0`。**台账自指口径**：`DE026DE3…7FC2/1171` 是本节写入**之前**的快照；台账自身在后续各节写入中持续增长，
+故**不声明台账自身的「最新」哈希**（任何自指哈希在写完的下一秒即过期）。三个代码文件的哈希在收尾复跑
+（同一档 `FINAL-R8-CHECK` 段）与本表逐字相同，故生产/测试净零结论不受台账自身变动影响 | `logs/summary-t10-r8-hash.txt` |
+| 八项行数 vs 棘轮 | **79 / 478 / 166 / 101 / 245 / 147 / 410 / 188 逐项等于上限**（R8-6 下调后 coordinator 由「实测 79 < 上限 80」变为相等；本轮无其他下调）；`BatchInsertRecoverySession.cs` 249（未入门禁） | `logs/summary-t10-r8-verify.txt:11-19` |
+| 编码审计 | `TOTAL=20 BAD=0`，全部 `bom=False utf8strict=True`，行数清单无 `MISSING` | `logs/summary-t10-r8-verify.txt:24-50` |
+
+**R8-8 复原对账的口径披露（不把弱证据写成强证据）**：本轮**未**在注入变异前先取一次基线哈希，
+因此「复原 = 回到变异前状态」的证明强度是：① Edit 工具按精确字符串反向替换（`null` → `prepared`）；
+② 复原地 LF=478 与变异态 LF=478 相等且字节数 +4 与「`prepared` 比 `null` 多 4 字符」一致；
+③ 复原后全量 736/0 与第 7 轮同读数。哈希三方对账（BEFORE=未变异态）从下一轮起恢复执行。
+`logs/t10-r8-green-r88-stdout.txt`（可读，40/40）与 `logs/t10-r8-red-r88-stdout.txt`（UTF-16 乱码）
+是脚本迭代期间的作废回显，**不作证据档**，仅说明该次运行未落总结文件。
+
+**本轮改动面（3 文件，零生产行为变更）**：`ArchitectureConvergenceTests.cs`（注释 921→920、coordinator 上限 80→79、
+R8-7 四类盲区注释）、`BatchInsertRunSessionTests.cs`（替身记 `PreparedSeenFromEnterScope` + 普通成功链 1 条 `Assert.Same`）、
+本台账（R8-1~R8-4 分链登记 / 口径扩围 / 6 处行号校正 / 本轮读数与判据）。
+`WordTools/Services/BatchInsert/**` 生产代码本轮**净零改动**（唯一写入是一次已复原的变异）。
+
+### 第 8 轮真机收口清单（方案 2 的收口动作，需用户串行实测后口述入账）
+
+**执行约束**：真 Word 档必须单进程串行跑（一次只开一个 Word），每观测点独立记录；
+`读数` 列**一律留空**，只接受用户实测后口述的内容，禁止代填或推断（台账口径见「流程事实登记」）。
+判据口径 = 与 `baseline-coord-git.cs` 的历史行为一致；凡「静态已可判为净零」的项若现场出现差异，即升级为待裁项并重开处置。
+
+| # | 观测点 | 操作 | 预期（基线口径） | 读数（待用户口述） |
+|---|--------|------|------------------|--------------------|
+| 1 | 接续链开窗时机 | 光标放在表格某行，选若干图片，勾选「从光标处续插」，点开始 | 点击后**先有一段无窗期**（读起始编号 + 组装上下文 + 构造执行器），随后才出现进度窗（基线 `:669-704` 早于 `:708`） |  |
+| 2 | 普通链开窗时机 | 同上但不勾续插 | 进度窗**几乎立即出现**，起始号扫描在窗之后（基线 `:263 Show` 早于 `:270-272`） |  |
+| 3 | 接续组装失败时窗口是否闪现 | 续插时目标行处于会让编号扫描/组装失败的状态（如选中区域非表格单元格、或表被保护） | 进度窗**一次都不出现**，直接弹运行级错误「处理过程中发生错误: …」 |  |
+| 4 | 收尾观感 | 任一链跑完到对话框消失后 | 结果对话框**先**关闭进度窗再弹 / 或按基线口径：完成呈现时进度窗仍在，关窗发生在收尾链；实测记录「是否出现双窗并存」「关闭顺序」 |  |
+| 5 | 撤销记录收口（R8-1 挪位） | 一次普通批量插入完成后按 Ctrl+Z 一次；再做一次接续插入同样操作 | 两条链都应**一次撤销整次回滚**到执行前状态；若接续出现「只能撤销一部分」或 Word 报撤销栈异常，即 R8-1 的挪位在真实侧非净零 ⇒ 升级待裁 |  |
+| 6 | `total_seconds` 可比性 | 用 `scripts/capture-benchmark-baseline.ps1` 采集一轮，与同规模历史行比对 | 普通链读数**不含**结果对话框停留时间；接续链**含**；两链之间不可互比（见「收尾停表点」条） |  |
+| 7 | Esc 取消路径 | 大批量执行中按 Esc | 取消后进度窗关闭、状态栏复原、基准日志 `Cancelled=True`；不再残留打开的撤销记录 |  |
+| 8 | 回滚失败分支 | 现场难以稳定制造 | 允许标注「无法实测」，该项维持静态判定 + 源码门禁，不计入已实测通过 |  |
+
+**完成后动作**：把上述读数写回本表 `读数` 列，并把「覆盖边界」条目 ④ 从「尚未取得」改写为「已实测（列明项号）+
+未实测（列明项号与原因）」；届时 Task 10 才转 `DELETE_DONE`，最终 ACCEPTED 仍归 **Task 15**。
+提交、安装、注册各自单独取授权（授权只覆盖当波）。

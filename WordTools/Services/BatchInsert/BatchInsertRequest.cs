@@ -42,6 +42,9 @@ namespace WordTools.Services
 
         public bool IsFolderMode => Mode == BatchInsertSourceMode.Folder;
 
+        /// <summary>本次请求是否为续插（从光标处接续）。选模式与运行生命周期共用这一个判据。</summary>
+        public bool IsContinuation => Options.ContinueFromCursor;
+
         /// <summary>本次请求涉及的图片总数。</summary>
         public int CountFiles()
         {
