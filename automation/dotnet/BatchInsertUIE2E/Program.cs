@@ -477,6 +477,7 @@ namespace BatchInsertUIE2E
             catch (Exception ex)
             {
                 payload["error"] = ex.Message;
+                payload["error_stack"] = ex.ToString();
                 return payload;
             }
             finally

@@ -158,6 +158,9 @@ namespace NumberingRefreshE2E
 
                 var result = refresh.Invoke(null, new object[] { table, doc, 2, progress });
                 var after = CaptureTable(table);
+                var reopened = Environment.GetEnvironmentVariable("WORDTOOLS_E2E_VERIFY_REOPEN") == "1"
+                    ? VerifySavedReopened(word, ref doc, after)
+                    : null;
 
                 var variant = new Dictionary<string, object>
                 {
@@ -170,6 +173,7 @@ namespace NumberingRefreshE2E
                     ["observed_effects"] = DiffEffects(before, after),
                     ["result"] = SerializeResult(result),
                     ["progress"] = progressMessages,
+                    ["saved_reopened"] = reopened,
                 };
                 return variant;
             }
@@ -180,6 +184,63 @@ namespace NumberingRefreshE2E
                     try { doc.Close(false); } catch { }
                     System.Runtime.InteropServices.Marshal.ReleaseComObject(doc);
                 }
+            }
+        }
+
+        private static object VerifySavedReopened(Application word, ref Document doc, List<object> expected)
+        {
+            var path = Path.Combine(Path.GetTempPath(), "wordtools-numbering-acceptance-" + Guid.NewGuid().ToString("N") + ".docx");
+            var imageCount = doc.InlineShapes.Count;
+            Document reopened = null;
+            try
+            {
+                doc.SaveAs2(path);
+                doc.Close(false);
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(doc);
+                doc = null;
+                reopened = word.Documents.Open(path, ReadOnly: true);
+                var actual = CaptureTable(reopened.Tables[1]);
+                if (actual.Count != expected.Count || reopened.InlineShapes.Count != imageCount)
+                {
+                    throw new InvalidOperationException("Saved numbering document shape or cell count changed.");
+                }
+
+                for (var index = 0; index < expected.Count; index++)
+                {
+                    var before = (Dictionary<string, object>)expected[index];
+                    var after = (Dictionary<string, object>)actual[index];
+                    foreach (var key in new[] { "row", "col", "readable", "text", "number", "native", "list_value", "seq_fields", "images" })
+                    {
+                        if (!Equals(before[key], after[key]))
+                        {
+                            throw new InvalidOperationException("Saved numbering cell changed: " + before["row"] + "," + before["col"] + " / " + key);
+                        }
+                    }
+                }
+
+                return new Dictionary<string, object>
+                {
+                    ["pass"] = true,
+                    ["cell_count"] = actual.Count,
+                    ["inline_shape_count"] = imageCount,
+                    ["readonly_reopened"] = true,
+                };
+            }
+            finally
+            {
+                if (reopened != null)
+                {
+                    reopened.Close(false);
+                    System.Runtime.InteropServices.Marshal.ReleaseComObject(reopened);
+                }
+
+                var resolvedPath = Path.GetFullPath(path);
+                var tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!resolvedPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Unexpected numbering acceptance cleanup path.");
+                }
+                if (File.Exists(resolvedPath)) File.Delete(resolvedPath);
             }
         }
 
