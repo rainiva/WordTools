@@ -266,7 +266,7 @@ namespace WordTools.Services
                     case TableCellContentKind.Empty:
                         break;
                     case TableCellContentKind.PureNaPlaceholder:
-                        if (!TableService.PrepareCellForReplacement(
+                        if (!TableCellReplacementService.PrepareCellForReplacement(
                             table.Cell(placement.RowIndex, placement.ColumnIndex),
                             snapshot,
                             allowNaPlaceholder: true,
@@ -392,7 +392,7 @@ namespace WordTools.Services
                 {
                     try
                     {
-                        string text = TableService.CleanCellText(table.Cell(targetRow + 1, column).Range.Text);
+                        string text = TableCellInspector.CleanCellText(table.Cell(targetRow + 1, column).Range.Text);
                         int parsed;
                         if (NumberingTextParser.TryParseLeadingNumber(text, out parsed) && parsed > 0)
                         {
@@ -456,7 +456,7 @@ namespace WordTools.Services
                             break;
                         }
 
-                        builder.Append(TableService.CleanCellText(cell.Range.Text));
+                        builder.Append(TableCellInspector.CleanCellText(cell.Range.Text));
                         builder.Append('|');
                         builder.Append(cell.Range.InlineShapes.Count);
                         builder.Append('|');

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Office.Interop.Word;
+using Range = Microsoft.Office.Interop.Word.Range;
 
 namespace WordTools.Services.Tables
 {
@@ -16,7 +17,7 @@ namespace WordTools.Services.Tables
     /// 任何 COM 读取异常都返回 <see cref="TableCellContentKind.Unreadable"/>，
     /// 绝不退化为 Empty——把读不到的格子当空白格会导致覆盖用户内容。
     /// </summary>
-    internal static class TableCellInspector
+    internal static partial class TableCellInspector
     {
         internal static TableRowSnapshot Inspect(Table table, int rowIndex, int columnCount)
         {
@@ -166,7 +167,7 @@ namespace WordTools.Services.Tables
                 }
 
                 int rowCellCount = table.Rows[rowIndex].Cells.Count;
-                return TableService.ShouldTreatCellCountMismatchAsMerged(columnIndex, rowCellCount, columnCount);
+                return ShouldTreatCellCountMismatchAsMerged(columnIndex, rowCellCount, columnCount);
             }
             catch (Exception ex)
             {

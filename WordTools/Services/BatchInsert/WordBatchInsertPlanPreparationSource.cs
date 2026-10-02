@@ -80,7 +80,7 @@ namespace WordTools.Services.BatchInsert
                 snapshot = new BatchInsertPreparationSnapshot(
                     rows,
                     columnShape,
-                    TableService.IsTableFixedColumnWidth(table));
+                    TableSelectionReader.IsTableFixedColumnWidth(table));
                 return true;
             }
             catch (Exception ex)

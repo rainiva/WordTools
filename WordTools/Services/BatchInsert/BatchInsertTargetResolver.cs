@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Office.Interop.Word;
+using Application = Microsoft.Office.Interop.Word.Application;
 
 namespace WordTools.Services
 {
@@ -65,7 +66,7 @@ namespace WordTools.Services
                 return false;
             }
 
-            if (!TableService.IsSelectionInTable(selection))
+            if (!WordTools.Services.Tables.TableSelectionReader.IsSelectionInTable(selection))
             {
                 error = "请先选中一个表格！";
                 return false;
@@ -131,7 +132,7 @@ namespace WordTools.Services
             Table table;
             try
             {
-                table = TableService.GetCurrentTable(selection);
+                table = WordTools.Services.Tables.TableSelectionReader.GetCurrentTable(selection);
             }
             catch (Exception ex)
             {

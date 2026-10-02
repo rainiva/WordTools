@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Office.Interop.Word;
+using Range = Microsoft.Office.Interop.Word.Range;
 using WordTools.Services.Numbering;
 
 namespace WordTools.Services

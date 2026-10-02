@@ -1,7 +1,6 @@
 using System;
 using System.Windows.Forms;
 using Word = Microsoft.Office.Interop.Word;
-using WordTools.Forms;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
 
@@ -14,11 +13,18 @@ namespace WordTools.Services
     {
         private readonly Word.Application _application;
         private readonly INotificationService _notification;
+        private readonly IInsertPhotosRequestDialog _requestDialog;
 
         public InsertPhotosOrchestrator(Word.Application application, INotificationService notification = null)
+            : this(application, notification, new InsertPhotosRequestDialogAdapter())
+        {
+        }
+
+        public InsertPhotosOrchestrator(Word.Application application, INotificationService notification, IInsertPhotosRequestDialog requestDialog)
         {
             _application = application ?? throw new ArgumentNullException(nameof(application));
             _notification = notification ?? new MessageBoxNotificationService();
+            _requestDialog = requestDialog ?? throw new ArgumentNullException(nameof(requestDialog));
         }
 
         public void ExecuteFromAutomationConfig()
@@ -45,14 +51,7 @@ namespace WordTools.Services
         {
             try
             {
-                InsertPhotosRequest pendingRequest = null;
-                using (var form = new InsertPhotosForm(_application, _notification))
-                {
-                    if (form.ShowDialog() == DialogResult.OK)
-                    {
-                        pendingRequest = form.PendingRequest;
-                    }
-                }
+                InsertPhotosRequest pendingRequest = _requestDialog.Show(_application, _notification);
 
                 if (pendingRequest != null)
                 {

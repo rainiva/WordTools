@@ -221,6 +221,15 @@
     <Compile Include="Services\InsertPhotosLayoutUiState.cs" />
     <Compile Include="Services\BatchInsertRiskConfirmationState.cs" />
     <Compile Include="Services\FocusedConfirmationCountdown.cs" />
+    <Compile Include="Services\Abstractions\IInsertPhotosRequestDialog.cs" />
+    <Compile Include="Services\Adapters\InsertPhotosRequestDialogAdapter.cs" />
+    <Compile Include="Services\Tables\TableCellInspector.LegacyText.cs" />
+    <Compile Include="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
+    <Compile Include="Services\Numbering\TableCellReplacementService.cs" />
+    <Compile Include="Services\Tables\TableSelectionReader.cs" />
+    <Compile Include="Services\Tables\TableStructureService.Legacy.cs" />
+    <Compile Include="Services\Tables\TableStructureService.LegacySearch.cs" />
+    <Compile Include="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="Services\Tables\TableCellContentKind.cs" />
     <Compile Include="Services\Tables\TableCellSnapshot.cs" />
     <Compile Include="Services\Tables\TableRowSnapshot.cs" />

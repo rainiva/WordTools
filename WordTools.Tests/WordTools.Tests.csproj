@@ -58,6 +58,19 @@
     <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
     <Compile Include="..\WordTools\Services\BatchInsertRiskConfirmationState.cs" Link="Services\BatchInsertRiskConfirmationState.cs" />
     <Compile Include="..\WordTools\Services\FocusedConfirmationCountdown.cs" Link="Services\FocusedConfirmationCountdown.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableSelectionReader.cs" Link="Services\Tables\TableSelectionReader.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyText.cs" Link="Services\Tables\TableCellInspector.LegacyText.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyAvailability.cs" Link="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableStructureService.Legacy.cs" Link="Services\Tables\TableStructureService.Legacy.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableStructureService.LegacySearch.cs" Link="Services\Tables\TableStructureService.LegacySearch.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableDescriptionWriter.cs" Link="Services\Tables\TableDescriptionWriter.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\TableCellReplacementService.cs" Link="Services\Numbering\TableCellReplacementService.cs" />
+    <Compile Include="..\WordTools\Services\TableNumberingService.cs" Link="Services\TableNumberingService.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingClearService.cs" Link="Services\Numbering\NumberingClearService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableColumnShapeService.cs" Link="Services\Tables\TableColumnShapeService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableRowFormatService.cs" Link="Services\Tables\TableRowFormatService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableStructureService.cs" Link="Services\Tables\TableStructureService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.cs" Link="Services\Tables\TableCellInspector.cs" />
     <!-- 分作用域设置：模型/解析器/服务/端口为 COM-free，脱离 Word 单测。
          注册表与会话 store 同为 COM-free，真实实现一并链接以验证磁盘契约；
          文档 store 依赖 Word PIA，一并链接仅供编译（其 COM 读写路径由假 store 覆盖投影语义）。 -->

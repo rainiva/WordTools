@@ -25,7 +25,7 @@ namespace WordTools.Tests.Architecture
         private const string CanonicalRegistrationWriter = "installer/Registration/Registration.Execution.ps1";
         // V2 Task 8（REQ-001）：自动化请求构建器不再依赖 Forms（合同已迁入服务层）；
         // 剩余 1 处 = InsertPhotosOrchestrator 创建窗体，归 Task 9/10（视图适配器降级）处置。
-        private const int NonAdapterServicesFormsDepCeiling = 1;
+        private const int NonAdapterServicesFormsDepCeiling = 0;
 
         // V2 Task 7（NUM-REF）：编号刷新语义路径 3 → 1（唯一 Reader → Planner → Executor）。
         // 口径变更：分支数 = 生产侧「构造计划执行器」的文件数，只可下调，禁止放宽。
@@ -50,7 +50,7 @@ namespace WordTools.Tests.Architecture
         // 下一闸门 ≤1187，只可再降，禁止放宽。计划 §5 原 ≤550 目标已于 2026-09-26 裁决撤销（方案 A）：
         // 单是 #region Layout 就 551 行，≤550 与「布局留在视图文件」互斥；验收判据改为所有权/依赖/职责达标
         // + 本地板值棘轮（见治理台账 Task 9 记录与基线 §4 修订）。
-        private const int InsertPhotosFormLineCeiling = 1187;
+        private const int InsertPhotosFormLineCeiling = 1104;
         // V2 Task 10（RUN-LIFECYCLE）：920 行的双生命周期降为纯装配门面 79 行（计划目标 ≤350）。
         // 拆出的新归属点全部纳入棘轮，防止生命周期在收敛后重新膨胀。
         // 第 8 轮评审 R8-6：上限原先是 80（比实测松 1 行），与其余七项「上限即实测」的口径不一致，下调为 79。
@@ -83,7 +83,7 @@ namespace WordTools.Tests.Architecture
         private const string CanonicalBatchInsertRunPorts = "Services/BatchInsert/WordBatchInsertRunPorts.cs";
         // 两模式共用的执行上下文组装（第 3 轮评审 I-2）唯一的归属点。
         private const string CanonicalBatchInsertContextAssembly = "Services/BatchInsert/BatchInsertExecutorHelpers.cs";
-        private const int TableServiceLineCeiling = 1018;
+        private const int TableServiceLineCeiling = 242;
         private const int ImageServiceLineCeiling = 820;
 
         [Fact]
@@ -147,8 +147,7 @@ namespace WordTools.Tests.Architecture
             Assert.True(offenders.Count <= NonAdapterServicesFormsDepCeiling,
                 $"非适配器 Service 对 WordTools.Forms 的依赖从 {offenders.Count} 增长，超过冻结上限 {NonAdapterServicesFormsDepCeiling}（REQ-001）。[{string.Join(", ", offenders)}]");
             // 只降计数不钉身份会放过「等价替换」：一处解除 + 另一处新增仍是 1。
-            Assert.Single(offenders);
-            Assert.Equal("Services/InsertPhotosOrchestrator.cs", offenders[0]);
+            Assert.Empty(offenders);
         }
 
         /// <summary>

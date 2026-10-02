@@ -10,10 +10,11 @@ namespace WordTools.Services.Tables
     /// 硬性约束：
     /// - 只能新增行；源码中不得出现任何增列或删列调用。
     ///   列数不匹配由写前的列形校验直接拒绝，程序不替用户改表（2026-09-16 列数边界变更）。
-    /// - 每一步变更后都必须读取实际结构做后置条件校验，不满足即返回失败并交给恢复边界。
+    /// - 计划插行入口每一步变更后都必须读取实际结构做后置条件校验，不满足即返回失败并交给恢复边界。
     /// - 中间插行前必须确认受影响边界没有受保护对象，插入后必须核对行数增量。
+    /// 旧兼容入口保留原来的尽力执行异常边界，集中在 Legacy 文件，不替代计划插行入口。
     /// </summary>
-    internal static class TableStructureService
+    internal static partial class TableStructureService
     {
         /// <summary>
         /// 插入 <paramref name="count"/> 行，并在**同一次调用**内把本次新增行的列形恢复成

@@ -4,6 +4,7 @@ using System.Threading;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
 using WordTools.Services.Numbering;
+using WordTools.Services.Tables;
 
 namespace WordTools.Services
 {
@@ -35,13 +36,13 @@ namespace WordTools.Services
                 var doc = activeDocument;
                 var selection = application.Selection;
 
-                if (!TableService.IsSelectionInTable(selection))
+                if (!TableSelectionReader.IsSelectionInTable(selection))
                 {
                     _notification.ShowWarning("请先将光标放在需要刷新编号的表格中", "提示");
                     return;
                 }
 
-                var tbl = TableService.GetCurrentTable(selection);
+                var tbl = TableSelectionReader.GetCurrentTable(selection);
                 if (tbl == null)
                 {
                     _notification.ShowError("无法获取当前表格", "错误");

@@ -61,8 +61,8 @@ namespace WordTools.Services
                 switch (mutation.Kind)
                 {
                     case PlannedTableMutationKind.FixColumnWidth:
-                        TableService.SetTableFixedColumnWidth(table);
-                        if (!TableService.IsTableFixedColumnWidth(table))
+                        TableStructureService.SetTableFixedColumnWidth(table);
+                        if (!TableSelectionReader.IsTableFixedColumnWidth(table))
                         {
                             error = "无法将表格切换为固定列宽，已停止以避免后续布局漂移。";
                             return false;
@@ -218,7 +218,7 @@ namespace WordTools.Services
                 }
 
                 var rowIndex = mutation.RowIndex;
-                TableService.CreateTitleRow(table, ref rowIndex, title, context.Request.Options.ImagesPerRow);
+                TableDescriptionWriter.CreateTitleRow(table, ref rowIndex, title, context.Request.Options.ImagesPerRow);
 
                 // 标题行必须正好落在计划坐标上：CreateTitleRow 在目标行非空时会自行挪行，
                 // 那意味着计划坐标已经失效，此时必须 fatal 而不是继续写。
@@ -234,7 +234,7 @@ namespace WordTools.Services
                 string written;
                 try
                 {
-                    written = TableService.CleanCellText(table.Cell(mutation.RowIndex, 1).Range.Text);
+                    written = TableCellInspector.CleanCellText(table.Cell(mutation.RowIndex, 1).Range.Text);
                 }
                 catch (Exception ex)
                 {
@@ -242,7 +242,7 @@ namespace WordTools.Services
                     return false;
                 }
 
-                if (!string.Equals(written, TableService.CleanCellText(title), StringComparison.Ordinal))
+                if (!string.Equals(written, TableCellInspector.CleanCellText(title), StringComparison.Ordinal))
                 {
                     error = string.Format(
                         "第 {0} 行标题写入后置条件不满足：期望 [{1}]，实际 [{2}]。",
@@ -344,9 +344,9 @@ namespace WordTools.Services
         private static bool TryPreparePlannedTargetCell(Cell cell, TableCellSnapshot snapshot)
         {
             return snapshot.IsPureNaPlaceholder
-                ? TableService.PrepareCellForReplacement(
+                ? WordTools.Services.Numbering.TableCellReplacementService.PrepareCellForReplacement(
                     cell, snapshot, allowNaPlaceholder: true, allowLegacyOverwrite: true)
-                : TableService.PrepareCellForReplacement(
+                : WordTools.Services.Numbering.TableCellReplacementService.PrepareCellForReplacement(
                     cell, snapshot, allowNaPlaceholder: false, allowLegacyOverwrite: true);
         }
 
@@ -542,7 +542,7 @@ namespace WordTools.Services
             for (var index = 0; index < plan.NaWrites.Count; index++)
             {
                 var write = plan.NaWrites[index];
-                TableService.FillEmptyCellsWithNA(table, write.RowIndex, write.ColumnIndex, write.ColumnIndex);
+                TableDescriptionWriter.FillEmptyCellsWithNA(table, write.RowIndex, write.ColumnIndex, write.ColumnIndex);
             }
 
             // 后置条件：占位文本必须与计划一致，否则视为坐标或结构已经漂移。
@@ -552,7 +552,7 @@ namespace WordTools.Services
                 string actual;
                 try
                 {
-                    actual = TableService.CleanCellText(table.Cell(write.RowIndex, write.ColumnIndex).Range.Text);
+                    actual = TableCellInspector.CleanCellText(table.Cell(write.RowIndex, write.ColumnIndex).Range.Text);
                 }
                 catch (Exception ex)
                 {

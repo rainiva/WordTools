@@ -77,7 +77,7 @@ def test_production_does_not_define_adjust_table_columns():
 
 
 def test_get_cell_availability_is_read_only():
-    source = _read(PRODUCTION_ROOT / "Services" / "TableService.cs")
+    source = _read(PRODUCTION_ROOT / "Services" / "Tables" / "TableCellInspector.LegacyAvailability.cs")
     body = _extract_method_body(source, "GetCellAvailability(Cell targetCell, ImageInsertionBatchContext context)")
 
     assert body, "未能定位 GetCellAvailability(Cell, ImageInsertionBatchContext) 方法体"
@@ -87,7 +87,7 @@ def test_get_cell_availability_is_read_only():
 
 def test_prepare_cell_for_replacement_is_the_only_cleanup_entry():
     # 清理必须收敛到唯一入口：只有它允许在已确认的目标格上执行写操作。
-    source = _read(PRODUCTION_ROOT / "Services" / "TableService.cs")
+    source = _read(PRODUCTION_ROOT / "Services" / "Numbering" / "TableCellReplacementService.cs")
     body = _extract_method_body(source, "PrepareCellForReplacement(")
     assert body, "未能定位 PrepareCellForReplacement 方法体"
     assert "ClearNumberingContent" in body, "清理入口应当复用唯一的清理实现"
