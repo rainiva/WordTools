@@ -16,13 +16,32 @@
 | NUM-OPT | 编号选项有效性 | UI state 修正 + `NativeNumberingPolicy`（生产未调用）+ `BatchInsertOptions.Create`（三者矛盾） | `NumberingOptionsPolicy` | 3 决策点 | 1 | UI state、`BatchInsertOptions.Create`、自动化 builder、执行器防御断言 | `NativeNumberingPolicy` 删除；`BatchInsertOptions.Create` 必经 policy；`rg NativeNumberingPolicy` 生产零命中 | Task 7：新建 `NumberingOptionsPolicy`（范围校验 + native⇒before 归一 + `WasNormalized`）；`BatchInsertOptions.Create` 必经 policy 并暴露 `NumberingWasNormalized`；UI `EffectiveNumberPosition`/`ApplyNativeNumberingConstraints`、自动化 builder 全部委托；执行器 native 分支加 `Debug.Assert`；删 `NativeNumberingPolicy.cs`；NUM-OPT 棘轮解除 Skip 转绿 | DELETE_DONE | 无 |
 | NUM-REF | 编号刷新语义 | `NumberingRefreshPipeline.cs`（planner/正则快速/InlineShapes 回退 3 分支，934 行） | `NumberingRefreshUseCase` + `WordNumberingSnapshotReader`/`WordNumberingCellWriter` + `NumberingRefreshPlanner` + `WordNumberingPlanExecutor` | 3 | 1 | `NumberingRefreshService` | pipeline 文件删除；预算 3->1；真实 Word 文本/原生/孤立编号/合并/取消验收 | V2 Task 7 达成：`NumberingRefreshPipeline.cs` 已删除（-934 行），`TableNumberingService` 两个 Refresh 入口为唯一门面；语义棘轮 3→1（口径改为 `new WordNumberingPlanExecutor` 出现文件数，见基线 §4 V2 Task 7 修订注）；取消/验收证据 = xUnit 契约 13 项 + 真 Word AC-EQ-* 6/6 GREEN（文本/原生/孤立/缺号/光标锚定/合并/SEQ）；**AC-N01/N01b/N02/N03/N04/COM-N01/RIBBON-N01 因插图准备阶段 0 图片而无法验收，已证实在 Task 6 基线 `71da8db` 同样失败（非本波回归），登记见「V2 Task 7 编号刷新唯一计划路径落地记录」ALERT** | DELETE_DONE | 无（ACCEPTED 待 Task 15 真机全量编号验收） |
 | REQ-001 | 插图请求构造 | 窗体 2 个 `new InsertPhotosRequest` + 自动化 builder 重复规则（3 构造点） | `InsertPhotosRequestFactory`（`Services/InsertPhotos/`，命名空间 `WordTools.Services`，见 V2 Task 8 偏离登记） | 3 | 1 | 文件夹 UI/选中文件 UI/自动化 三处只产出 `InsertPhotosInput` | 仅 factory 内构造；请求类型迁出 `WordTools.Forms`；非 UI service 对 Forms 依赖 2->0 | V2 Task 8 达成：棘轮口径 = 裸名/限定名/反射三类新建形态的生产文件集合，命中 = {`Services/InsertPhotos/InsertPhotosRequestFactory.cs`} 且工厂内构造语句数锁为 1；`Forms/InsertPhotosRequest.cs` 源文件+两处 csproj 编译项删除、`Forms.InsertPhotosRequest` 在**生产编译输入**内零命中（docs/ 历史文本仍含该字面量，属口径不含）；最终目标断言 `Request_construction_owned_by_single_factory` 解除 Skip 转绿；三入口等价含两个真实 UI 入口的行为门禁（`InsertPhotosUiEntryEquivalenceTests`，变异检验：只改一侧 handler 的对齐映射 → 6/6 转红）；真 Word 侧串行权威值 = 编号 66 passed + 批插 244 passed | DELETE_DONE | 无外部消费者：`AssemblyInfo.cs:21` `[assembly: ComVisible(false)]`，请求类型未进 COM 公开面，消费者仅本仓 `WordTools.Tests`（Link 再编译）与 `automation/dotnet/*`（反射，已迁移）；残留「依赖 2->0」一条由 Task 9/10 的 `InsertPhotosOrchestrator` 收口完成，见基线 §4 V2 Task 8 修订注 |
-| RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（基线冻结 921 行，普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession`（唯一时序）+ `IBatchInsertModeExecution`（7 成员差异槽，第 5 轮 C-1 后由 8 降为 7）+ `WordBatchInsertRunPorts`（COM/提示/审计/收尾） | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口（降为 79 行装配门面） | 共同生命周期每步只出现一次；coordinator <= 350 行 | V2 Task 10 达成（静态）：coordinator 921→**79**（棘轮冻结 **79**）；生命周期单归属 needle 10 例、协调器第二写入路径门禁、端口收尾顺序门禁、模式槽位/呈现口径门禁、组装期异常运行级门禁全部转绿并经变异实测；`BatchInsertRunSessionTests` **43** 例冻结共同生命周期及状态优先级（取消不得覆盖 `Error`/`Rollbacked`/`RollbackFailed`）；权威 Release `EXIT=0`/0 error/0 warning；全量 xUnit **739/0/16/755**；无界面 pytest **513 passed / 1 skipped / 25 deselected**。**ACCEPTED 待用户真机串行实测（当前冻结树的真 Word 档读数尚未取得）** | IN_PROGRESS | 无 |
-| UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（基线冻结 1391 行混合；V2 Task 9 之后实测 **1187** 行，棘轮已下调冻结为 1187） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosFormPresenter` | — | — | presenter 编排 | 原判据「窗体 ≤ 550」已于 2026-09-26 撤销（方案 A：单是 `#region Layout` 就 551 行，与「布局留在视图文件」互斥）；改为「所有权/依赖/职责达标 + 本地板值棘轮只可下调」 | V2 Task 9 达成（静态）：presenter 特征测试先行、窗体降为视图适配器、`IInsertPhotosViewPort` 窄合同；1391→1187 行由棘轮冻结。残余 9 项收口已裁决派给 Task 10b/11/12（见「V2 Task 10 收口记录」§BLOCK_CLEAR 归属表），其中 `InsertPhotosForm`/取消信号侧的 **4 项**归 Task 10b，仍在案未闭 | IN_PROGRESS | 无 |
-| TBL-001 | 表格职责拆分 | `TableService.cs`（1018 行，读/判定/结构/描述/编号混合） | `WordTableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | Task 11 | NOT_STARTED | EX-ARCH-001（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
-| IMG-001 | 图片职责拆分 | `ImageService.cs`（820 行，换算/验证/COM 写入/批处理混合） | `ImageDimensionPolicy`/`WordImageCellWriter`/`WordImageBatchOperations` | 1 上帝 | 各聚焦 owner | 门面仅转发未迁 API | `ImageService` <= 200 且无分支/循环/COM 写入，或直接删除 | Task 12 | NOT_STARTED | EX-ARCH-002（最晚 1.5.0 删除；责任人：治理执行者；删除条件：确认无外部兼容消费者或迁移完成） |
-| INS-001 | 安装器发现、证据与决策职责 | `Installer.Core.ps1`（基线 4666 行，注册收敛后当前 4277 行，仍混合发现/证据/决策/执行编排） | `installer/Discovery/*` + `installer/Evidence/*` + `installer/Decision/*` | 1 上帝 | 各聚焦 owner | `Installer.Core.ps1` 仅保留兼容编排 | 下一闸门 <= 3200；最终 <= 1800 且无注册写原语 | Task 13 的模块责任测试、行数棘轮、行为等价与旧函数删除证据 | NOT_STARTED | EX-ARCH-003（最晚 1.5.0 收口；责任人：治理执行者；删除条件：只读职责迁移完成且兼容入口无独立决策） |
+| RUN-001 | 批量插图运行生命周期 | `BatchInsertRunCoordinator.cs`（基线冻结 921 行，普通/续插重复准备/风险/恢复/进度/审计） | `BatchInsertRunSession`（唯一时序）+ `IBatchInsertModeExecution`（7 成员差异槽，第 5 轮 C-1 后由 8 降为 7）+ `WordBatchInsertRunPorts`（COM/提示/审计/收尾） | 2 模式各一套 | 1 生命周期 | coordinator 唯一 `Run` 入口（降为 79 行装配门面） | 共同生命周期每步只出现一次；coordinator <= 350 行 | V2 Task 10 达成（静态）：coordinator 921→**79**（棘轮冻结 **79**）；生命周期单归属 needle 10 例、协调器第二写入路径门禁、端口收尾顺序门禁、模式槽位/呈现口径门禁、组装期异常运行级门禁全部转绿并经变异实测；`BatchInsertRunSessionTests` **43** 例冻结共同生命周期及状态优先级（取消不得覆盖 `Error`/`Rollbacked`/`RollbackFailed`）。2026-09-27 真 Word 首轮发现普通链一次 Ctrl+Z 不能整批撤销；根因修复后所有写入统一建立撤销边界，`ICancellationSignal` 也已注入，自动验证为 xUnit **740/0/16/756**、无界面 pytest **475 passed / 65 deselected**、权威 Release 成功。修复后的真实 Word 无界面补验中，普通插图 4/4、普通取消保留完成项、接续取消整次回滚均通过；普通链一次 `Document.Undo()` 的执行前后语义指纹相同。人工物理 Esc 与接续窗口完整观察仍待真实 UI 复验，故不得转 `DELETE_DONE`/`ACCEPTED` | IN_PROGRESS | 无 |
+| UI-001 | 插图窗体职责 | `InsertPhotosForm.cs`（基线冻结 1391 行混合；Task 9 为 1187；2026-10-02 Task 10b 之后实测与棘轮均为 **1104**） | 窗体瘦适配器 + `InsertPhotosFormState` + `InsertPhotosPresenter` | — | — | presenter 编排 | 原判据「窗体 ≤ 550」已于 2026-09-26 撤销（方案 A：单是 `#region Layout` 就 551 行，与「布局留在视图文件」互斥）；改为「所有权/依赖/职责达标 + 本地板值棘轮只可下调」 | Task 9 与 Task 10b 窗体职责实现已落地；编号展示、会话保存反馈和自动化投影均已迁出。Task 10b 第 4 项沿用 2026-09-27 实现；本轮默认 xUnit 755/0/16。残余跨模块收口仍归 Task 11/12，真实 UI 验收未完成，详见末尾 2026-10-02 记录 | IN_PROGRESS | 无 |
+| TBL-001 | 表格职责拆分 | `TableService.cs`（基线 1018 行；实测 242 行） | `TableSelectionReader`/`TableCellInspector`/`TableStructureService`/`TableDescriptionWriter`/编号领域 | 1 上帝 | 各聚焦 owner | 仅单行转发；没有分支、循环或 COM 写入 | `TableService` <= 250 且新代码零调用，或无外部消费者时直接删除 | 已提交 baf5a48；独立构建与130项检查通过；当前DLL真实Word批插18例通过，完整宿主签收继续执行 | IN_PROGRESS | EX-ARCH-001（剩余消费者：BatchInsertE2E.Program 的 GetCellAvailability(Cell, context) 反射；最晚 1.5.0 删除；责任人：治理执行者；退出条件见末尾租约记录） |
+| IMG-001 | 图片职责拆分 | `ImageService.cs`（基线 820 行，现已删除） | `ImageDimensionPolicy`/`WordImageCellWriter`/`WordImageBatchOperations` | 1 上帝 | 各聚焦 owner | 旧单图片实现迁入写入器；两个执行调用方通过 IWordImageCellWriter 注入 | `ImageService` <= 200 且无分支/循环/COM 写入，或直接删除 | 已提交 e7a69a5；35条策略、19条批处理、17条写入、7条呈现、4条实际装配合同通过；当前DLL真实Word批插18例通过，完整宿主签收待完成 | IN_PROGRESS | EX-ARCH-002 CLOSED_DELETE_DONE（旧门面源文件及两处 Compile 项删除，已知生产/自动化消费者迁移后为空） |
+| INS-001 | 安装器发现、证据与决策职责 | `Installer.Core.ps1`（基线 4666 行，注册收敛后 4277→现 1622 行） | `installer/Discovery/HostDiscovery.ps1` + `installer/Decision/HostSupportDecision.ps1` + `installer/Evidence/EvidenceReport.ps1` | 1 上帝 | 各聚焦 owner | Core 点源三个模块；旧函数与历史 Markdown 投影删除，IO 保留在编排层 | <=1800 且无注册写原语，编排不重新声明迁出函数 | 已提交6c5f5aa；7个模块及53个注册合同通过，只读预览与历史Markdown五组输出一致；真实注册卸载未验收 | IN_PROGRESS | EX-ARCH-003：责任人治理执行者；最晚删除版本 1.5.0；剩余消费者为现有 CLI/矩阵脚本；退出条件为只读职责迁移完成、兼容入口无独立决策且 Task 15 宿主验收通过 |
 
 ## 采集记录
+
+**2026-10-02 当前提交与首批宿主证据：** 窗体 `e34434e`、取消/撤销 `79be801`、
+表格 `baf5a48`、不可变请求 `ee58823`、图片 `e7a69a5`、安装器 `6c5f5aa`、
+时钟 `57b634d` 均已独立提交和验证。最新完整纯 pytest 479/0/3（65 排除）；
+三个跳过是外部真实图片目录缺失。完整暂存树两次 xUnit 各 930/0/16。
+用户已授权真实验收，当前 DLL 的 Word x64 首批插图/普通取消/接续回滚三例通过，
+其中普通插图后一次真实 Undo 恢复原语义；后续18项无界面批插及独立期望层均通过。
+报告 `reports/task15-20261002/batch-smoke.json`、`batch-matrix.json`、
+`batch-matrix-evaluation.json`。保存重开、设置、完整编号、可见 UI、物理 Esc 与安装验收
+尚未闭合，治理项继续 IN_PROGRESS；表中较早的“提交未完成”快照以本记录为准。
+
+**2026-10-02 Task 14 最新静态证据：** 主工程 Release 重建成功；默认 xUnit 两次均
+930 通过 / 0 失败 / 16 显式跳过，架构检查 56/0/0。pytest 纯档
+478 通过 / 0 失败 / 3 历史图片目录缺失跳过 / 65 排除；新增 Markdown 行投影合同另跑通过。
+只读集成三项通过（注册 PreviewOnly、注册状态读取、配置检查）。
+全体 integration 仍含真实 Word/Live 注册，尚未执行，不以只读子集代替整档。
+Task 12 的实际装配与尺寸策略已完成无宿主验证（35 条策略、19 条批处理、17 条写入、
+7 条模式呈现、4 条实际装配；详见 Task 12 报告），IMG-001 表中较早的数量及未完成装配
+为历史快照，以本记录为准。没有新增真实宿主 ACCEPTED 状态，提交仍待按任务分组完成。
 
 - 基线提交：`194b038`（HEAD）；治理功能基线 `000f128`。
 - xUnit 实测（Task 0 基线）：首跑 514 通过 / 1 flaky 焦点计时失败；复跑 515 / 0。
@@ -219,7 +238,9 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
 > `test_batch_insert_e2e.py` 不再复现上一波失败集合（明细见「V2 Task 8 …验证 / ALERT 解除」节）。
 > 注意：本条结论不依赖早先那批被并发运行污染的读数；处置① 命令里的 `-m ""` 在本机被 pytest 拒收，
 > 实际口径是 `-m "not ui_integration"`，故 ui_integration 档 **NOT RUN**，仍归 Task 15。
-> 处置② 的设计侧改造（`ICancellationSignal` 注入）**仍未做**，NUM-REF 状态不因本条更新而改变。
+> 处置② 已于 2026-09-27 落地：物理 ESC 读取封装为 `PhysicalEscapeCancellationSignal`，
+> headless 由 `InsertPhotosExecutionServices.CreateHeadless` 显式注入 `NeverCancellationSignal`；
+> 该改造只解除自动化对硬件瞬时状态的依赖，NUM-REF 状态及人工物理 Esc 验收结论不因此自动变化。
 
 ### 本波遗留（评审 Minor 登记）
 
@@ -309,7 +330,8 @@ xUnit `UseCase_forwards_mapped_alignment_to_every_write` 锁定该契约。生�
 上一波登记的「本机 ESC 键粘连导致 `BatchInsertRunCoordinator` 真 Word 用例全灭」在本波串行权威复跑中消失：
 批插档 244 passed、编号档 66 passed，均 0 skipped，失败集合不再复现。
 本波未改动 `EscapeKeyMonitor` 或协调器取消判定，因此这是**环境状态变化 + 采样方式更正**，不是代码修复：
-可测性缺陷（进程全局物理键盘态充当取消信号）仍然成立，归 Task 10/14 的 `ICancellationSignal` 注入改造。
+可测性缺陷（进程全局物理键盘态充当取消信号）已由 Task 10b 的 `ICancellationSignal` 注入改造解除；
+人工物理 Esc 是否在真实 Word 长任务中可靠触发仍是独立真机验收项。
 **flaky 源归因更正（替换本波早先登记的「ROT/Word 句柄未即刻释放」）**：真正原因是主代理**并发**启动了多个真 Word 档，
 它们互相抢占同一 Word 实例，产生 `Word is already running` 整档 skip 与 `Unexpected Word process started` 假失败，
 并遗留 `WINWORD /Automation -Embedding` 孤儿进程（实测污染读数：**274 passed / 35 skipped / 16.01s**、
@@ -1084,7 +1106,10 @@ Release `-t:Rebuild` **`EXIT=0` / `ERR=0` / `WARN=0`**，stdout 摘要已落盘
   不写成断言、也不静默忽略；
   ② 权威 Release 构建 0 error/0 warning；
   ③ 会话侧 **40** 条冻结时序用例约束端口调用序列（含 14 步时序与列数活读次序/次数）；
-  ④ 真 Word 端到端档承担行为验证，**其当前树读数尚未取得**（收口清单见「第 8 轮真机收口清单」）。
+  ④ 真 Word 端到端档承担行为验证。2026-09-27 已实测清单 **#2、#3、#5（普通失败/接续通过）、#6**；
+  **#1、#4** 仍只有局部观察；**#7** 已先后执行 CUA 与 Kimi Computer Use Esc，但两类短按均未在轮询瞬间形成可观测的物理按下态；
+  Kimi 通道还会被 Word 的同步插入调用串行化，不能替代按住态或并发窗口观察，故该项仍为验收证据阻塞；
+  **#8** 无法稳定制造。其中 #5 的普通链撤销差异构成已确认阻塞项，#7 构成验收证据阻塞项（收口清单见「第 8 轮真机收口清单」）。
 - **`UiActions` 断言缺口（第 2 轮评审 M-8）**：`RecordingRunPorts.UiActions` 在 headless 只能由 `ScriptedMode` 触达，
   真实呈现参数（「接续不关进度窗」「回滚失败显示 0/0」）此前无任何保护；本轮以源码门禁钉住口径，
   行为级验证仍留真 Word 档。
@@ -1095,7 +1120,8 @@ Release `-t:Rebuild` **`EXIT=0` / `ERR=0` / `WARN=0`**，stdout 摘要已落盘
   「取消 + 运行级异常」、「取消 + 已成功回滚的致命失败」。撤回修复时三条均以实际状态 `Cancelled` 变红；
   恢复修复后 **3/3 GREEN**，完整 `BatchInsertRunSessionTests` **43/43**。最终不变量为
   `RollbackFailed` / `Rollbacked` / `Error` 优先于并行取消信号，`Cancelled` 事实仍单独保留；session 保持 **478 行**。
-- 当前树的 Task 10 人工真机收口清单仍待用户串行实测后按口述入账，禁止预填；`ui_integration` 与真实安装/注册/卸载档本波未运行，最终 ACCEPTED 仍归 **Task 15**（需再次授权）。
+- 当前树的 Task 10 真 Word 收口于 2026-09-27 经用户明确授权后由 CUA 串行观察并据实入账；未观察到的窗口时序不作推断。
+  `ui_integration` 与真实安装/注册/卸载档本波未运行，最终 ACCEPTED 仍归 **Task 15**（需再次授权）。
 
 
 ##BLOCK_CLEAR## Task 10 收口清单 9 项归属已裁决（2026-09-26 用户裁决 = **拆并入 Task 11/12 + 新建 Task 10b**；
@@ -1113,7 +1139,7 @@ Release `-t:Rebuild` **`EXIT=0` / `ERR=0` / `WARN=0`**，stdout 摘要已落盘
 | 6 | `UpdateAutoNumberingState()` 内 `ApplyNativeNumberingConstraints()` 视觉反馈归属 | **Task 10b** | 窗体生命周期收敛 |
 | 7 | `ImagesPerRow_ValueChanged` 直读控件写会话、写失败仅 `Debug.WriteLine`（Task 9 Important-2） | **Task 10b** | 属行为变更，不能混进纯搬迁波次 |
 | 8 | 自动化 peek 快照（`CaptureAutomationPeekSnapshot`）外迁 | **Task 10b** | 布局之外唯一仍留在窗体的投影职责 |
-| 9 | 进程全局物理键盘态充当取消信号 → `ICancellationSignal` 注入 | **Task 10b** | 可测性缺陷，与 Task 10 的端口注入同构 |
+| 9 | 进程全局物理键盘态充当取消信号 → `ICancellationSignal` 注入 | **Task 10b（2026-09-27 已实现，真机复验待办）** | 可测性缺陷，与 Task 10 的端口注入同构 |
 
 第 1 项之外的其余项在 Task 9 台账段的原文描述继续有效，本表只登记归属，不重述内容。
 `NonAdapterServicesFormsDepCeiling = 1` 的唯一在案者（第 4 项）在 Task 11 之前保持现状。
@@ -1200,23 +1226,138 @@ R8-7 四类盲区注释）、`BatchInsertRunSessionTests.cs`（替身记 `Prepar
 本台账（R8-1~R8-4 分链登记 / 口径扩围 / 6 处行号校正 / 本轮读数与判据）。
 `WordTools/Services/BatchInsert/**` 生产代码本轮**净零改动**（唯一写入是一次已复原的变异）。
 
-### 第 8 轮真机收口清单（方案 2 的收口动作，需用户串行实测后口述入账）
+### 第 8 轮真机收口清单（方案 2 的收口动作，2026-09-27 用户授权 CUA 串行观察）
 
 **执行约束**：真 Word 档必须单进程串行跑（一次只开一个 Word），每观测点独立记录；
-`读数` 列**一律留空**，只接受用户实测后口述的内容，禁止代填或推断（台账口径见「流程事实登记」）。
+`读数` 列只接受用户口述或用户明确授权后的 CUA 现场观察，禁止代填或推断（台账口径见「流程事实登记」）。
 判据口径 = 与 `baseline-coord-git.cs` 的历史行为一致；凡「静态已可判为净零」的项若现场出现差异，即升级为待裁项并重开处置。
 
-| # | 观测点 | 操作 | 预期（基线口径） | 读数（待用户口述） |
+| # | 观测点 | 操作 | 预期（基线口径） | 读数（2026-09-27） |
 |---|--------|------|------------------|--------------------|
-| 1 | 接续链开窗时机 | 光标放在表格某行，选若干图片，勾选「从光标处续插」，点开始 | 点击后**先有一段无窗期**（读起始编号 + 组装上下文 + 构造执行器），随后才出现进度窗（基线 `:669-704` 早于 `:708`） |  |
-| 2 | 普通链开窗时机 | 同上但不勾续插 | 进度窗**几乎立即出现**，起始号扫描在窗之后（基线 `:263 Show` 早于 `:270-272`） |  |
-| 3 | 接续组装失败时窗口是否闪现 | 续插时目标行处于会让编号扫描/组装失败的状态（如选中区域非表格单元格、或表被保护） | 进度窗**一次都不出现**，直接弹运行级错误「处理过程中发生错误: …」 |  |
-| 4 | 收尾观感 | 任一链跑完到对话框消失后 | 结果对话框**先**关闭进度窗再弹 / 或按基线口径：完成呈现时进度窗仍在，关窗发生在收尾链；实测记录「是否出现双窗并存」「关闭顺序」 |  |
-| 5 | 撤销记录收口（R8-1 挪位） | 一次普通批量插入完成后按 Ctrl+Z 一次；再做一次接续插入同样操作 | 两条链都应**一次撤销整次回滚**到执行前状态；若接续出现「只能撤销一部分」或 Word 报撤销栈异常，即 R8-1 的挪位在真实侧非净零 ⇒ 升级待裁 |  |
-| 6 | `total_seconds` 可比性 | 用 `scripts/capture-benchmark-baseline.ps1` 采集一轮，与同规模历史行比对 | 普通链读数**不含**结果对话框停留时间；接续链**含**；两链之间不可互比（见「收尾停表点」条） |  |
-| 7 | Esc 取消路径 | 大批量执行中按 Esc | 取消后进度窗关闭、状态栏复原、基准日志 `Cancelled=True`；不再残留打开的撤销记录 |  |
-| 8 | 回滚失败分支 | 现场难以稳定制造 | 允许标注「无法实测」，该项维持静态判定 + 源码门禁，不计入已实测通过 |  |
+| 1 | 接续链开窗时机 | 光标放在表格某行，选若干图片，勾选「从光标处续插」，点开始 | 点击后**先有一段无窗期**（读起始编号 + 组装上下文 + 构造执行器），随后才出现进度窗（基线 `:669-704` 早于 `:708`） | **部分观察，未判定**：风险确认框出现前未见进度窗；确认后四张小图完成过快，未采样到进度窗。 |
+| 2 | 普通链开窗时机 | 同上但不勾续插 | 进度窗**几乎立即出现**，起始号扫描在窗之后（基线 `:263 Show` 早于 `:270-272`） | **通过**：改用 120 张临时固定夹具后，确认开始约 350 ms 内已出现进度窗，首次捕获为 `0/120 (0%)`。 |
+| 3 | 接续组装失败时窗口是否闪现 | 续插时目标行处于会让编号扫描/组装失败的状态（如选中区域非表格单元格、或表被保护） | 进度窗**一次都不出现**，直接弹运行级错误「处理过程中发生错误: …」 | **通过（等价前置失败）**：空白文档启用接续后选择一张固定夹具，只出现「请先选中一个表格」，全程未见进度窗，文档未修改。提示文案发生在目标获取阶段，早于预期示例中的运行级错误。 |
+| 4 | 收尾观感 | 任一链跑完到对话框消失后 | 结果对话框**先**关闭进度窗再弹 / 或按基线口径：完成呈现时进度窗仍在，关窗发生在收尾链；实测记录「是否出现双窗并存」「关闭顺序」 | **普通链通过；接续链仍为部分观察。** 普通链已捕获进度窗 `0/120`、`75/120`，完成时进度窗先消失、随后单独出现成功对话框，未见双窗并存。接续链完成时同样未见双窗并存，但此前未捕获其进度窗，不能独立证明接续链关闭顺序。 |
+| 5 | 撤销记录收口（R8-1 挪位） | 一次普通批量插入完成后按 Ctrl+Z 一次；再做一次接续插入同样操作 | 两条链都应**一次撤销整次回滚**到执行前状态；若接续出现「只能撤销一部分」或 Word 报撤销栈异常，即 R8-1 的挪位在真实侧非净零 ⇒ 升级待裁 | **真实撤销栈通过，人工快捷键观察未跑。** 原始读数为普通失败、接续通过；修复后 `AC-B03` 在真实 Word、`Visible=false` 下插入 4/4，再仅调用一次 `Document.Undo()`，结构化收据 `restored_after_one_undo=true`，执行前后语义指纹一致。该证据验证原子撤销行为，但不读取撤销菜单文案，也不证明键盘输入事件本身。 |
+| 6 | `total_seconds` 可比性 | 用 `scripts/capture-benchmark-baseline.ps1` 采集一轮，与同规模历史行比对 | 普通链读数**不含**结果对话框停留时间；接续链**含**；两链之间不可互比（见「收尾停表点」条） | **通过（口径确认）**：同四张夹具普通链显示 0.4 秒，接续链显示 35.6 秒；接续读数包含风险确认框的人为停留，印证两模式计时边界不同，读数不得横向比较。 |
+| 7 | Esc 取消路径 | 大批量执行中按 Esc | 取消后进度窗关闭、状态栏复原、基准日志 `Cancelled=True`；不再残留打开的撤销记录 | **Kimi Computer Use 未闭合，维持阻塞**：在真实前台 Word 中使用 120 张临时固定夹具。一次串行短按复测最终 `120/120` 全部成功（30.1 秒，其中初始化 25056 ms、插图 5006 ms）；随后将确认点击与 12 次 Kimi Esc 并发发起，仍因 Word 同步插入期间 Kimi 操作通道串行化而在完成后才交付，最终 `120/120` 成功（33.5 秒，其中初始化 28210 ms、插图 5279 ms）。源码核验确认 `PhysicalEscapeCancellationSignal` 只读取 `GetAsyncKeyState(VK_ESCAPE) & 0x8000`，必须在轮询瞬间保持物理按下；Kimi 当前仅提供完整按键事件、没有 key-down/key-up 保持能力，且同步阶段无法取得可操作的进度窗快照。因此这些结果只证明 Kimi 不能替代该时序验收，不能证明取消逻辑失效；`Cancelled=True`、取消后状态栏复原和撤销记录收口仍未取得。 |
+| 8 | 回滚失败分支 | 现场难以稳定制造 | 允许标注「无法实测」，该项维持静态判定 + 源码门禁，不计入已实测通过 | **无法实测**：未人为注入 COM/回滚故障，维持静态判定与源码门禁，不计入真 Word 通过项。 |
 
-**完成后动作**：把上述读数写回本表 `读数` 列，并把「覆盖边界」条目 ④ 从「尚未取得」改写为「已实测（列明项号）+
-未实测（列明项号与原因）」；届时 Task 10 才转 `DELETE_DONE`，最终 ACCEPTED 仍归 **Task 15**。
+**当前判定**：已按授权写回读数并同步「覆盖边界」条目 ④；#5 的原子撤销已由真实 Word 单次 `Document.Undo()`
+和执行前后语义指纹闭环，人工 Ctrl+Z 仅剩输入路径/菜单观察。#1/#4/#7 经 Kimi Computer Use 复核后仍未闭环，Task 10 维持 `IN_PROGRESS`，
+不得转 `DELETE_DONE`。最终 ACCEPTED 仍归 **Task 15**。
 提交、安装、注册各自单独取授权（授权只覆盖当波）。
+
+### 第 9 轮阻塞修复记录（2026-09-27，默认无插件界面）
+
+- **普通链原子撤销：** `BatchInsertRunSession` 不再把撤销记录与结构变更绑定；普通、接续两种写入都必须先通过
+  `TryBeginRecovery`，编号撤销仍由同一恢复边界覆盖，避免嵌套 `UndoRecord`。普通取消继续使用
+  `PreserveCompleted`，致命失败则可整次回滚。先将无结构普通链测试改为期待完整冻结生命周期并取得 RED，
+  再实施最小修复；`BatchInsertRunSessionTests` 43/43 GREEN。
+- **取消信号单一边界：** 新增 `ICancellationSignal`；真实交互只由
+  `PhysicalEscapeCancellationSignal` 读取 `GetAsyncKeyState`，headless 明确注入 `NeverCancellationSignal`。
+  进度窗取消仍由 `IProgressReporter.IsCancelled` 负责，两类信号只在 `EscapeKeyMonitor` 汇合并记忆本次运行状态。
+  专业复审后又将默认选择上移到公共组合边界，内部 coordinator/ports 强制非空注入，避免深层静默回退。
+- **验证分层：** 定向架构/生命周期/取消测试 101/101；全量 xUnit 740 通过、0 失败、16 跳过；
+  Visual Studio MSBuild Release 成功（`WordTools.dll` 产出）；无界面 pytest 475 通过、65 排除、0 失败。
+  `dotnet build WordTools.sln` 仍因 SDK 无法解析 Office PIA 失败，按基线只记环境诊断，不替代正式构建。
+- **真实 Word 无界面补验：** 在沙箱外以 `Visible=false` 串行运行当前 Release 生产 DLL，`AC-B03` 4/4 插图通过；
+  `AC-B06` 普通取消保留 1 张已完成图片；`AC-CONT-CANCEL` 接续取消已验证图片、行数和下游内容全部恢复，
+  `rollback_attempted=true`、`rollback_succeeded=true`。三例均为 `execution_mode=headless`，未显示插件窗体。
+  同一 `AC-B03` 在受限沙箱内两次稳定失败于 Word COM 类工厂启动，错误
+  `0x80080005 (CO_E_SERVER_EXEC_FAILURE)`；沙箱外同参数通过，故判定为运行令牌边界，不记生产逻辑回归。
+- **真实 Word 单次撤销补验：** `AC-B03` 已升级为强制撤销门禁：插入结果与生产审计采集完成后只调用一次
+  `Document.Undo()`，再比较执行前后语义快照；本轮结构化收据为 `restored_after_one_undo=true`。期望层有独立负向测试，
+  字段缺失或 false 均判失败。此证据闭合普通链原子撤销行为，但不读取 Word 撤销菜单文案，也不替代人工快捷键输入观察。
+- **仍未验收：** 物理 Esc 按住态、接续开窗/关窗完整观察均未取得可判定证据。
+  用户截图已确认 Word 在桌面前台正常显示，且「Word工具箱」选项卡已加载；但本轮 Codex 原生应用清单仍为空，
+  系统进程查询同时返回 `MainWindowHandle=0`，说明该字段与当前 UI 控制通道都不足以判断 Word 是否在前台可见，
+  只能判定为「Codex 未发现或连接该窗口」，不得再表述为「Word 不可见」；
+  为避免遗留后台 Office 进程，已终止本轮启动的测试实例且未保存文档。不得据此把 RUN-001 或 Task 10b 整体标为完成；
+  Task 10b 仅第 4 项完成，第 1–3 项仍在案。
+
+### 第 10 轮 Kimi Computer Use 替代人工验收记录（2026-09-27）
+
+- **真实宿主与夹具：** Kimi 启动前台 Word，确认「Word工具箱」加载；以 120 张仓库内临时图片执行普通批插。
+  每轮结束后均撤销批插，测试文档未保存；临时目录已删除。
+- **Esc 结论：** 两轮可记录执行均为 `120/120` 成功。后一轮尝试把确认点击与 12 次 Esc 并发发起，
+  但 Kimi 对同一应用的输入/状态读取在 Word 同步调用期间被串行化，操作完成前无法取得进度窗快照或投递保持态按键。
+  由于生产适配器只认 `GetAsyncKeyState` 的 `0x8000` 当前按下位，Kimi 的完整短按事件不满足验收前提；不得据此判失败或通过。
+- **窗口时序结论：** 同一串行化边界也使 Kimi 只能在同步调用返回后看到「完成」窗口，不能证明接续进度窗何时出现、
+  何时关闭，故 #1/#4 仍为证据阻塞。若坚持全自动收口，需先提供可保持键按下的输入能力，或增加独立于 Word UI 线程的
+  黑盒观测/取消驱动；这属于验收基础设施变更，不在本轮治理源码范围内。
+
+### Task 10b 窗体收口记录（2026-10-02）
+
+- 第 1–3 项现已实现并通过默认测试：编号展示投影归 presenter、会话保存失败经视图反馈、
+  自动化键值与 JSON 投影归状态对象；窗体保留原反射入口，只做转发和控件呈现。
+  `NumberingOptionsPolicy` 仍是编号有效性的唯一策略，未引入第二份原生编号归一。
+- 窗体行数与棘轮 **1187 → 1104**；所有权门禁新增一条。全量 xUnit **755/0/16**，
+  默认 pytest **472 通过 / 3 跳过 / 65 排除**，报告路径 `reports/task10b-20261002/`。
+  pytest 三项跳过来自旧机器 `Desktop/test2` 夹具缺失，16 条 xUnit 环境门闩跳过集合未扩大。
+- 两条保存失败合同的反向变异均 RED，恢复后 2/2 GREEN；恢复前后 presenter SHA256 一致。
+  新测试先写，但首次执行晚于实现；本轮不把变异 RED 声称为实现前的 RED。
+- 当前生产工程经临时 SDK MSBuild + 官方 net48 引用包 + 外部 Office 引用 targets 完成 Release 重建，
+  无警告/错误；这是替代工具链证据，计划指定 Visual Studio 构建与真实宿主验收仍未执行。
+- 本轮不改 RUN-001 的真实 UI 结论，不将 UI-001 标为 ACCEPTED。物理 Esc 按住态与接续窗口时序仍在案；
+  第 4 项沿用 2026-09-27 的实现记录，Task 11–15 未完成。既有未提交改动保留，未提交或推送本轮修改。
+
+### Task 11 首批请求与选择区迁移（2026-10-02）
+
+- 请求合同已不可变：只读属性、内部构造、文件数组防御性复制。两条测试先 RED 后 GREEN。
+  三个 E2E 请求入口迁为「内部输入 → 唯一工厂」；预检覆盖在构造前完成，删除构造后的请求写入。
+  两个重新编译的 E2E 工程与当前生产 DLL 的离线反射构造 **41/41** 通过。
+- 高度换算删除自动化 builder 的第二份倍率，调用现有换算所有者；三入口合同新增 `MinHeight` 比较。
+  `ImageService` 的图片职责拆分仍归 Task 12，本轮未提前宣称完成。
+- `TableSelectionReader` 接收三个只读方法；两个生产调用方迁移，旧公开 API 只留兼容转发，
+  查询异常仍由调用方原边界处理。六条 DispatchProxy 行为测试不启动 Word，覆盖空值/短路/首对象/异常。
+  结构门禁证明生产调用方不再经 TableService 查询选择区。TableService 行数和棘轮 **1018 → 1009**。
+- 当前全量 xUnit **764/0/16**，默认 pytest **472 通过 / 3 历史图片目录缺失跳过 / 65 排除**。
+  当前主工程 Release 重建和两个 E2E 工程构建均通过、无警告/错误；使用临时替代工具链，
+  Visual Studio、真实 Word 写入和可见 UI 仍未验证。报告 `reports/task11-20261002/`。
+- Task 11 仍 IN_PROGRESS：表格大部分职责和 ≤250 行目标尚未迁完。
+- 本次结构/描述迁移：补行与固定列宽写入由结构所有者负责；标题结构准备和文本写入分开，
+  文件名描述与 N/A 写入由描述所有者负责；文本比较与列数判据归 inspector。
+  生产源码直接调用 TableService 已为零，旧查询/搜索仍在门面内，712 行目标尚未达成。
+  35 条无宿主行为测试和主工程构建通过，实测/冻结 LOC 917→712。
+  全量 xUnit 822 通过 / 1 失败 / 16 跳过 / 839 总计；唯一失败为完整门面目标（712 > 250）。
+  原临时工具链文件消失后恢复同版官方 SDK 并校验 SHA512，重新还原依赖后得到上述结果。
+- 编号清理迁入 `Numbering/TableCellReplacementService`，两个生产调用方改用新所有者；
+  旧清理方法体删除，TableService 1009→917 行，棘轮同步下调。
+  21 条无宿主行为测试通过，含保护对象拒绝覆盖及 SEQ 域倒序删除；主工程构建通过。
+  本次全量 xUnit 786 通过 / 1 失败 / 16 跳过 / 803 总计，唯一失败为完整表格目标（917 > 250）。
+- 编排服务的最后一处 Services→Forms 依赖迁入 `InsertPhotosRequestDialogAdapter`，
+  应用层以 `IInsertPhotosRequestDialog` 收集请求；原构造签名保留。
+  依赖棘轮 1→0，针对性门禁通过，主工程重新构建通过；真实模态取消/确认待验收。
+- 完整表格所有权目标门禁实际运行转红：TableService 仍 1009 行。
+  `reports/task11-20261002/task11-ownership-progress.trx` 记录中旧 Forms 身份断言导致的额外失败
+  已改为空集合断言，并由 `task11-dialog-dependency.trx` 单独验证通过；表格目标失败仍未解决。
+  Task 12–15 未实施；未提交或推送，OrbiAct 排除。既有未提交取消/撤销修复与开发同步文件均保留。
+
+## Task 11 门面收敛记录（2026-10-02，代码与无宿主验证达成）
+
+- 只读的单元格可用性、浮动图片索引与合并检测迁入 `TableCellInspector.LegacyAvailability`；
+  旧查询/搜索中实际会补行的兼容行为迁入 `TableStructureService.LegacySearch`，
+  内部接口显式命名为 `GetProvisioned*`，与新候选巡检的只读接口区分。
+  没有移除旧补行行为，也没有把结构变更藏进 inspector。
+- 所有旧方法体删除，TableService 仅单行转发：**712→242 行**（原基线 1018），
+  实测与冻结上限同步降至 242；没有分支、循环或 COM 写入，生产直接调用为零。
+  两条旧源码守卫迁到实际新所有者，避免检查已经为空的门面。
+- 全量 xUnit **844 通过 / 0 失败 / 16 跳过 / 860 总计**，其中架构检查 **54/0/0**；
+  查询与搜索的 20 条测试覆盖读取失败、缓存浮动图片、缓存复用、1/2/4 列补行、
+  超过 20 行的搜索及合并行去重。完整门面目标从实际 RED 转 GREEN。
+  主工程重新构建通过；在新产品 DLL 上重跑 41 个离线 E2E 请求构造档全部通过，未启动 Word。
+  证据：`reports/task11-20261002/task11-final-full.trx`、`request-builders.json`。
+- 提交和真实宿主签收仍待完成。真实模态窗体、文档写入和安装注册验收不得由这些结果替代。
+
+**EX-ARCH-001 当前租约：**
+
+- 剩余已知消费者：`automation/dotnet/BatchInsertE2E/Program.cs:2555` 的
+  `RunScanReadOnlyCase` 反射查找 `TableService`，并在 2566 行查找
+  `GetCellAvailability(Cell, ImageInsertionBatchContext)`；该自动化工程不在生产编译输入计数中。
+  生产直接调用集合为空；不据此推断仓库外的 DLL 消费者不存在。
+- 责任人：治理执行者；最晚删除版本：**1.5.0**。
+- 兼容范围：旧 public 签名保留；旧表格级读取/搜索的补行与缓存行为保留，
+  只允许经旧门面进入结构所有者。新代码不得调用旧门面或 `GetProvisioned*` 兼容入口。
+- 退出条件：迁移上述反射消费者并通过真实 Word 回归，确认外部兼容消费者已迁移或不存在，
+  然后删除门面、移除生产 Compile 项并将租约标记关闭。

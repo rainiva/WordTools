@@ -1,0 +1,105 @@
+# 架构收敛验收证据
+
+更新时间：2026-10-02。范围：WordTools 架构治理 Task 0–15；排除 OrbiAct。
+
+当前结论：**IN_PROGRESS，不能声明治理完成或可发布。**
+Task 14 默认静态验证通过；完整真实宿主集成、按任务提交及 Task 15 验收尚未完成。
+历史宿主证据不作为当前源码的签收证据。
+
+已形成独立代码提交：Task13 `6c5f5aa`（安装器发现/决策/证据拆分）、
+Task14 `57b634d`（单调时钟注入）。Task13 提交前合同 60/0/0、架构 56/0/0；
+Task14 暂存树独立导出后 Release 构建成功，时钟/状态/架构 63/0/0。
+Task10b 窗体收口亦已独立构建验证：Release 成功、定向及架构 93/0/0；
+取消/撤销已提交 `79be801`，独立 Release 构建及 103 项检查通过。
+Task11 表格迁移提交 `baf5a48`，独立 Release 构建及 130 项检查通过。
+Task11 请求迁移亦已独立验证：主工程和两个 E2E 工程构建通过，
+70 项 xUnit、128 项 pytest、41 个生产 DLL 离线请求档通过。
+Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
+两次全量默认 xUnit 均为 930/0/16，当前 DLL 的 41 个离线请求档通过。
+代码任务均已形成独立提交；最终证据文档、真实宿主集成与 Task15 签收仍待完成。
+隔离测试还原出现 NU1900（无法联网获取 NuGet 漏洞数据），包还原及测试执行成功；
+该警告不作为依赖安全检查已完成的证据。
+
+请求迁移 E2E 工程最初因缺少 FlaUI 与 Framework 元包缓存还原失败；
+改用已有本地 FlaUI 输出程序集和已校验的 net48 引用程序集完成离线重建。
+覆盖文件 `reports/task11-20261002/LocalE2EReferences.targets` 仅用于验证，
+不改变工程依赖声明，不替代联网还原或真实宿主验收。
+请求验证收据 `request-builders-staged.json` 与 `task11-staged-request.trx` 位于同一报告目录。
+
+| 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
+| --- | --- | --- | --- |
+| 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 默认合同测试；当前 DLL 的真实文档及注册表往返未执行 | 待 Task 15 |
+| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 默认入口等价合同；41 个离线请求构造档；真实 Ribbon 点击未执行 | 待 Task 15 |
+| 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 默认策略及执行合同；当前 DLL 的保存重开矩阵未执行 | 待 Task 15 |
+| 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 35 条策略、19 条批处理、17 条写入、7 条模式呈现、4 条实际装配合同 | 无宿主证据通过，真实 COM 待验 |
+| 安装注册与卸载 | Registration.Plan / Registration.Execution | 53 个注册合同、7 个安装器模块合同、只读预览等价；Live 闭环未执行 | 待 Task 15 |
+| 最终结构门禁 | 生产编译输入扫描 | xUnit 架构 56 通过、0 失败、0 跳过 | 静态通过 |
+
+Release 主工程重建通过。使用已校验的官方临时 SDK 与本机 Office 引用；
+计划中的 Visual Studio MSBuild 路径不存在，未声称该工具链验证成功。
+连续两次默认 xUnit 均为 930 通过、0 失败、16 显式 UI/HKCU 跳过；
+报告位于 `reports/task14-20261002/task14-static-first.trx` 和 `task14-static-second.trx`。
+
+当前完整 pytest 纯档 **479 通过、0 失败、3 外部真实图片目录缺失跳过、65 排除**；
+三项只读集成 3/0/0。三个跳过的合同针对外部图片根目录，不是仓库生成夹具不足；
+不能生成替代图片冒充该真实数据集验收。
+报告：`pytest-pure-complete.xml`、`installer-and-readonly-integration.xml`、
+`readonly-integration.xml`，位于同一报告目录。
+完整 `integration and not ui_integration` 仍包括真实 Word COM 和 Live 注册，未运行。
+
+结构预算独立收紧：Form 1391→1104、Coordinator 921→79、
+TableService 1018→242、Installer Core 4666→1622。ImageService、ConfigService、
+NumberingRefreshPipeline 源文件及编译项已删除；不以删除某模块抵消其他模块增长。
+
+剩余租约：
+
+- EX-ARCH-001：TableService 保留自动化反射消费者兼容面；责任人治理执行者，
+  最晚 1.5.0 删除；消费者迁移并通过真实 Word 回归后关闭。
+- EX-ARCH-002：ImageService 门面删除，CLOSED_DELETE_DONE；真实图片行为签收另计。
+- EX-ARCH-003：Installer Core 保留 CLI 编排与证据文件 IO；发现、决策、投影已迁出；
+  责任人治理执行者，最晚 1.5.0；兼容入口无独立决策且宿主验收通过后关闭。
+
+Task 15 待执行清单：
+
+本轮验收候选为提交 `e7a69a5` 的隔离 Release 构建：
+`%TEMP%/wordtools-task12-staged-final-20261002/WordTools/bin/Release/WordTools.dll`，
+SHA256 `1D8DF99D64F997C079B8FAE7A6396058AA666F19419E82F5325394CE3A9981DC`。
+当前四组 HKCU/HKLM × Registry32/Registry64 的
+`Software/Microsoft/Office/Word/Addins/WordTools.ThisAddIn` 均不存在；
+未发现 WINWORD 进程。以上是只读预检，正式注册前仍须重新采集完整 COM/设置快照。
+
+1. 在隔离临时文档验证设置往返和失败反馈。
+2. 用同一参数验证三入口请求、表格结果、错误与保存结果。
+3. 执行编号完整矩阵，保存后重开复核取消及失败恢复。
+4. Word x86/x64 分别 register → verify → unregister → verify absent；
+   记录 DLL、RegAsm、注册表视图、ProgID、元数据及清理结果。
+5. 仅对有当前真实证据的项改为 ACCEPTED；缺少宿主的矩阵项保持待验。
+
+用户已明确授权完整验收，包括临时 Word 文档、可见 Word/插图/风险确认窗口、
+注册卸载及验收前状态恢复；执行授权不等同于验收已通过。
+当前机器仅探测到 Word x64；Word x86 与 WPS 的支持决策合同不能替代真实安装验收。
+
+## Task15 首批真实 Word 证据
+
+2026-10-02，在 `Visible=false` 的真实 Word 中运行当前候选 DLL：
+AC-B03 插入 4/4，随后一次真实 Document.Undo() 恢复执行前语义指纹；
+AC-B06 取消后保留已完成 1 张图片；AC-CONT-CANCEL 将图片、行数及下游内容恢复。
+三例均通过，回执 DLL SHA256 与上述候选相同。
+证据 `reports/task15-20261002/batch-smoke.json`。
+这三例不替代设置往返、保存重开、完整编号矩阵、物理 Esc、可见入口或安装验收。
+
+随后当前 DLL 的 **18 项真实 Word 无界面批插矩阵全部通过**，
+覆盖 AC-B01–B12、空目录/拒绝预检、列数不匹配/无法判定以及合并行后插图/无模板拒绝。
+项目独立期望层 `evaluate_headless_batch_run` 对同一回执再次核验通过。
+证据 `batch-matrix.json` 与 `batch-matrix-evaluation.json`，均位于上述 Task15 报告目录。
+默认案例回执 `saved_docx_path=null`，因此本轮尚不证明保存重开结果。
+
+六项真实 Word 编号案例 AC-N00-LIST-PROBE、AC-N01、AC-N01B、AC-N02、
+AC-N03、AC-N04 全部通过；独立编号期望层亦为 6/6。
+证据 `numbering-*.json` 和 `numbering-evaluation.json` 位于 Task15 报告目录。
+这些案例不替代其余 SEQ/孤立编号/合并边界/光标/保存重开矩阵。
+
+可见插件布局与焦点测试已按授权执行：**17 通过 / 0 失败 / 0 跳过**。
+实际显示插图窗体与风险确认对话框，确认当前 DPI 下控件边界、提示折行、布局切换、
+前台焦点及真实三秒确认行为。证据 `task15-visible-layout-focus.trx`。
+这不是 Word Ribbon 点击、物理 Esc 保持态或接续进度窗全时序的验收。

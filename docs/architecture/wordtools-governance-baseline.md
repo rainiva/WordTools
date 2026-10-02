@@ -66,14 +66,15 @@
 | `ConfigService.` 生产调用文件 | 0（Task 6 已全部迁移到 `WordToolsRuntime` 下的 `InsertPhotosSettingsService`/`LoggingSettingsService`） | 0 | 0，并删除 `ConfigService.cs`（**已达成**） | 从 `WordTools.csproj` 编译输入扫描 |
 | 编号刷新语义分支 | **1**（唯一计划路径 `NumberingRefreshUseCase`：snapshot reader → planner → plan executor，V2 Task 7 收敛） | 1 | 1 | 结构测试：生产侧 `new WordNumberingPlanExecutor` 构造点恰为 1（`Services/Numbering/NumberingRefreshUseCase.cs`），且旧 regex/InlineShapes 路径进度文案（`正在快速更新编号`/`正在检查表格结构`/`正在重新编号`）零命中 |
 | UI/自动化请求构造点 | **1**（仅 `Services/InsertPhotos/InsertPhotosRequestFactory.cs`，V2 Task 8 收敛：窗体两处与自动化入口一处自建合同全部改为「产出 `InsertPhotosInput` → 交给唯一工厂」） | 1 | 1（**已达成**） | 结构测试：对 `WordTools.csproj` 编译项逐文件跑正则，命中面含三类新建形态——裸名/限定名 `new ( qualified.)?InsertPhotosRequest\b` 与反射 `Activator.CreateInstance(typeof(InsertPhotosRequest)/"…InsertPhotosRequest")`；词边界用于区分 `new InsertPhotosRequestFactory()`。命中文件集合必须恰为上述工厂路径，且工厂内构造语句数锁为 1。扫描口径只含生产编译项，`WordTools.Tests` 与 `automation/dotnet/*` 各自工程不在口径内（属「口径不含」，非「已证明为零」） |
-| 非 UI 适配器服务对 `WordTools.Forms` 依赖 | 1（仅剩 `InsertPhotosOrchestrator` 创建窗体，归 Task 9/10；`InsertPhotosAutomationRequestBuilder` 已在 V2 Task 8 解除依赖；`Services/Adapters/*` 按允许名单豁免） | 1 | 0 | 扫描 `WordTools/Services` 编译输入，排除 `Services/Adapters`；命中集合必须恰为 `Services/InsertPhotosOrchestrator.cs`（钉身份，防止「一处解除 + 一处新增」的等价替换蒙过计数棘轮） |
+| 非 UI 适配器服务对 `WordTools.Forms` 依赖 | 0（Task 11 将窗体创建迁入 `InsertPhotosRequestDialogAdapter`；`Services/Adapters/*` 按允许名单豁免） | 0 | 0 | 扫描 `WordTools/Services` 编译输入，排除 `Services/Adapters`；命中集合必须为空 |
 | `InsertPhotosRequest` 合同声明位置 | Forms 下合同声明文件数 **0**（合同现位于 `Services/InsertPhotos/InsertPhotosRequest.cs`；`Forms/InsertPhotosRequest.cs` 源文件与两处 csproj 编译项已删除） | 0 | 唯一服务层合同（**已达成**） | 项目清单 + 「`Forms/InsertPhotosRequest.cs` 不在编译项」+ **生产编译输入**内 `Forms.InsertPhotosRequest` 零命中（docs/ 与日志里的历史文本不在口径内） |
-| `InsertPhotosForm.cs` | **1187**（V2 Task 1 经 `InsertPhotosSettingsCommandMapper` 从 1394 降回 1391；V2 Task 9 把决策与编排抽到 `Services/InsertPhotos/InsertPhotosPresenter.cs`、窗体降为 `IInsertPhotosViewPort` 视图适配器后实测 1187） | 1187 | 判据改定（2026-09-26 裁决 A）：只剩布局/控件同步/事件转发 + 旧逻辑物理删除 + 地板值棘轮只可再降；原「≤550」硬数字撤销 | 编译输入行数 + 模块合同测试 |
-| `BatchInsertRunCoordinator.cs` | 921 | 921 | <= 350 且无模式重复生命周期 | 行数 + 调用图审查 |
+| `InsertPhotosForm.cs` | **1104**（V2 Task 9 为 1187；2026-10-02 Task 10b 把编号状态、会话保存反馈和自动化投影移出窗体，再减 83 行） | 1104 | 判据改定（2026-09-26 裁决 A）：只剩布局/控件同步/事件转发 + 旧逻辑物理删除 + 地板值棘轮只可再降；原「≤550」硬数字撤销 | 编译输入行数 + 模块合同测试 |
+| `BatchInsertRunCoordinator.cs` | 79（Task 10 已将生命周期移入唯一会话；本行修正过期快照） | 79 | <=350 且只做请求分流与装配，无重复生命周期 | 生产编译输入行数独立棘轮 + 生命周期所有权测试 |
 | `NumberingRefreshPipeline.cs` | 已删除（V2 Task 7 移除源文件与 csproj 编译项，生产侧零引用） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在 + 生产源码零引用断言 |
 | `ConfigService.cs` | 已删除（Task 6 移除源文件与两处 csproj 编译项） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在断言 |
-| `TableService.cs` | 1018 | 1018 | <= 250 临时兼容门面；新代码零调用 | 调用图 + 行数 + 例外租约 `EX-ARCH-001` |
-| `ImageService.cs` | 820 | 820 | <= 200 临时兼容门面；纯逻辑与 COM 写入分离 | 调用图 + 行数 + 例外租约 `EX-ARCH-002` |
+| `TableService.cs` | 242（2026-10-02 所有方法体迁出；保留兼容单行转发） | 242 | <= 250 临时兼容门面；新代码零调用（代码达成，宿主验收另计） | 调用图 + 行数 + 例外租约 `EX-ARCH-001` |
+| `ImageService.cs` | 已删除（2026-10-02 单图片写入迁入 WordImageCellWriter；生产与自动化源码无剩余消费者） | 禁止重新引入 | 门面删除已达成；尺寸计算进一步分离与行为验收另计 | 源文件/Compile 项删除门禁；EX-ARCH-002 关闭 |
+| `Installer.Core.ps1` | 1622（Task 13 从 4277 行迁出发现/决策/证据职责，历史 Markdown 投影进一步迁出） | 1622 | <=1800，保留执行与兼容编排；注册写原语仍仅归 Registration.Execution | 模块所有权/纯度检查、独立行数棘轮、只读 Probe/Plan/预览及历史 Markdown 等价证据 |
 
 **预算执行规则：** 每个提交指标只能持平或下降；临时上升即不得合并，除非本文件已登记带到期波次的例外租约。LOC 只是报警器，最终验收以所有权、依赖方向和旧路径删除为准。
 

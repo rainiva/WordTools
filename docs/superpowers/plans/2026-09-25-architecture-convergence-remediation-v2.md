@@ -928,8 +928,58 @@ MSBuild Release `/t:Rebuild` **error 0 / warning 0 / EXIT=0**；会话 **43/43**
 4. 可测性缺陷：进程全局物理键盘态充当取消信号 → 改为 `ICancellationSignal` 注入
    （与 Task 10 的端口注入同构）。验收判据：取消语义可在 headless 测试中触发，不再依赖 env 门闩或真机按键。
 
+**2026-09-27 执行记录：第 4 项已完成，第 1–3 项未开始。** `ICancellationSignal` 位于 Abstractions，
+真实交互适配器与 headless 稳定适配器位于 Adapters；`InsertPhotosExecutionServices` 是组合边界，
+coordinator/ports 只接受显式非空信号。失败测试先证明注入合同缺失，随后定向 101/101、全量 xUnit
+740/0/16、Visual Studio MSBuild Release、无界面 pytest 475/0（另 65 deselected）均通过。
+修复后物理 Esc 按住态仍归真 Word 验收，不以 headless 或不具备保持态的短按结果代替。
+
+**2026-09-27 真实 Word 无界面补验：** 当前源码经干净进程环境重新执行 Visual Studio MSBuild Release 成功；
+随后在沙箱外、`Visible=false`、单 Word 进程下运行生产 DLL：`AC-B03` 4/4 插图通过，
+`AC-B06` 普通取消保留 1 张已完成图片，`AC-CONT-CANCEL` 接续取消的行数、图片和下游内容均恢复，
+三例均为 `execution_mode=headless`，未显示插件窗体。受限沙箱内两次在 COM 类工厂启动阶段复现
+`0x80080005 (CO_E_SERVER_EXEC_FAILURE)`，沙箱外同参数通过，故该错误只记运行令牌边界，不记源码失败。
+随后为 `AC-B03` 增加真实 Word 单次 `Document.Undo()` 语义指纹验收：先记录执行前文档快照，
+插入 4/4 后只调用一次 Word 撤销栈，结构化收据 `restored_after_one_undo=true`，证明普通链自定义撤销记录
+能把整批写入一次恢复到执行前状态；期望层另有负向测试，字段缺失或 false 必须失败。该证据不读取撤销菜单文案，
+也不等同于物理键盘输入路径；物理 Esc 按住态、接续窗口完整时序仍须真实 UI 验收，Task 10/10b 状态不因此提前完成。
+
+**2026-09-27 Kimi Computer Use 替代人工验收复核：** Kimi 已在前台 Word 中确认加载项并执行 120 张图片批插。
+串行短按轮为 120/120、30.1 秒；确认点击与 12 次 Esc 并发发起轮仍为 120/120、33.5 秒。复核确认 Kimi 对同一应用的
+操作在 Word 同步插入期间被串行化，且接口不提供可跨轮询周期保持的 key-down/key-up；生产实现又只读取
+`GetAsyncKeyState(VK_ESCAPE)` 的 `0x8000` 当前按下位。因此该工具不能形成物理 Esc 的等价验收证据，也无法在同步调用
+返回前捕获接续进度窗开闭时序。本轮维持阻塞，不把工具能力边界记为产品失败或通过。
+
 **验证：** 每项各自的定向测试 + 本波末全量 xUnit、MSBuild Release 零警告、编码审计。
-预算：`InsertPhotosFormLineCeiling` 当前 1187，只可再降。
+预算：`InsertPhotosFormLineCeiling` 当前 1104（2026-10-02 从 1187 下调），只可再降。
+
+**2026-10-02 执行记录：第 1–3 项实现与默认测试已闭合；真实 UI 验收仍待 Task 15。**
+
+窗体收口独立暂存树已完成 Release 构建与定向/架构 **93/0/0** 验证后提交；
+暂存时分离了 Task12 的图片策略引用，工作区最终实现保持不变。
+原有取消/撤销修复已提交 `79be801`，独立 Release 构建与运行/取消/状态/架构 **103/0/0**。
+
+- 第 1 项：`InsertPhotosPresenter.ProjectNumberingState` 独占描述/自动编号/原生编号的展示状态投影，
+  仍通过 `InsertPhotosNumberingUiState` 调用唯一的 `NumberingOptionsPolicy`；窗体只应用勾选、启用和颜色。
+  八种布尔组合及真实单选控件切换回归通过，状态投影不修改输入快照。
+- 第 2 项：`ImagesPerRow_ValueChanged` 只转发到 presenter；会话保存失败经既有 `ShowSaveFailure`
+  通道报告，保留用户当前选择且不生成请求。纯 presenter 与真实 NumericUpDown 事件均有默认无界面测试。
+- 第 3 项：peek 字段和 JSON 组装迁到 `InsertPhotosFormState`，presenter 经视图端口读取状态；
+  窗体保留原有反射入口签名作为转发器。12 个键、布尔类型、字符串形式的 `images_per_row` 与转义合同保持。
+- 窗体 1187 → 1104 行，棘轮同步下调；新增所有权结构门禁，窗体不再保存会话、调用编号归一或组装自动化字段。
+- 验证：定向 xUnit 57 通过 / 0 失败 / 9 跳过；最终全量 xUnit **755 通过 / 0 失败 / 16 跳过 / 771 总计**。
+  默认 pytest **472 通过 / 3 跳过 / 65 排除**；三项跳过均因历史夹具目录
+  `C:\Users\coxte\Desktop\test2` 在本机不存在，未伪造夹具或放宽断言。
+  收据位于 `reports/task10b-20261002/`（TRX、JUnit XML、构建日志）。
+- 保存反馈反向验证：仅把 `ShowSaveFailure` 改回 `Debug.WriteLine` 后，两条写失败测试均 RED；
+  恢复后 2/2 GREEN，presenter SHA256 与变异前一致。测试先写，但首次编译运行晚于实现；不申报先运行 RED。
+- 构建环境：本机原先只有 .NET 8 运行时，无 SDK、Visual Studio MSBuild 或 .NET Framework 4.8 引用程序集。
+  临时下载 SDK 8.0.425 并通过官方 SHA512 校验，恢复官方 net48 引用包；用 SDK MSBuild 17.11.48、
+  外部 targets 指向本机 Office GAC 和既有 Extensibility/stdole 引用后，当前生产工程 Release `/t:Rebuild`
+  成功且日志无警告/错误，输出到报告目录，未覆盖已安装 DLL、未注册加载项、未修改工程依赖。
+  此结果是本机替代工具链构建证据，**不冒充计划指定的 Visual Studio 构建或真实宿主验收**。
+- 本轮没有启动 Word、安装/卸载加载项或运行可见 UI；物理 Esc 按住态、接续窗口完整时序、
+  默认跳过的焦点/布局验收仍未验证。Task 11–15 尚未完成，OrbiAct 不在本轮范围。
 
 ### Task 11：按变化原因拆分 TableService
 
@@ -953,25 +1003,85 @@ MSBuild Release `/t:Rebuild` **error 0 / warning 0 / EXIT=0**；会话 **43/43**
 **接口：**
 - 查询只进入 selection/inspector；结构写入只进入 structure；描述写入只进入 description writer；编号留在 Numbering 域。
 
-- [ ] **步骤 1：写所有权与行为测试**
+**2026-10-02 首批执行记录（IN_PROGRESS，不勾选整项完成）：**
+
+- `InsertPhotosRequest` 改为内部构造、全部只读属性；构造和返回 `SelectedFiles` 时防御性复制，
+  防止输入数组或返回数组被修改后污染运行意图。两条合同先运行 RED，再实现并转 GREEN。
+- 两个 E2E 工程的三处构造入口现在先填 `InsertPhotosInput`，再反射调用唯一工厂。
+  预检目录覆盖上移到工厂调用之前，删除构造后的 `SetRequestProperty`；缺失输入字段直接报错，
+  不再以可空属性访问静默丢弃设置。用当前生产 DLL 离线执行 **41 个构造检查**，包括预检覆盖、
+  单文件及两种编号模式；未启动 Word，不视为文档写入 E2E 验收。
+- 自动化高度换算改用 `ImageService.ConvertCMToPoints`；去掉 builder 的重复常量，
+  工厂等价测试不再硬编码换算倍率，真实 UI 三入口等价测试补上 `MinHeight` 比较。
+- 选择区读取的三个方法迁入 `TableSelectionReader`，编号刷新与目标解析改用新所有者，
+  `TableService` 对这三个旧 API 只留单行转发。六条无 COM 进程测试覆盖空选择、表外短路、
+  首单元格/首表及 COM 读取异常传播；新增所有权门禁。TableService **1018 → 1009** 行，棘轮同步下调。
+- 当前全量 xUnit **764 通过 / 0 失败 / 16 跳过 / 780 总计**；默认 pytest
+  **472 通过 / 3 夹具目录缺失跳过 / 65 排除**。当前主工程与两个 E2E 工程均重新构建通过、无警告/错误；
+  使用 Task 10b 记录的临时工具链，不替代 Visual Studio 构建、真实 Word 或安装器验收。
+  证据位于 `reports/task11-20261002/`。
+- 编排服务的窗体创建迁入 `InsertPhotosRequestDialogAdapter`，通过
+  `IInsertPhotosRequestDialog` 收集请求；保留原两参数构造签名、模态窗体释放顺序和异常通知边界。
+  非 Adapter Services→Forms 依赖棘轮 **1 → 0**，针对性门禁通过，主工程重新构建通过。
+  真实模态对话框取消/确认行为仍待宿主验收。
+- 编号清理迁入 `Numbering/TableCellReplacementService`，旧门面仅转发，
+  普通/接续模式两个生产调用方改用新所有者；旧清理方法体物理删除。
+  21 条无宿主测试验证拒绝覆盖时无 COM 访问、保护对象即使允许覆盖也拒绝、
+  空单元格放行及 SEQ 域倒序删除后清空内容。TableService **1009 → 917** 行，棘轮同步下调。
+  主工程重新构建通过；本次全量 xUnit **786 通过 / 1 失败 / 16 跳过 / 803 总计**，
+  唯一失败仍为完整表格所有权目标（917 > 250），不视为整项验收通过。
+  证据：`task11-numbering-owner.trx`、`task11-numbering-full.trx`。
+- 补行与固定列宽写入迁入 `TableStructureService.Legacy`；固定列宽查询迁入
+  `TableSelectionReader`。标题行由结构所有者准备行与合并范围，`TableDescriptionWriter`
+  负责标题/文件名描述/N/A 文本和对齐写入；不会在描述所有者内新增行或合并单元格。
+  旧入口保留尽力执行异常边界，与严格后置校验的 `TryInsertRowsWithShape` 区分。
+  比较用的旧文本清理与列数不匹配判据迁入 `TableCellInspector.LegacyText`；
+  NBSP 删除语义与 `NormalizeText` 的空格保留语义保持区分。
+  生产编译源码中的 `TableService.` 调用现为零（自动化反射消费者仍在口径之外）。
+  35 条无宿主行为测试通过，包含 1/2/4 列标题合并、非空行游标、失败后游标保留、
+  部分补行失败后的缓存保持及空表格输入。最初 17 条测试先于实现运行并因新所有者缺失编译失败，
+  标题/文本及额外边界测试在迁移后补充，不把它们声明为完整 TDD RED→GREEN 证据。
+  TableService **917 → 712** 行，棘轮同步下调；主工程重新构建通过。
+  本次全量 xUnit **822 通过 / 1 失败 / 16 跳过 / 839 总计**，唯一失败是完整门面目标
+  （712 > 250）；证据：`reports/task11-20261002/task11-structure-description-full.trx`。
+  验证中原临时 SDK/辅助文件消失，已在临时 `wordtools-task11-toolchain` 目录恢复
+  同版 8.0.425 SDK、校验官方 SHA512 并重新还原测试依赖和 net48 官方参考程序集；
+  辅助引用 targets 现保存于本报告目录，仍不替代 Visual Studio 与实际 Word 验收。
+  查询与旧搜索实现尚未迁出，完整门面目标仍未完成。
+- 查询与合并检测迁入只读 `TableCellInspector.LegacyAvailability`；旧的会补行的查询/搜索
+  迁入 `TableStructureService.LegacySearch`，内部命名为 Provisioned，保留旧缓存和补行行为。
+  这些兼容 API 受 EX-ARCH-001 租约约束；新的候选巡检仍只用只读 inspector。
+  所有旧方法体已删除，TableService **712 → 242** 行，仅单行转发，生产编译源码直接调用为零。
+  9 条只读检查与 11 条旧搜索测试通过；旧源码守卫移到真实新所有者，避免检查空门面假通过。
+  全量 xUnit **844 通过 / 0 失败 / 16 跳过 / 860 总计**；其中 54 条架构检查全部通过，零跳过。
+  主工程重新构建通过，41 个离线 E2E 请求构造档在新 DLL 上通过；没有启动 Word。
+  证据：`task11-final-full.trx`、`request-builders.json`。
+- **未完成：** 提交与真实宿主签收。Task 11 的代码与无宿主目标已达成；
+  Task 12–15 未开始本轮实施。
+  请求公共 setter 与无参构造已删除，仓库内反射消费者已同步迁移；真实宿主仍须重新签收。
+
+- [x] **步骤 1：写所有权与行为测试**
 
 断言合并判断、可用单元格、扩行、标题/描述行、N/A 填充、编号清理分别由目标 owner 提供，且调用方不新增 `TableService` 使用。
 
-- [ ] **步骤 2：逐调用方迁移并删除旧实现**
+- [x] **步骤 2：逐调用方迁移并删除旧实现**
 
 每移动一个方法，立即删除 `TableService` 中的方法体；临时门面只能单行转发，无分支、循环、COM 写入。
 
-- [ ] **步骤 3：验证例外租约和预算**
+- [x] **步骤 3：验证例外租约和预算**
 
 若仍保留门面，`EX-ARCH-001` 必须列出剩余调用方、责任人、最晚 1.5.0 删除和退出条件；无外部消费者证据则直接删除。
 
-- [ ] **步骤 4：提交**
+- [x] **步骤 4：提交**
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~Table"
 git add WordTools/Services/Tables WordTools/Services/TableService.cs WordTools/Services/BatchInsert WordTools.Tests docs/architecture
 git commit -m "refactor(table): transfer table operation ownership"
 ```
+
+实际提交 `baf5a48`（表格/端口）与 `ee58823`（不可变请求/自动化工厂），
+每个暂存树均独立构建与验证；宿主签收另归 Task15。
 
 ### Task 12：分离图片策略与 Word COM 写入
 
@@ -992,15 +1102,101 @@ git commit -m "refactor(table): transfer table operation ownership"
 - `WordImageCellWriter` 独占 AddPicture、清理与重试。
 - `WordImageBatchOperations` 独占批量 resize/add rows/pre-allocation。
 
-- [ ] **步骤 1：写纯策略和 COM 端口合同测试**
+**2026-10-02 首批执行记录（IN_PROGRESS）：**
+
+- `ImageDimensionPolicy` 已提供 cm/point 换算、高度输入验证与浮动 anchor 边界判定。
+  高度解析显式接收格式提供者；缺省格式提供者固定为 invariant，不读取 ambient CurrentCulture。
+  旧公开门面与两个 UI 提交入口在边界传入当前语言格式，保持原有输入行为；
+  自动化高度投影直接使用纯策略。旧转换常量和解析方法体物理删除。
+- 先写策略测试并实际运行，因新命名空间/所有者不存在编译失败；迁移后 17 条策略测试通过。
+  新增所有权与纯度门禁；ImageService 实测/冻结 LOC **820→797**，仍远高于完整门面目标。
+- 全量 xUnit **862 通过 / 0 失败 / 16 跳过 / 878 总计**；主工程在已记录的临时工具链上构建通过。
+  证据：`reports/task12-20261002/task12-policy-callers.trx`、`task12-policy-full.trx`。
+- 批量 resize/add rows/pre-allocation 迁入 `WordImageBatchOperations`；旧方法体删除，
+  ImageService **797→655** 行，三个旧 API 仅单行转发。当前生产源码没有调用这三个旧批处理 API，
+  它们是兼容入口，不替代正常执行器的严格插行后置校验。
+  `IImageRowBatchHost` 将末行选择、批量插行和消息处理隔离为可替换能力，生产适配保持原调用顺序。
+  17 条无宿主测试覆盖预分配取整、描述行加倍、1000 行上限、坏单元格后的继续扫描、
+  每批 200 行、插行失败回退和消息处理失败停止。
+  部分逐行回退失败仍保留旧兼容语义（下一批继续、void 返回不代表补足行数），
+  不把这项迁移声明为扩行失败治理已修复，也没有验证真实 Word 图片 resize。
+  本次全量 xUnit **880 通过 / 0 失败 / 16 跳过 / 896 总计**，主工程构建通过；
+  证据：`task12-batch-owner.trx`、`task12-batch-full.trx`。
+- 单图片 COM 验证、覆盖清理、AddPicture 重试与写入迁入实例 `WordImageCellWriter`；
+  采用文件移动与精确补丁保留旧 COM 操作顺序和中文内容。
+  `IImagePictureInsertionHost` 隔离插图、退避与消息处理；先写并实际运行缺失接口的 RED，
+  然后 10 条合同测试通过，覆盖两个 busy HRESULT、3 次上限、200/400 ms 退避、
+  不可重试/文件失败立即停止，以及零/负尺寸删除和删除失败不报告成功。
+  两个执行调用方通过 `IWordImageCellWriter` 只读字段和构造注入使用能力。
+- 迁移调用方后，生产/测试/自动化源码中已没有旧门面调用或反射查找；
+  `AssemblyInfo.cs` 的默认 `ComVisible(false)` 也未将这个类型暴露为 COM 入口。
+  按计划删除 `ImageService.cs` 和两处 Compile 项，EX-ARCH-002 标记 CLOSED_DELETE_DONE；
+  这是仓库范围的消费者证据，不声明已检查所有仓库外 DLL 消费者。
+  原源码守卫迁到真实写入所有者，避免检查空门面。
+  全量 xUnit **890 通过 / 0 失败 / 16 跳过 / 906 总计**，主工程构建通过；
+  证据：`task12-cell-writer.trx`、`task12-writer-full.trx`。
+- 尺寸策略新增可用宽高（扣 6 磅、至少 1 磅）与初始缩放计算，10 条边界测试先因缺失方法 RED，
+  实现后通过；快速路径仅在可用高度大于 10 磅时限高的历史差异由行为测试固定。
+  宽高比设置与图片释放也移入可替换图片端口，生产仍使用原 dynamic COM 属性与 ReleaseComObject。
+  4 条完整无宿主插图测试覆盖普通/快速路径、最小高度放大后的列宽回缩、锁定时双向联动与原写入顺序，
+  快速路径释放一次、旧内嵌图片倒序删除（单张删除失败仍继续）、文本清空及浮动索引失效。
+  Fake COM 模型的联动行为不替代真实 Word 验收，不借此次迁移修正历史连续缩放行为。
+  全量 xUnit **904 通过 / 0 失败 / 16 跳过 / 920 总计**，主工程构建通过；
+  扩充清理断言后 14 条写入合同测试再通过。
+  证据：`task12-geometry-full.trx`、`task12-write-clear-contract.trx`。
+- 浮动 Shapes 获取迁入图片端口，生产适配仍读取同一个 `range.Document.Shapes`。
+  3 条新清理合同验证双边界包含、倒序删除、单张 COM 删除失败后继续、文本清空失败也失效索引；
+  覆盖带缓存上下文和无上下文路径。旧仅检查 `.Shapes` 字符串的弱测试由真实清理行为测试替代。
+  证据：`task12-floating-clear.trx`（写入合同 17/17）。
+- 测试工程已链接真实 `WordBatchInsertRunPorts`、两个模式、协调器及其辅助依赖，
+  不再使用“缺少编译依赖”作为不可测试的理由；4 个文件增加显式 Word 类型别名以解决隐式 using 冲突。
+  7 条模式呈现合同通过实际端口调用验证关闭/通知顺序、关闭异常吞掉后可再次关闭、模式取消策略，
+  以及普通失败路径和接续呈现时总表仍运行、普通取消呈现前停总表。
+  测试仅设置诊断载体，未启动 Word，尚未证明真实目标解析/写入/恢复装配。
+  两次生产侧变异分别删除回滚失败的 CloseProgress（1 RED）和把 Freeze 提到失败分支之前（3 RED），
+  两次复原前后 SHA256 均为 `993F8DB88382FD13BEF8345EAC2A466FFFC967C7FA7BFBF94D8C0E08B514B542`。
+  证据：`task12-real-mode-presentation.trx`、`task12-mutation-delete-close.trx`、`task12-mutation-move-freeze.trx`。
+  最终全量 xUnit **913 通过 / 0 失败 / 16 跳过 / 929 总计**；主工程构建通过。
+  证据：`task12-real-modes-full.trx`。
+- 普通模式接受 `Func<IBatchInsertNormalPlanActions>`，接续模式接受
+  `Func<IBatchInsertContinuationWriter>`；默认构造与执行位置保留，未替换真实执行器的生产行为。
+  4 条装配行为测试直接运行两个真实模式，替换写入能力并使用真实上下文组装函数，验证计划/列形/
+  请求/诊断身份、写入标记、两种进度时点和构造失败向外传播。测试宿主增加 GAC VBE PIA 引用，
+  供 Word Document 接口代理解析其完整签名；不启动 Word，不执行 VBA。
+  首次运行晚于注入实现，不声称实现前 RED；判别力由生产变异提供：
+  把接续构造移入 Execute（2 RED），把普通构造包进 catch 并返回模式失败（1 RED）。
+  复原前后普通/接续源码 SHA256 分别相同：`AECA0622…CC6DD42` / `69A99B60…E42846F`。
+  随后删除两个模式中与接口重复的说明，将写入合同放入独立接口文件；三个已有模块预算均未增加。
+  证据：`task12-mode-assembly.trx`、`task12-mutation-mode-slot.trx`、`task12-mutation-assembly-catch.trx`。
+  本计划要求的关闭进度、移动 Freeze、改变模式槽位、移动装配捕获位置四类变异均已实际 RED。
+  最终全量 xUnit **917 通过 / 0 失败 / 16 跳过 / 933 总计**，主工程构建通过；
+  证据：`task12-mode-assembly-final.trx`。
+- 平行枚举裁决：保留 `InsertPhotosRequestMode` 与 `BatchInsertSourceMode`。
+  前者为公共入口意图，携带待展开的文件夹/选图输入；后者为内部执行请求来源，文件已由 preflight
+  展开成分组并配有执行选项。单图片写入器不解释任何来源枚举，因此拆分后没有合并需求。
+  唯一边界仍为 `InsertPhotosOrchestrator` 选择对应 preflight 构造函数；禁止按整数互转或由写入器重释。
+  合并会把公共入口合同带入内部执行层，并无减少业务决策的证据。
+- 最小高度放大、列宽回缩、连续缩放的标量计算全部归 `ImageDimensionPolicy`；
+  单图片与批量写入仅读取实时 COM 尺寸、消费调整结果并按原顺序写入。
+  8 条纯策略边界测试先因缺失方法编译 RED，实现后通过；2 条批量成功路径测试保留原双向联动，
+  并明确旧批量最小高度放大后不再限宽的历史差异。未设置最小高度时保留短路、不额外读 Height。
+  图片相关测试 **139 通过 / 0 失败 / 1 UI 跳过**，全量 **927 通过 / 0 失败 / 16 跳过 / 943 总计**，
+  主工程构建通过；证据：`task12-final-dimensions.trx`、`task12-code-final.trx`。
+- **未完成：** 真实 COM 与恢复相对时序验收、提交及宿主验收。
+  不勾选整项步骤完成；Task 13–15 未实施。
+
+- [x] **步骤 1：写纯策略和 COM 端口合同测试**
 
 覆盖 cm/point 换算、边界高度、异常尺寸清理、重试次数、浮动 shape anchor、批量扩行失败。
 
-- [ ] **步骤 2：迁移并删除旧实现**
+- [x] **步骤 2：迁移并删除旧实现**
 
 调用方按能力注入窄服务；临时 `ImageService` 门面不得保留分支、循环或 COM 写入。
 
-- [ ] **步骤 3：验证例外租约和预算后提交**
+- [x] **步骤 3：验证例外租约和预算后提交**
+
+Task12 已提交 `e7a69a5`：暂存树独立 Release 构建成功，两次全量 xUnit 各 930/0/16，
+架构无跳过；同一生产 DLL 的 41 个离线请求档通过。真实 Word/COM 签收仍待 Task15。
 
 ```powershell
 dotnet test WordTools.Tests/WordTools.Tests.csproj --no-restore --filter "FullyQualifiedName~Image"
@@ -1012,6 +1208,31 @@ git commit -m "refactor(image): separate policy from Word writes"
 
 ### Task 13：拆分 Installer.Core 的只读职责与执行权限
 
+**2026-10-02 执行记录（IN_PROGRESS）：**
+
+- 首先采集只读 Probe 快照，再将注册表读取、Word/WPS 候选发现、WPS recon、PE 位数与版本
+  共 7 个事实函数精确迁入 `installer/Discovery/HostDiscovery.ps1`，Core dot-source 并删除旧定义。
+  严格 UTF-8 解码及原 Git 字节比较确认迁移函数（含中文）与原文相同。
+- 两条模块所有权/无注册执行权限检查先因模块不存在 RED，迁移后通过。
+  当前临时 Python 的 pytest 包不可用，使用 runpy 直接执行相同检查，不声明 pytest 命令已通过。
+- 迁移前后 Probe JSON 除采集时间完全一致，摘要文本字节一致；仅本机 Word x64 被发现，
+  尚未证明其他宿主矩阵等价，也未执行注册或启动 Word。
+  证据：`reports/task13-20261002/probe-before.json`、`probe-after-discovery.json` 及同名摘要。
+- 首波 Core **4277→2856** 行，Discovery 1431 行；随后支持决策 22 个函数、证据投影 10 个函数
+  迁入对应模块，Core 进一步降至 **1766** 行（Decision 808 / Evidence 323 行）。
+  31 个函数体与原 Git 字节相同；DryRun 的唯一行为结构变化为显式接收架构/宿主选择参数，
+  两处 Core 调用均同步传入，消除决策模块对 CLI 动态变量的隐式读取。
+- 新模块测试实际经历模块缺失 RED；新增六组 Word/WPS 支持决策验证（x86/x64/unknown）。
+  恢复隔离 pytest 后，计划指定的两份合同 **59 通过 / 0 失败 / 0 跳过**。
+  证据：`reports/task13-20261002/installer-contracts-final.xml`；Core 独立棘轮冻结为 1766。
+- Probe/Plan/Register PreviewOnly/Unregister PreviewOnly 前后 JSON 除采集时间一致，
+  Probe 与 Plan 摘要文本字节一致；证据为 `probe-*-*.json`、`plan/register/unregister-before-final.json`
+  与 `*-after-final.json`。本机只发现 Word x64，WPS/Word x86 的支持决策测试不替代真实宿主安装验收。
+- 后续将历史 Markdown 初始模板、格式迁移和行投影迁入 Evidence，Core 仅保留文件 IO，
+  **1766→1622** 行，独立棘轮同步下调。五组新建/空文件/自定义历史/旧表头/当前模板
+  与迁移前原函数输出逐字相同，证据 `reports/task14-20261002/verify-markdown-equivalence.ps1`。
+  提交与真实安装验收仍待处理，EX-ARCH-003 尚未关闭。
+
 **文件：**
 - 新建：`installer/Discovery/HostDiscovery.ps1`
 - 新建：`installer/Decision/HostSupportDecision.ps1`
@@ -1022,15 +1243,15 @@ git commit -m "refactor(image): separate policy from Word writes"
 **接口：**
 - Discovery 只返回事实；Decision 只消费事实产生决策；Evidence 只格式化投影；Execution 只执行已批准计划。
 
-- [ ] **步骤 1：写模块责任测试**
+- [x] **步骤 1：写模块责任测试**
 
 静态断言 Discovery 无写注册表/启动 RegAsm，Decision 无文件/注册表/进程写入，Evidence 无业务支持判定，Core 不重新定义已迁函数。
 
-- [ ] **步骤 2：按共同变化拆分，而不是按行号切文件**
+- [x] **步骤 2：按共同变化拆分，而不是按行号切文件**
 
 先迁主机发现，再迁支持决策，再迁证据格式化；每波迁移调用方并删除 Core 中旧函数。禁止创建 `Installer.Utils.ps1` 或 `Installer.Helpers.ps1`。
 
-- [ ] **步骤 3：验证 Core 预算和行为等价**
+- [x] **步骤 3：验证 Core 预算和行为等价**
 
 ```powershell
 python -m pytest automation/tests/test_installer_module_ownership.py automation/tests/test_registration_contract.py -q
@@ -1038,14 +1259,50 @@ python -m pytest automation/tests/test_installer_module_ownership.py automation/
 
 预期：Core `<=1800` 行、无注册写原语；发现/决策/证据输出与特征集一致。
 
-- [ ] **步骤 4：提交**
+- [x] **步骤 4：提交**
 
 ```powershell
 git add installer Installer.Core.ps1 automation/tests docs/architecture
 git commit -m "refactor(installer): split discovery decision and evidence"
 ```
 
+代码提交 `6c5f5aa`；最终证据文档随静态闸门记录归档，真实安装签收仍待 Task15。
+
 ### Task 14：收紧棘轮、消除 flaky 并完成静态总闸门
+
+**2026-10-02 执行记录（IN_PROGRESS）：**
+
+- Task11 表格迁移已提交 `baf5a48`，隔离暂存树 Release 构建成功、表格及架构 130/0/0。
+  请求迁移暂存树主工程与两个 E2E 工程构建成功、xUnit 70/0/0、pytest 128/0/0、
+  41 个生产 DLL 离线请求构造档通过。E2E 使用本地 FlaUI 与 net48 引用程序集覆盖，
+  原包缓存不足的还原失败和 NU1900 警告均保留记录，不视为联网依赖验证通过。
+
+- 已独立提交时钟注入 `57b634d`；暂存树导出验证 Release 成功、时钟/状态/架构 63/0/0。
+  Task13 代码提交 `6c5f5aa`，提交前安装器合同 60/0/0、架构 56/0/0。
+  最终棘轮与证据文档提交仍须随 Task11/12 代码提交完成后收口。
+- Task12 已提交 `e7a69a5`；当前完整暂存树 Release 成功，两次默认 xUnit 各 930/0/16，
+  当前生产 DLL 离线请求 41/41。最终完整纯 pytest **479/0/3**（65 排除），
+  三个跳过均为外部真实图片根目录不存在；不以生成图片替代外部数据集。
+- 用户已授权完整真实宿主验收；Task15 当前 DLL 的无界面首批三例通过，
+  包含一次真实撤销、普通取消保留与接续整次恢复。完整集成与 UI/注册验收继续执行，
+  不提前勾选总闸门或宿主签收。
+- 当前真实 Word 批插矩阵18/18、独立期望层通过；编号六例及独立期望层6/6。
+  可见插件布局/焦点17/0/0；其余设置、保存重开、物理 Esc、Ribbon 与注册仍待处理。
+
+- 各模块预算独立执行；Form 1104、Coordinator 79、TableService 242、Core 1622，
+  已删除 ConfigService 不用于抵消任何模块增长。
+- 焦点倒计时注入 `IMonotonicClock`；生产使用 Stopwatch，默认三条测试推进 fake clock，
+  覆盖 0/2.9/3.0 秒、失焦暂停和重复采样。真实焦点与布局仍为显式 UI 测试。
+- Release 主工程重建成功；使用已校验的临时 SDK 与本机 Office 引用，
+  计划指定的 Visual Studio MSBuild 路径不存在，不声明原命令成功。
+- 默认 xUnit 连续两次均 **930 通过 / 0 失败 / 16 显式跳过 / 946 总计**；
+  架构测试 **56 通过 / 0 失败 / 0 跳过**。证据 `reports/task14-20261002/task14-static-first.trx`
+  与 `task14-static-second.trx`。
+- pytest 首轮两项失败定位为 Task 11 迁移后仍检查旧门面，已改为检查实际 inspector
+  和编号清理 owner，保留原破坏性操作禁令。复跑 **478 通过 / 0 失败 / 3 历史图片目录缺失跳过 / 65 排除**；
+  新增 Markdown 行投影合同另跑通过。三项只读集成 **3/0/0**，均不启动 Word 或注册。
+- 原计划的 `integration and not ui_integration` 仍包含启动真实 Word 与 Live 注册的用例，
+  必须与只读预览集成测试区分，真实宿主部分按 Task 15 单独授权执行。
 
 **文件：**
 - 修改：`WordTools.Tests/Architecture/ArchitectureConvergenceTests.cs`
@@ -1057,11 +1314,11 @@ git commit -m "refactor(installer): split discovery decision and evidence"
 - 所有最终目标结构测试执行，不得 Skip。
 - 默认时间逻辑测试使用可控时钟/调度器；真实焦点与布局测试保留为 `WORDTOOLS_UI_TESTS=1` 的显式可见测试，不进入默认全量命令。
 
-- [ ] **步骤 1：删除错误的跨模块净抵消规则**
+- [x] **步骤 1：删除错误的跨模块净抵消规则**
 
 把每个模块预算恢复为独立棘轮；删除“ConfigService 删除可批准 Form 增长”的说明。任何仍高于原基线的模块必须先下降或登记完整租约。
 
-- [ ] **步骤 2：为焦点倒计时注入可控时钟**
+- [x] **步骤 2：为焦点倒计时注入可控时钟**
 
 ```csharp
 internal interface IMonotonicClock
