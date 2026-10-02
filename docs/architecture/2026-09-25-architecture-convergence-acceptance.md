@@ -281,3 +281,13 @@ Word 尚未退出时重复探针被预检拦截，`os-escape-repeat-preflight.js
 
 本轮严格 UTF-8/BOM 核验及原始 Git blob 对比通过；仅文档写入者新增了明确记录的中文提示，
 原有非 ASCII 字符序列保持。证据 `source-encoding.json`、`verify-source-encoding.py`。
+
+## Task14 完整测试总闸门补齐
+
+2026-10-02：完整纯测试 481 通过、0 失败、3 个外部图片目录缺失跳过；完整 `integration and not ui_integration` 40 通过、0 失败、2 跳过。
+两项集成跳过分别为未注册 COM 编号与非管理员 Live 注册，Task15 的单独正式安装闭环仍独立取证，不改写 pytest 结果。
+实际 SDK 构建合同 4/4；所有矩阵保持实际产品/E2E 重建，未用 SkipBuild 替代。原 VS MSBuild 路径缺失，使用离线引用覆盖，NU1900 保留。
+主工作树重建 DLL SHA256 `A059378027164F2DA365FB1ADE100A4F594725A401582D2C9BD73569D5C9B5D6` 与隔离宿主候选 `2151178B...` 分列，不主张二进制相同。
+两次修正后默认 xUnit 932/0/16、架构 56/0/0 的证据已复核；本轮没有修改产品源代码。
+证据位于 `reports/task14-20261002/pytest-pure-sdk.xml`、`pytest-integration-sdk.xml`、`matrix-sdk-build-all.xml`、`sdk-matrix-real-numbering.json`。
+Task14 总闸门执行完成；三入口请求/错误审计、真实 x86、最终报告及整体签收继续保持未完成。

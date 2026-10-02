@@ -234,20 +234,26 @@ function Invoke-MatrixWordToolsRebuild {
         [string]$Configuration
     )
 
-    $msbuild = Find-MsBuild
-    if ([string]::IsNullOrWhiteSpace($msbuild) -or -not (Test-Path -LiteralPath $msbuild)) {
+    $dotnetOverride = [string]$env:WORDTOOLS_MATRIX_DOTNET
+    $useSdkMsBuild = -not [string]::IsNullOrWhiteSpace($dotnetOverride)
+    $msbuild = if ($useSdkMsBuild) { $dotnetOverride } else { Find-MsBuild }
+    if ([string]::IsNullOrWhiteSpace($msbuild) -or -not (Test-Path -LiteralPath $msbuild -PathType Leaf)) {
         return [ordered]@{
             exit_code = 127
-            output = "MSBuild not found."
+            output = if ($useSdkMsBuild) { 'Configured dotnet executable not found.' } else { 'MSBuild not found.' }
         }
     }
 
     $project = Join-Path $RepoRoot "WordTools\WordTools.csproj"
     try {
-        $output = @(& $msbuild $project /t:Rebuild "/p:Configuration=$Configuration" /p:Platform=AnyCPU /v:minimal 2>&1)
+        $buildArguments = @($project, '/t:Rebuild', "/p:Configuration=$Configuration", '/p:Platform=AnyCPU', '/v:minimal')
+        if ($useSdkMsBuild) { $buildArguments = @('msbuild') + $buildArguments }
+        $output = @(& $msbuild @buildArguments 2>&1)
         $exitCode = $LASTEXITCODE
         return [ordered]@{
             exit_code = $exitCode
+            build_tool = if ($useSdkMsBuild) { 'dotnet-msbuild' } else { 'msbuild' }
+            build_tool_path = $msbuild
             output = (($output | ForEach-Object { [string]$_ }) -join "`n")
         }
     }
@@ -268,11 +274,18 @@ function Invoke-MatrixE2ERebuild {
         [string]$Configuration
     )
 
+    $dotnet = [string]$env:WORDTOOLS_MATRIX_DOTNET
+    if ([string]::IsNullOrWhiteSpace($dotnet)) { $dotnet = 'dotnet' }
+    elseif (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
+        return [ordered]@{ exit_code = 127; output = 'Configured dotnet executable not found.' }
+    }
     try {
-        $output = @(& dotnet build $ProjectPath -c $Configuration --no-incremental --verbosity minimal 2>&1)
+        $output = @(& $dotnet build $ProjectPath -c $Configuration --no-incremental --verbosity minimal 2>&1)
         $exitCode = $LASTEXITCODE
         return [ordered]@{
             exit_code = $exitCode
+            build_tool = 'dotnet-build'
+            build_tool_path = $dotnet
             output = (($output | ForEach-Object { [string]$_ }) -join "`n")
         }
     }

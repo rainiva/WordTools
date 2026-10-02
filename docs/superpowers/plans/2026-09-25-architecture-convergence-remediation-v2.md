@@ -1329,7 +1329,7 @@ internal interface IMonotonicClock
 
 默认测试通过推进 fake clock 精确验证 0、2.9、3.0 秒状态，不依赖 `Thread.Sleep` 或实际焦点计时。原有“真实焦点能推进 Timer”和布局边界用例仍保留，但改用 `[PluginUiFact]`，只在明确 UI 验收时执行。
 
-- [ ] **步骤 3：运行静态总闸门两次**
+- [x] **步骤 3：运行静态总闸门两次**
 
 ```powershell
 & 'D:\Apps\Visual Studio\MSBuild\Current\Bin\MSBuild.exe' WordTools.sln /t:Build /p:Configuration=Release /m /p:UseSharedCompilation=false
@@ -1341,7 +1341,9 @@ python -m pytest automation/tests -q -m "integration and not ui_integration"
 
 预期：两次默认 xUnit 均无失败且不显示顶层插件窗口；架构最终目标 Skip=0（显式 HKCU/UI 测试的环境跳过不计入架构 Skip）；pytest 纯测试与无界面集成测试分别记录。
 
-- [ ] **步骤 4：提交最终静态闸门**
+2026-10-02 最终补齐：只读修正后的默认 xUnit 两次各 932/0/16，架构 56/0/0；完整纯 pytest 481/0/3（67 排除），三个跳过仍为外部图片目录缺失。完整 `integration and not ui_integration` 为 40/0/2（509 排除）：未注册 COM 编号与非管理员 Live 注册按原条件跳过，另有 Task15 当前候选的正式安装/入口/卸载证据，不把它们计为本次 pytest 通过。矩阵通过显式 `WORDTOOLS_MATRIX_DOTNET` 使用实际 SDK MSBuild 和实际 E2E build，每例真实重建，无 SkipBuild；本机 VS MSBuild 缺失、离线引用覆盖和 NU1900 限制保留。主工作树重建 DLL SHA256 为 `A059378027164F2DA365FB1ADE100A4F594725A401582D2C9BD73569D5C9B5D6`，与隔离验收候选 `2151178B...` 分开记录，不冒充同一二进制。证据 `pytest-pure-sdk.xml`、`pytest-integration-sdk.xml`、`matrix-sdk-build-all.xml`、`sdk-matrix-real-numbering.json`；两次 xUnit 证据 `reports/task15-20261002/readonly-full-{first,second}.trx`。
+
+- [x] **步骤 4：提交最终静态闸门**
 
 ```powershell
 git add WordTools.Tests docs/architecture

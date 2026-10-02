@@ -1424,3 +1424,13 @@ EX-ARCH-001/003 租约继续保留；EX-ARCH-002 的物理删除状态不扩大�
 生产取消警告、写入/回滚审计及保存重开一致。按键释放、Word 自行退出及临时文档清理核验通过。
 初始三项失败、一次退出期间预检拦截原样保留，只调整测试激活方式，不声明产品问题修复。
 证据 `os-escape-evaluation.json`；不扩大为人手硬件按键或真实 Ribbon/进度窗键盘路由，整体 IN_PROGRESS 保持。
+
+## Task14 完整构建与测试总闸门（2026-10-02）
+
+Matrix.Common 支持显式 `WORDTOOLS_MATRIX_DOTNET`，保留原 VS MSBuild 默认路径；配置路径不存在返回 127，不回退为跳过构建。
+两个实际 SDK 构建合同及两个无效路径合同 4/4，候选 AC-N01 确认 build_required=true、skip_build=false。
+完整纯 pytest 481/0/3（外部图片目录缺失），完整非 UI integration 40/0/2；COM 未注册及管理员要求的跳过明确保留。
+当前产品修正后的两次默认 xUnit 各 932/0/16，架构 56/0/0。总闸门执行项闭合，不等于整个真实宿主矩阵 ACCEPTED。
+主工作树实际重建 DLL 为 `A059378027164F2DA365FB1ADE100A4F594725A401582D2C9BD73569D5C9B5D6`；隔离宿主候选仍为 `2151178B...`，二进制证据不混用。
+本机缺少 VS MSBuild，使用 SDK、现有本地 Office/FlaUI 引用和离线缓存，NU1900 仍保留；不声明原 VS 命令或联网依赖检查通过。
+证据 `reports/task14-20261002/pytest-{pure,integration}-sdk.xml`、`matrix-sdk-build-all.xml`、`sdk-matrix-real-numbering.json`。
