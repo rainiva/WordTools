@@ -48,6 +48,17 @@ namespace WordTools.Services.Settings
                     new ArgumentException("期望 Word Document 对象，非 Document 输入拒绝空保存伪成功。", nameof(documentObj)));
             if (value == null) return;
 
+            try
+            {
+                // Word permits in-memory property edits on readonly documents; they cannot persist to that file.
+                if (document.ReadOnly)
+                    throw new InvalidOperationException("当前 Word 文档为只读，无法保存文档插图设置。");
+            }
+            catch (Exception ex)
+            {
+                throw new SettingsWriteException("document", nameof(Document.ReadOnly), ex);
+            }
+
             WriteString(document, PropHeight, string.IsNullOrEmpty(value.LastImageHeightCm) ? EmptySentinel : value.LastImageHeightCm);
             if (value.LastFolderPath != null) WriteString(document, PropFolder, value.LastFolderPath);
             WriteBool(document, PropNeedDescription, value.NeedDescription);
