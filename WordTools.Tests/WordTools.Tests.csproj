@@ -56,6 +56,7 @@
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
     <Compile Include="..\WordTools\Services\BatchInsertRiskConfirmationState.cs" Link="Services\BatchInsertRiskConfirmationState.cs" />
+    <Compile Include="..\WordTools\Services\FocusedConfirmationCountdown.cs" Link="Services\FocusedConfirmationCountdown.cs" />
     <!-- 分作用域设置：模型/解析器/服务/端口为 COM-free，脱离 Word 单测。
          注册表与会话 store 同为 COM-free，真实实现一并链接以验证磁盘契约；
          文档 store 依赖 Word PIA，一并链接仅供编译（其 COM 读写路径由假 store 覆盖投影语义）。 -->

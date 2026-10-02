@@ -7,8 +7,8 @@ namespace WordTools.Services
     ///
     /// 设计要点（规格 B-05）：
     /// - 主按钮必须在确认框累计保持前台激活达到阈值后才可用；失焦期间不计入。
-    /// - 时间由窗体短周期 Timer 在窗口激活时通过 <see cref="AdvanceFocusedTime"/> 推进，
-    ///   测试通过推进虚拟 elapsed 验证，不使用真实 Sleep。
+    /// - 时间由焦点计时器按单调时钟差值通过 <see cref="AdvanceFocusedTime"/> 推进，
+    ///   默认测试推进 fake clock，不使用真实 Sleep 或前台焦点。
     /// - 「返回检查」始终可用，因此本类型只描述主按钮状态。
     /// </summary>
     public sealed class BatchInsertRiskConfirmationState

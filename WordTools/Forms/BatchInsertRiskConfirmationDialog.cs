@@ -14,7 +14,7 @@ namespace WordTools.Forms
     /// - 次按钮「返回检查」始终可用，用户随时可以退出。
     /// - 主按钮文案依次显示剩余秒数，读满后变为「确认并开始」。
     /// - 倒计时状态由纯状态机 <see cref="BatchInsertRiskConfirmationState"/> 承载，
-    ///   窗体只负责在窗口激活时按短周期推进虚拟 elapsed（不使用真实 Sleep）。
+    ///   窗体按焦点事件采样单调时钟，Timer 只负责刷新，阻塞消息泵不会丢失已保持焦点的时长。
     /// - 接续模式与普通模式的正文语义不同：普通模式不得承诺「不覆盖」或「撤销本次接续」。
     /// - 版式（窗口尺寸、正文高度、按钮宽度）全部由实测文本尺寸推导：
     ///   固定像素 + 字体差异会把正文裁成半句、把倒计时按钮裁成「请阅读以上」。
@@ -57,6 +57,7 @@ namespace WordTools.Forms
             string.Format("请阅读以上说明（{0}）", (int)Math.Ceiling(RequiredFocusedTime.TotalSeconds));
 
         private readonly BatchInsertRiskConfirmationState _state;
+        private readonly FocusedConfirmationCountdown _countdown;
         private readonly BatchInsertRiskSummary _summary;
         // 显式限定：测试工程启用了隐式 using，System.Threading.Timer 会造成二义性。
         private readonly System.Windows.Forms.Timer _timer;
@@ -66,9 +67,15 @@ namespace WordTools.Forms
         private Font _bodyFont;
 
         public BatchInsertRiskConfirmationDialog(BatchInsertRiskSummary summary)
+            : this(summary, new StopwatchMonotonicClock())
+        {
+        }
+
+        internal BatchInsertRiskConfirmationDialog(BatchInsertRiskSummary summary, IMonotonicClock clock)
         {
             _summary = summary ?? throw new ArgumentNullException(nameof(summary));
             _state = new BatchInsertRiskConfirmationState(RequiredFocusedTime);
+            _countdown = new FocusedConfirmationCountdown(_state, clock);
             _timer = new System.Windows.Forms.Timer { Interval = TimerIntervalMs };
 
             InitializeComponent();
@@ -187,9 +194,9 @@ namespace WordTools.Forms
             _timer.Tick += Timer_Tick;
             // 只在窗口真正被激活时起表、失焦即停表：这就是「累计前台时间」的实现，
             // 失焦期间的时间天然不计入倒计时。
-            Activated += (sender, args) => _timer.Start();
-            Deactivate += (sender, args) => _timer.Stop();
-            FormClosed += (sender, args) => _timer.Stop();
+            Activated += (sender, args) => { _countdown.SetFocused(true); _timer.Start(); };
+            Deactivate += (sender, args) => { _countdown.SetFocused(false); _timer.Stop(); RefreshPrimaryButton(); };
+            FormClosed += (sender, args) => { _countdown.SetFocused(false); _timer.Stop(); };
 
             ResumeLayout(false);
         }
@@ -278,11 +285,12 @@ namespace WordTools.Forms
         {
             if (!ContainsFocus)
             {
+                _countdown.SetFocused(false);
                 _timer.Stop();
                 return;
             }
 
-            _state.AdvanceFocusedTime(TimeSpan.FromMilliseconds(TimerIntervalMs));
+            _countdown.Poll();
             RefreshPrimaryButton();
         }
 

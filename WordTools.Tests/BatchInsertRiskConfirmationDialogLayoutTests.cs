@@ -23,7 +23,8 @@ namespace WordTools.Tests
     ///
     /// 全部用例真实 <c>Show()</c> 对话框且依赖前台焦点/消息泵，属显式 UI 验收组
     /// （<c>WORDTOOLS_UI_TESTS=1</c> 才执行），默认套件由 <c>NoUnexpectedPluginUiTests</c> 门禁挡下；
-    /// 其中倒计时用例存在已知前台计时抖动，时钟注入化留给 Task 14。
+    /// 精确时间边界由 BatchInsertRiskConfirmationClockTests 使用 fake clock 验证；
+    /// 本组仍保留真实激活、焦点事件与消息泵的集成验收。
     /// </summary>
     [Collection(WinFormsUiCollection.Name)]
     public sealed class BatchInsertRiskConfirmationDialogLayoutTests
