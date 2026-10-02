@@ -1396,6 +1396,8 @@ git commit -m "test(architecture): enforce final convergence gates"
 
 对 Word x86/x64 的 register → verify → unregister → verify absent 执行真实验证；WPS 仅在支持矩阵明确允许且用户授权时执行。记录 RegAsm 路径、注册表视图、ProgID、元数据和清理结果。
 
+2026-10-02 用户确认：x86 暂无对应环境，记录为环境阻塞。步骤4保留未勾选，x86 真实验收保持未验证；待环境具备后补证，不将缺失环境解释为要求豁免或验收通过。
+
 2026-10-02：Word x64 已通过当前 DLL 的正式安装器 Live 闭环；注册后 Registry64 Add-in/CLSID/LoadBehavior 核验通过，卸载后相关注册及设置快照与执行前完全一致。Word x86 本机缺失，完整矩阵仍未完成；证据位于 `reports/task15-20261002/registration-*.json`。
 
 2026-10-02 最终复核：当前 `2151178B...` 的 x64 正式闭环包含实际已安装入口，RegAsm 为 Framework64/v4.0.30319、Registry64、ProgID WordTools.ThisAddIn、中文元数据和 LoadBehavior=3；卸载后两视图注册 absent、完整偏好恢复。只读 `final-state-fullcontext.json` 复核一致，探测仅 Word x64 16.0.20430.20092；x86 分支 BLOCKED。本步骤保持未勾选，不能以 32 位注册表视图的只读检查冒充 x86 宿主验收。
