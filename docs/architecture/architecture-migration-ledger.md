@@ -1409,3 +1409,10 @@ EX-ARCH-001/003 租约继续保留；EX-ARCH-002 的物理删除状态不扩大�
 两次正式注册→入口运行→卸载后注册与偏好快照完全恢复，随机临时文档已清理。
 证据 `entry-persistence-evaluation.json`、`batch-current-reopen-*.json`。
 三入口请求审计及错误映射仍缺证据，步骤2不标 ACCEPTED；整体 IN_PROGRESS 和其他未验证边界继续保留。
+
+## Task15 列数冲突提示边界（2026-10-02）
+
+当前 DLL 的真实窗体与 Ribbon 列数冲突提示正文、单一“确定”按钮、文档不变指纹和保存重开状态一致，
+原窗体期望层与 Ribbon 独立字段核验通过。自动化提示取证失败原样保留：正式入口使用内部 headless 捕获器，
+公开方法返回 void；调用后文档不变不能替代内部错误收据。注册与设置快照均恢复。
+证据 `entry-mismatch-evaluation.json`；步骤2仍待真实请求审计、自动化错误反馈及其他错误类别，整体 IN_PROGRESS。

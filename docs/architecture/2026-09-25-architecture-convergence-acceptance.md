@@ -243,5 +243,22 @@ NU1900 服务不可达仍保留。进度标志存在原有推断逻辑，不扩�
 历史候选的首次 Ribbon 调用拒绝继续保留；本轮成功不表示该间歇问题已修复。
 步骤2仍未完成：生产请求审计和三入口错误映射尚待验。物理 Esc、真实 x86、完整 Task14/15 闸门与最终签收仍待完成。
 
+## Task15 三入口列数冲突取证
+
+本轮产品 DLL 仍为 `2151178B...`，只扩展既有 E2E 和验收脚本。
+窗体及真实 Ribbon 执行同一 AC-UI-COLUMN-MISMATCH：实际提示正文相同，包含原因、未修改声明与调整后重试指引；
+正文操作按钮均只有“确定”，没有继续入口，未观察到风险确认框。
+表格行列、零图片和既有语义指纹保持不变，实际保存关闭后只读重开快照一致，两入口保存后快照亦相等。
+原有窗体期望层保持不变并通过；Ribbon 模式单独核验真实点击与同等提示/文档字段，不伪改回执模式来套用窗体断言。
+证据 `batch-current-mismatch-ui-*.json`、`entry-mismatch-evaluation.json`。
+
+正式自动化入口首次按提示窗口取证返回失败，回执 `batch-current-mismatch-automation.json` 保留。
+源码核对表明 ExecuteFromAutomationConfig 使用 CreateHeadless，通知服务是内部 CapturingNotificationService；
+公开自动化方法返回 void，没有暴露该捕获器。实际调用返回，文档指纹和保存重开状态未变，未观察到提示窗口。
+这与 headless 设计一致，但现有回执不能证明内部错误原文，更不能声称三入口错误映射全部通过。
+失败及两项 UI 验收的正式安装/卸载闭环均恢复完整注册与设置快照；Word 已退出，专属临时文档无残留。
+测试 Release 构建及严格 UTF-8/BOM/既有中文序列核验通过；NU1900 服务不可达仍保留。
+步骤2继续未完成：真实请求审计、自动化内部错误反馈证据以及其他错误类别仍待补齐，整体 IN_PROGRESS。
+
 本轮严格 UTF-8/BOM 核验及原始 Git blob 对比通过；仅文档写入者新增了明确记录的中文提示，
 原有非 ASCII 字符序列保持。证据 `source-encoding.json`、`verify-source-encoding.py`。

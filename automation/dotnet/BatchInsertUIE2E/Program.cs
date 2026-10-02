@@ -352,6 +352,7 @@ namespace BatchInsertUIE2E
             string configPath)
         {
             Document doc = null;
+            Thread promptThread = null;
             var payload = new Dictionary<string, object>
             {
                 ["case_id"] = plan.CaseId,
@@ -375,13 +376,26 @@ namespace BatchInsertUIE2E
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
                 plan.WriteAutomationConfigFile(configPath);
+                if (plan.ExpectColumnMismatchPrompt)
+                {
+                    payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
+                    payload["table_column_count_before"] = GetTableColumnCount(doc);
+                    payload["document_fingerprint_before"] = ComputeDocumentFingerprint(doc);
+                    payload["form_clicked_tick"] = Environment.TickCount;
+                    promptThread = new Thread(() => RunFlaUiSteps(payload, plan)) { IsBackground = true };
+                    promptThread.Start();
+                }
                 InvokeAutomationDirectExecute(word);
+                payload["direct_execute_returned"] = true;
+                payload["com_flow_returned"] = true;
+                if (promptThread != null) promptThread.Join(TimeSpan.FromSeconds(15));
                 payload["form_clicked"] = true;
                 WaitForDirectCompletion(doc, plan);
                 payload["progress_seen"] = true;
                 payload["completion_seen"] = true;
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
+                if (plan.ExpectColumnMismatchPrompt) CaptureFormStateEcho(word, payload);
                 EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
@@ -392,6 +406,7 @@ namespace BatchInsertUIE2E
             }
             finally
             {
+                if (promptThread != null && promptThread.IsAlive) promptThread.Join(TimeSpan.FromSeconds(5));
                 SafeCloseDocument(doc);
             }
         }
@@ -460,6 +475,13 @@ namespace BatchInsertUIE2E
                 doc.Activate();
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
+                if (plan.ExpectColumnMismatchPrompt)
+                {
+                    payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
+                    payload["table_column_count_before"] = GetTableColumnCount(doc);
+                    payload["document_fingerprint_before"] = ComputeDocumentFingerprint(doc);
+                }
+
                 plan.ApplyAutomationEnvironment();
                 plan.WriteAutomationConfigFile(configPath);
 
@@ -473,6 +495,7 @@ namespace BatchInsertUIE2E
                 WaitForUiPipelineCompletion(payload, flaUiThread, doc, plan);
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
+                if (plan.ExpectColumnMismatchPrompt) CaptureFormStateEcho(word, payload);
                 EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
@@ -738,6 +761,8 @@ namespace BatchInsertUIE2E
                     }
 
                     RunFlaUiFormSteps(desktop, payload, plan);
+
+                    if (plan.ExpectColumnMismatchPrompt && IsTrue(payload, "mismatch_prompt_seen")) break;
 
                     if ((bool)payload["ribbon_clicked"]
                         && (bool)payload["form_clicked"]
