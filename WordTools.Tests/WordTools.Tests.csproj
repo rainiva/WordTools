@@ -30,6 +30,7 @@
     <Compile Include="..\WordTools\Services\Abstractions\IFailureDetailsPresenter.cs" Link="Services\Abstractions\IFailureDetailsPresenter.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\INotificationService.cs" Link="Services\Abstractions\INotificationService.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IProgressReporter.cs" Link="Services\Abstractions\IProgressReporter.cs" />
+    <Compile Include="..\WordTools\Services\Abstractions\ICancellationSignal.cs" Link="Services\Abstractions\ICancellationSignal.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IWordApplicationContext.cs" Link="Services\Abstractions\IWordApplicationContext.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IUndoRecordContext.cs" Link="Services\Abstractions\IUndoRecordContext.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IOperationRecoveryContext.cs" Link="Services\Abstractions\IOperationRecoveryContext.cs" />
@@ -102,6 +103,8 @@
     <Compile Include="..\WordTools\Services\InsertionErrorClassifier.cs" Link="Services\InsertionErrorClassifier.cs" />
     <Compile Include="..\WordTools\Services\HighPerformanceModeController.cs" Link="Services\HighPerformanceModeController.cs" />
     <Compile Include="..\WordTools\Services\EscapeKeyMonitor.cs" Link="Services\EscapeKeyMonitor.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\PhysicalEscapeCancellationSignal.cs" Link="Services\Adapters\PhysicalEscapeCancellationSignal.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\NeverCancellationSignal.cs" Link="Services\Adapters\NeverCancellationSignal.cs" />
     <Compile Include="..\WordTools\Services\WindowActivationService.cs" Link="Services\WindowActivationService.cs" />
     <Compile Include="..\WordTools\Services\Adapters\HeadlessProgressReporter.cs" Link="Services\Adapters\HeadlessProgressReporter.cs" />
     <Compile Include="..\WordTools\Services\Adapters\CapturingNotificationService.cs" Link="Services\Adapters\CapturingNotificationService.cs" />

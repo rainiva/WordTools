@@ -14,6 +14,12 @@ namespace WordTools.Services
         public IFailureDetailsPresenter FailureDetailsPresenter { get; set; }
 
         /// <summary>
+        /// 进度窗取消之外的外部取消信号。真实交互注入物理 ESC，headless 路径注入稳定的未取消信号。
+        /// </summary>
+        public ICancellationSignal CancellationSignal { get; set; } =
+            new PhysicalEscapeCancellationSignal();
+
+        /// <summary>
         /// 高风险结构变更确认服务。为空时 Coordinator 必须拒绝需要确认的计划，
         /// 而不是跳过确认继续写入。
         /// </summary>
@@ -45,6 +51,7 @@ namespace WordTools.Services
                 ProgressReporter = new HeadlessProgressReporter { CancelAfterUpdateCount = cancelAfterUpdateCount },
                 NotificationService = new CapturingNotificationService(),
                 FailureDetailsPresenter = new CapturingFailureDetailsPresenter(),
+                CancellationSignal = NeverCancellationSignal.Instance,
                 ExecutionPolicy = new BatchInsertExecutionPolicy()
             };
         }

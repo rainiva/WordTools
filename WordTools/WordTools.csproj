@@ -97,6 +97,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
 
     <Compile Include="Services\Abstractions\IProgressReporter.cs" />
+    <Compile Include="Services\Abstractions\ICancellationSignal.cs" />
     <Compile Include="Services\Abstractions\IFailureDetailsPresenter.cs" />
     <Compile Include="Services\Abstractions\INotificationService.cs" />
     <Compile Include="Services\Abstractions\IDocumentContext.cs" />
@@ -105,6 +106,8 @@
     <Compile Include="Services\Abstractions\IOperationRecoveryContext.cs" />
     <Compile Include="Services\Abstractions\IBatchInsertRiskConfirmationService.cs" />
     <Compile Include="Services\Adapters\ProgressFormAdapter.cs" />
+    <Compile Include="Services\Adapters\PhysicalEscapeCancellationSignal.cs" />
+    <Compile Include="Services\Adapters\NeverCancellationSignal.cs" />
     <Compile Include="Services\Adapters\FailureDetailsFormAdapter.cs" />
     <Compile Include="Services\Adapters\MessageBoxNotificationService.cs" />
     <Compile Include="Services\Adapters\HeadlessProgressReporter.cs" />

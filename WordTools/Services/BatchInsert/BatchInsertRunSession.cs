@@ -44,9 +44,6 @@ namespace WordTools.Services.BatchInsert
         /// <summary>向用户确认结构变更；确认服务缺失一律视为拒绝。是否接续由摘要自己携带。</summary>
         bool ConfirmRisk(BatchInsertRiskSummary riskSummary);
 
-        /// <summary>计划的写入范围是否超出表格现有行（需要整次可恢复边界）。</summary>
-        bool RecoveryNeededByPlan(BatchInsertPreparedRun prepared, BatchInsertTarget target);
-
         /// <summary>建立撤销记录边界；失败即拒绝，绝不带着无边界的状态写入。</summary>
         bool TryBeginRecovery(
             BatchInsertCancellationPolicy cancellationPolicy,
@@ -201,20 +198,18 @@ namespace WordTools.Services.BatchInsert
                     audit.RiskConfirmationAccepted = true;
                 }
 
-                // 4) 恢复边界：接续始终需要；普通模式仅在计划超出表格现有行时建立。
-                var needsRecovery = isContinuation || _ports.RecoveryNeededByPlan(prepared, target);
-                audit.RollbackRequired = needsRecovery;
-                if (needsRecovery)
+                // 4) 每次写入都建立一个 Word 自定义撤销记录：结构变化、图片、描述和编号
+                //    必须作为同一个用户操作提交，否则普通模式在现有行内写入时一次 Ctrl+Z
+                //    只能撤销最后一个 COM 原子动作。普通模式取消仍由 PreserveCompleted 提交已完成项。
+                audit.RollbackRequired = true;
+                string recoveryError;
+                if (!_ports.TryBeginRecovery(mode.CancellationPolicy, out boundary, out recoveryError))
                 {
-                    string recoveryError;
-                    if (!_ports.TryBeginRecovery(mode.CancellationPolicy, out boundary, out recoveryError))
-                    {
-                        return Reject(
-                            run,
-                            BatchInsertRunStatus.Rejected,
-                            "无法开始撤销记录，已停止且未做任何修改：" + recoveryError,
-                            mode.ReportsRejectionReasonInBenchmark ? recoveryError : null);
-                    }
+                    return Reject(
+                        run,
+                        BatchInsertRunStatus.Rejected,
+                        "无法开始撤销记录，已停止且未做任何修改：" + recoveryError,
+                        mode.ReportsRejectionReasonInBenchmark ? recoveryError : null);
                 }
 
                 var scope = new WriteTrackingScope(boundary, audit);

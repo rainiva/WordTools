@@ -83,6 +83,7 @@ namespace WordTools.Tests
             Assert.IsType<HeadlessProgressReporter>(services.ProgressReporter);
             Assert.IsType<CapturingNotificationService>(services.NotificationService);
             Assert.IsType<CapturingFailureDetailsPresenter>(services.FailureDetailsPresenter);
+            Assert.False(services.CancellationSignal.IsCancellationRequested);
         }
     }
 }

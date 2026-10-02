@@ -1,5 +1,6 @@
 using System;
 using WordTools.Services.Abstractions;
+using WordTools.Services.Adapters;
 using WordTools.Services.BatchInsert;
 
 namespace WordTools.Services
@@ -24,7 +25,8 @@ namespace WordTools.Services
                 notificationService,
                 riskConfirmationService,
                 executionPolicy: null,
-                auditSink: null)
+                auditSink: null,
+                cancellationSignal: new PhysicalEscapeCancellationSignal())
         {
         }
 
@@ -46,7 +48,8 @@ namespace WordTools.Services
                 notificationService,
                 riskConfirmationService,
                 executionPolicy,
-                auditSink: null)
+                auditSink: null,
+                cancellationSignal: new PhysicalEscapeCancellationSignal())
         {
         }
 
@@ -60,13 +63,15 @@ namespace WordTools.Services
             INotificationService notificationService,
             IBatchInsertRiskConfirmationService riskConfirmationService,
             BatchInsertExecutionPolicy executionPolicy,
-            IBatchInsertAuditSink auditSink)
+            IBatchInsertAuditSink auditSink,
+            ICancellationSignal cancellationSignal)
         {
             _coordinator = new BatchInsertRunCoordinator(
                 appContext,
                 progressReporter,
                 failureDetailsPresenter,
                 notificationService,
+                cancellationSignal,
                 riskConfirmationService,
                 executionPolicy,
                 auditSink);

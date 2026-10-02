@@ -88,19 +88,18 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Normal_run_without_structure_mutation_skips_the_recovery_scope_but_still_audits_once()
+        public void Normal_run_without_structure_mutation_still_opens_one_atomic_undo_scope()
         {
-            var ports = new RecordingRunPorts { RecoveryNeededByPlanValue = false };
+            var ports = new RecordingRunPorts { PlanHasStructureMutation = false };
             var mode = new ScriptedMode(ports.Log);
             var session = new BatchInsertRunSession(ports);
 
             var result = session.Run(BuildRequest(continueFromCursor: false), null, mode);
 
-            Assert.DoesNotContain("recovery", ports.Log);
-            Assert.DoesNotContain("write-started", ports.Log);
+            Assert.Equal(FrozenLifecycle, ports.Log);
             Assert.Equal(1, CountOf(ports.Log, "audit"));
             Assert.Equal(1, CountOf(ports.Log, "cleanup"));
-            Assert.False(result.Audit.RollbackRequired);
+            Assert.True(result.Audit.RollbackRequired);
             Assert.True(result.Audit.WriteStarted);
             Assert.Null(result.Audit.RollbackSucceeded);
         }
@@ -336,7 +335,7 @@ namespace WordTools.Tests
         [Fact]
         public void A_throwing_exit_scope_runs_once_and_keeps_the_write_started_fact()
         {
-            var ports = new RecordingRunPorts { RecoveryNeededByPlanValue = true };
+            var ports = new RecordingRunPorts { PlanHasStructureMutation = true };
             var mode = new ScriptedMode(ports.Log)
             {
                 ThrownFromExitScope = new InvalidOperationException("无法结束编号撤销记录")
@@ -497,16 +496,18 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Fatal_failure_without_a_recovery_scope_reports_an_error()
+        public void Fatal_failure_without_structure_mutation_rolls_back_the_atomic_undo_scope()
         {
-            var ports = new RecordingRunPorts { RecoveryNeededByPlanValue = false };
+            var ports = new RecordingRunPorts { PlanHasStructureMutation = false };
             var mode = new ScriptedMode(ports.Log) { Succeeds = false, Fatal = true, Error = "结构损坏" };
             var session = new BatchInsertRunSession(ports);
 
             var result = session.Run(BuildRequest(continueFromCursor: false), null, mode);
 
-            Assert.Equal(BatchInsertRunStatus.Error, result.Status);
-            Assert.False(result.Audit.RollbackRequired);
+            Assert.Equal(BatchInsertRunStatus.Rollbacked, result.Status);
+            Assert.True(result.Audit.RollbackRequired);
+            Assert.True(result.Audit.RollbackAttempted);
+            Assert.True(result.Audit.RollbackSucceeded);
             Assert.Equal(1, CountOf(ports.Log, "result"));
         }
 
@@ -832,7 +833,7 @@ namespace WordTools.Tests
             internal bool RiskRequiresConfirmation = true;
             internal bool RiskAccepted = true;
             internal bool RiskConfirmationServiceAvailable = true;
-            internal bool RecoveryNeededByPlanValue = true;
+            internal bool PlanHasStructureMutation = true;
             internal bool RecoveryStartSucceeds = true;
             internal bool CompleteSucceeds = true;
             internal bool CancelledAfterExecution;
@@ -902,7 +903,7 @@ namespace WordTools.Tests
                 var built = PreparedRun;
                 if (built == null)
                 {
-                    built = BuildPreparedRun(RecoveryNeededByPlanValue);
+                    built = BuildPreparedRun(PlanHasStructureMutation);
                     PreparedRun = built;
                 }
 
@@ -919,11 +920,6 @@ namespace WordTools.Tests
                 // 只控制 RequiresConfirmation：它由「计划需要插入多少行」决定。
                 var insertedImageRows = RiskRequiresConfirmation ? 1 : 0;
                 return RiskSummaryFactory.Create(isContinuation, 1, 1, 1, insertedImageRows, 0);
-            }
-
-            public bool RecoveryNeededByPlan(BatchInsertPreparedRun prepared, BatchInsertTarget target)
-            {
-                return RecoveryNeededByPlanValue;
             }
 
             public bool ConfirmRisk(BatchInsertRiskSummary riskSummary)

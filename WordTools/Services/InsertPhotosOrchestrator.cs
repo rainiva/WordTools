@@ -102,7 +102,8 @@ namespace WordTools.Services
                 services.NotificationService,
                 services.RiskConfirmationService,
                 services.ExecutionPolicy,
-                services.AuditSink);
+                services.AuditSink,
+                services.CancellationSignal);
 
             progressService.Run(BuildBatchInsertRequest(request));
         }
@@ -203,6 +204,7 @@ namespace WordTools.Services
                 ProgressReporter = progressReporter,
                 NotificationService = _notification,
                 FailureDetailsPresenter = new FailureDetailsFormAdapter(),
+                CancellationSignal = new PhysicalEscapeCancellationSignal(),
                 // 生产默认使用真正的确认对话框：服务缺失时批量执行会直接拒绝高风险计划。
                 RiskConfirmationService = new BatchInsertRiskConfirmationDialogAdapter()
             };

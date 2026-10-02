@@ -6,7 +6,6 @@ namespace WordTools.Services
 {
     /// <summary>
     /// 批量插图运行入口（V2 Task 10 之后只剩装配职责）。
-    ///
     /// 本类持有构造参数，每次运行装配一套端口与一个模式实现，然后交给唯一生命周期
     /// <see cref="BatchInsertRunSession"/>。时序、闸门语义、审计构造都不在这里，
     /// 因此这里不可能再长出第二条写入路径。
@@ -20,12 +19,13 @@ namespace WordTools.Services
         private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
         private readonly BatchInsertExecutionPolicy _executionPolicy;
         private readonly IBatchInsertAuditSink _auditSink;
-
+        private readonly ICancellationSignal _cancellationSignal;
         internal BatchInsertRunCoordinator(
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
             IFailureDetailsPresenter failureDetailsPresenter,
             INotificationService notificationService,
+            ICancellationSignal cancellationSignal,
             IBatchInsertRiskConfirmationService riskConfirmationService = null,
             BatchInsertExecutionPolicy executionPolicy = null,
             IBatchInsertAuditSink auditSink = null)
@@ -37,8 +37,8 @@ namespace WordTools.Services
             _riskConfirmationService = riskConfirmationService;
             _executionPolicy = executionPolicy;
             _auditSink = auditSink;
+            _cancellationSignal = cancellationSignal ?? throw new ArgumentNullException(nameof(cancellationSignal));
         }
-
         /// <summary>
         /// 唯一的批量插图执行入口；模式、来源路径和选项全部来自请求对象本身。
         /// </summary>
@@ -58,7 +58,6 @@ namespace WordTools.Services
                 throw new ArgumentNullException(nameof(request));
             }
 
-            // 一次运行一套端口：目标、遥测、恢复边界与延迟释放动作随运行创建并随之失效。
             var ports = new WordBatchInsertRunPorts(
                 _appContext,
                 _progressReporter,
@@ -66,7 +65,8 @@ namespace WordTools.Services
                 _notificationService,
                 _riskConfirmationService,
                 _executionPolicy,
-                _auditSink);
+                _auditSink,
+                _cancellationSignal);
 
             // 模式选择是唯一分叉点；两种模式的其余差异各自待在自己的槽位里。
             IBatchInsertModeExecution mode = request.IsContinuation

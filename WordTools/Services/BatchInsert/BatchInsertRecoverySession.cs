@@ -7,12 +7,11 @@ namespace WordTools.Services
     /// <summary>本次运行是否需要操作级恢复边界。</summary>
     internal enum BatchInsertRecoveryMode
     {
-        /// <summary>接续模式，以及计划包含结构调整的普通模式。</summary>
+        /// <summary>生产批插的统一模式：所有文档写入都进入同一个 Word 撤销记录。</summary>
         Required,
 
         /// <summary>
-        /// 列数已匹配且无结构调整的普通模式。
-        /// 保持既有「单文件失败后继续、取消保留已成功项」语义，不新增兼容性门槛。
+        /// 不创建撤销记录的低层状态机能力；生产批插不使用，仅保留给独立状态机合同验证。
         /// </summary>
         NotRequired
     }

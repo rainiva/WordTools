@@ -57,7 +57,8 @@ namespace WordTools.Services.BatchInsert
             INotificationService notificationService,
             IBatchInsertRiskConfirmationService riskConfirmationService,
             BatchInsertExecutionPolicy executionPolicy,
-            IBatchInsertAuditSink auditSink)
+            IBatchInsertAuditSink auditSink,
+            ICancellationSignal cancellationSignal)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
@@ -66,7 +67,7 @@ namespace WordTools.Services.BatchInsert
             _auditSink = auditSink;
             // 缺省即最保守策略：列数只读判定、严格匹配、失败即停；没有可绕过的能力开关。
             _executionPolicy = executionPolicy ?? new BatchInsertExecutionPolicy();
-            _escapeMonitor = new EscapeKeyMonitor(_appContext);
+            _escapeMonitor = new EscapeKeyMonitor(_appContext, cancellationSignal);
             _perfController = new HighPerformanceModeController(_appContext);
             _resultPresenter = new InsertionResultPresenter(notificationService, failureDetailsPresenter, _appContext);
         }
@@ -212,14 +213,6 @@ namespace WordTools.Services.BatchInsert
         {
             // 确认服务缺失一律拒绝：插行会改变用户文档结构，只有明确确认过才允许继续。
             return _riskConfirmationService != null && _riskConfirmationService.Confirm(riskSummary);
-        }
-
-        public bool RecoveryNeededByPlan(BatchInsertPreparedRun prepared, BatchInsertTarget target)
-        {
-            var plan = prepared.Plan;
-            // COM 属性只取一次：条件链里重复读 Rows.Count 既慢又可能在两读之间被改。
-            var existingRows = target.Table.Rows.Count;
-            return plan.HasStructureMutation || plan.MaxTargetRow > existingRows;
         }
 
         public bool TryBeginRecovery(

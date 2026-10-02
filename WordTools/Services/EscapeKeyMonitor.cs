@@ -1,29 +1,33 @@
 using System;
-using System.Runtime.InteropServices;
 using WordTools.Services.Abstractions;
+using WordTools.Services.Adapters;
 
 namespace WordTools.Services
 {
     public sealed class EscapeKeyMonitor
     {
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
-
-        private const int VK_ESCAPE = 0x1B;
-
         private readonly IWordApplicationContext _appContext;
+        private readonly ICancellationSignal _cancellationSignal;
         private bool _isCancelled;
 
         public EscapeKeyMonitor(IWordApplicationContext appContext)
+            : this(appContext, new PhysicalEscapeCancellationSignal())
+        {
+        }
+
+        internal EscapeKeyMonitor(
+            IWordApplicationContext appContext,
+            ICancellationSignal cancellationSignal)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
+            _cancellationSignal = cancellationSignal ?? throw new ArgumentNullException(nameof(cancellationSignal));
         }
 
         public bool IsCancelled => _isCancelled;
 
         public bool IsEscapeKeyPressed()
         {
-            return (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+            return _cancellationSignal.IsCancellationRequested;
         }
 
         public bool ShouldCancel(IProgressReporter progressReporter)
@@ -39,7 +43,7 @@ namespace WordTools.Services
             if (IsEscapeKeyPressed())
             {
                 _isCancelled = true;
-                _appContext.Application.StatusBar = "检测到 ESC 键，正在取消操作...";
+                _appContext.SetStatusBar("检测到 ESC 键，正在取消操作...");
                 _appContext.DoEvents();
                 return true;
             }

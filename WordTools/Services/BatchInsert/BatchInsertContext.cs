@@ -56,8 +56,8 @@ namespace WordTools.Services
         public BatchInsertTarget Target { get; set; }
 
         /// <summary>
-        /// 本次运行的操作级恢复会话。接续模式以及包含结构调整的普通模式必须非空；
-        /// 列数已匹配的普通模式为 null，保持既有部分成功语义。
+        /// 本次运行的操作级恢复会话。生产批插始终建立该边界，使结构、图片、描述和编号
+        /// 形成一个 Word 撤销记录；普通模式取消仍通过 PreserveCompleted 保留已完成项。
         /// </summary>
         public BatchInsertRecoverySession RecoverySession { get; set; }
 
