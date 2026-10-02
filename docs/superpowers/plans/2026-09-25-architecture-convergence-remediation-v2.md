@@ -1362,6 +1362,8 @@ git commit -m "test(architecture): enforce final convergence gates"
 
 在真实 Word 中分别验证用户默认、文档覆盖、显式空高度、文档缺失回退、会话 ImagesPerRow 重启恢复；模拟不可写注册表/只读文档，确认 UI 明确提示而不是伪成功。
 
+2026-10-02：当前候选 DLL 的真实 Word 设置保存重开探针 9/9、隔离 HKCU 定向测试 12/0/0 通过；正式设置未写入，临时文档与测试键已清理。不可写介质 UI 提示仍待验，步骤保持未完成。
+
 - [ ] **步骤 2：三入口等价验收**
 
 分别从 Ribbon、自动化入口和窗体执行同一插图参数；比对请求审计、表格结果、错误映射和保存结果。
@@ -1373,6 +1375,8 @@ git commit -m "test(architecture): enforce final convergence gates"
 - [ ] **步骤 4：注册矩阵验收**
 
 对 Word x86/x64 的 register → verify → unregister → verify absent 执行真实验证；WPS 仅在支持矩阵明确允许且用户授权时执行。记录 RegAsm 路径、注册表视图、ProgID、元数据和清理结果。
+
+2026-10-02：Word x64 已通过当前 DLL 的正式安装器 Live 闭环；注册后 Registry64 Add-in/CLSID/LoadBehavior 核验通过，卸载后相关注册及设置快照与执行前完全一致。Word x86 本机缺失，完整矩阵仍未完成；证据位于 `reports/task15-20261002/registration-*.json`。
 
 - [ ] **步骤 5：形成治理验收报告**
 

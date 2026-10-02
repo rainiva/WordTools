@@ -3,7 +3,7 @@
 更新时间：2026-10-02。范围：WordTools 架构治理 Task 0–15；排除 OrbiAct。
 
 当前结论：**IN_PROGRESS，不能声明治理完成或可发布。**
-Task 14 默认静态验证通过；完整真实宿主集成、按任务提交及 Task 15 验收尚未完成。
+Task 14 默认静态验证通过，代码已分任务提交；完整真实宿主集成及 Task 15 验收尚未完成。
 历史宿主证据不作为当前源码的签收证据。
 
 已形成独立代码提交：Task13 `6c5f5aa`（安装器发现/决策/证据拆分）、
@@ -28,11 +28,11 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 
 | 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
 | --- | --- | --- | --- |
-| 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 默认合同测试；当前 DLL 的真实文档及注册表往返未执行 | 待 Task 15 |
+| 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 9 项真实 Word 保存重开检查、12 项隔离 HKCU 测试通过；不可写介质的 UI 提示待验 | 部分真实验收通过 |
 | Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 默认入口等价合同；41 个离线请求构造档；真实 Ribbon 点击未执行 | 待 Task 15 |
 | 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 默认策略及执行合同；当前 DLL 的保存重开矩阵未执行 | 待 Task 15 |
-| 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 35 条策略、19 条批处理、17 条写入、7 条模式呈现、4 条实际装配合同 | 无宿主证据通过，真实 COM 待验 |
-| 安装注册与卸载 | Registration.Plan / Registration.Execution | 53 个注册合同、7 个安装器模块合同、只读预览等价；Live 闭环未执行 | 待 Task 15 |
+| 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
+| 安装注册与卸载 | Registration.Plan / Registration.Execution | 默认合同及 Word x64 Live 注册/验证/卸载/清理通过；x86 宿主缺失 | x64 闭环通过，矩阵待完成 |
 | 最终结构门禁 | 生产编译输入扫描 | xUnit 架构 56 通过、0 失败、0 跳过 | 静态通过 |
 
 Release 主工程重建通过。使用已校验的官方临时 SDK 与本机 Office 引用；
@@ -103,3 +103,30 @@ AC-N03、AC-N04 全部通过；独立编号期望层亦为 6/6。
 实际显示插图窗体与风险确认对话框，确认当前 DPI 下控件边界、提示折行、布局切换、
 前台焦点及真实三秒确认行为。证据 `task15-visible-layout-focus.trx`。
 这不是 Word Ribbon 点击、物理 Esc 保持态或接续进度窗全时序的验收。
+
+## Task15 设置、保存与安装闭环补充
+
+同一候选 DLL 的真实 Word 设置探针 **9/9 通过**：无文档用户默认、
+文档缺失布尔键默认、缺失高度回退用户值、三个作用域写入计数、
+显式空高度及文档描述覆盖保存重开、独立注册表适配器重读、
+新 Word 会话 ImagesPerRow 恢复 2、非文档对象写入失败反馈。
+注册表使用实际生产适配器，路径隔离在 `Software/WordTools/Tests/<GUID>`；
+正式用户设置未写入。成功运行及首次失败运行的专属测试键均已清理，
+临时文档已删除。证据 `real-settings.json`、`verify-real-settings.ps1`、
+`WordSettingsProbeInterop.cs`。不可写注册表/只读文档的 UI 明确提示仍待验。
+显式 HKCU 定向套件 **12/0/0**，证据 `task15-isolated-registry.trx`。
+
+AC-B03 实际保存后，用新 Word 实例只读重开，确认 4 张图片、12 行表格、
+`1. 01` 和 `3. 03` 编号描述；临时输出已清理。
+保存发生在 E2E 单次 Undo 前，因此该证据证明插图结果持久化，
+不替代取消/失败恢复后的保存重开矩阵。
+证据 `batch-save.json`、`batch-reopen.json`、`verify-batch-reopen.ps1`。
+
+Word x64 Live 闭环已通过：通过 UAC 提权执行唯一 `Installer.Core.ps1`
+注册与卸载路径，核验 Registry64 Add-in、CLSID 和 LoadBehavior=3；
+卸载后 HKCU/HKLM 两视图的 Add-in、ProgID、CLSID、TypeLib、InstallerState
+及用户设置快照与执行前完全一致。原注册不存在，未覆盖已有注册。
+证据 `registration-before.json`、`registration-installed.json`、
+`registration-register.json`、`registration-unregister.json`、
+`registration-after.json`、`registration-loop.json` 和 `verify-registration-loop.ps1`。
+该闭环不证明 Word 实际加载、Ribbon 点击或不存在的 x86 宿主验收。
