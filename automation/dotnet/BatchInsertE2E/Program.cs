@@ -220,6 +220,10 @@ namespace BatchInsertE2E
                         }
 
                         ApplySingleUndoAssertion(payload, doc, caseId, singleUndoBeforeSnapshot);
+                        if (Environment.GetEnvironmentVariable("WORDTOOLS_E2E_VERIFY_REOPEN") == "1")
+                        {
+                            VerifyFinalStateReopened(word, ref doc, payload);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -328,6 +332,52 @@ namespace BatchInsertE2E
             if (!restored)
             {
                 payload["pass"] = false;
+            }
+        }
+
+        private static void VerifyFinalStateReopened(Application word, ref Document doc, Dictionary<string, object> payload)
+        {
+            // Runs after cancellation recovery and the single-Undo assertion, independently of the pre-Undo save hook.
+            var before = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var path = Path.Combine(Path.GetTempPath(), "wordtools-recovery-acceptance-" + Guid.NewGuid().ToString("N") + ".docx");
+            Document reopened = null;
+            try
+            {
+                doc.SaveAs2(path);
+                doc.Close(false);
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(doc);
+                doc = null;
+                reopened = word.Documents.Open(path, ReadOnly: true);
+                var after = DocumentAnalyzer.CaptureSemanticSnapshot(reopened);
+                var equal = string.Equals(before, after, StringComparison.Ordinal);
+                payload["final_state_reopened"] = new Dictionary<string, object>
+                {
+                    ["pass"] = equal,
+                    ["before_sha256"] = DocumentAnalyzer.ComputeSha256(before),
+                    ["after_sha256"] = DocumentAnalyzer.ComputeSha256(after),
+                    ["readonly_reopened"] = true,
+                    ["inline_shape_count"] = reopened.InlineShapes.Count,
+                };
+                if (!equal)
+                {
+                    payload["pass"] = false;
+                    throw new InvalidOperationException("Saved final recovery state changed after reopening.");
+                }
+            }
+            finally
+            {
+                if (reopened != null)
+                {
+                    reopened.Close(false);
+                    System.Runtime.InteropServices.Marshal.ReleaseComObject(reopened);
+                }
+                var resolvedPath = Path.GetFullPath(path);
+                var tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!resolvedPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Unexpected recovery acceptance cleanup path.");
+                }
+                if (File.Exists(resolvedPath)) File.Delete(resolvedPath);
             }
         }
 
