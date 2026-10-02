@@ -22,7 +22,9 @@ namespace NumberingRefreshE2E
     ///
     /// 光标位仍逐变体取证（scanStart 过滤是执行侧语义）；pytest 断言
     /// 「投影 ∩ scanStart 过滤 == 实际效果」。
+    /// Default mode:
     /// 文档为 Documents.Add() 的内存副本，用完 Close(false) + Quit，不落盘、不注册。
+    /// WORDTOOLS_E2E_VERIFY_REOPEN=1 additionally saves/reopens temporary documents and deletes them.
     /// </summary>
     internal static class PathEquivalenceRunner
     {

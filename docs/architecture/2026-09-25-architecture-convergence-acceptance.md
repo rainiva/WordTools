@@ -29,8 +29,8 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 | 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
 | --- | --- | --- | --- |
 | 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 9 项真实 Word 保存重开检查、12 项隔离 HKCU 测试通过；不可写介质的 UI 提示待验 | 部分真实验收通过 |
-| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 默认入口等价合同；41 个离线请求构造档；真实 Ribbon 点击未执行 | 待 Task 15 |
-| 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 默认策略及执行合同；当前 DLL 的保存重开矩阵未执行 | 待 Task 15 |
+| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 三入口四图实际结果与编号呈现相同；请求审计、错误映射及保存等价待验；首次 Ribbon 调用拒绝保留 | 部分真实验收通过 |
+| 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 六项原矩阵及六项特征集通过；七个变体逐格保存重开通过；取消/恢复保存边界仍待验 | 部分真实验收通过 |
 | 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
 | 安装注册与卸载 | Registration.Plan / Registration.Execution | 默认合同及 Word x64 Live 注册/验证/卸载/清理通过；x86 宿主缺失 | x64 闭环通过，矩阵待完成 |
 | 最终结构门禁 | 生产编译输入扫描 | xUnit 架构 56 通过、0 失败、0 跳过 | 静态通过 |
@@ -130,3 +130,39 @@ Word x64 Live 闭环已通过：通过 UAC 提权执行唯一 `Installer.Core.ps
 `registration-register.json`、`registration-unregister.json`、
 `registration-after.json`、`registration-loop.json` 和 `verify-registration-loop.ps1`。
 该闭环不证明 Word 实际加载、Ribbon 点击或不存在的 x86 宿主验收。
+
+## Task15 编号保存与已安装入口补充
+
+同一产品 DLL 的 `AC-EQ-STRAY`、`AC-EQ-SLOW-MISSING`、`AC-EQ-SEQ`、
+`AC-EQ-CURSOR-BASE`、`AC-EQ-MERGED`、`AC-EQ-NATIVE` 全部通过，
+SEQ 包含两个光标变体，共 **6 场景 / 7 变体**。
+仓库原有 pytest 断言独立比对投影、派发、执行计数、失败计账和逐格实际效果，全部通过。
+无文档、无表格保护案例 `AC-N01a-NODOC`、`AC-N01a-NOTABLE` 亦通过。
+回执 `numbering-AC-EQ-*.json`、`numbering-AC-N01a-*.json`；
+复核脚本 `evaluate-numbering-equivalence.py`，结果 `numbering-equivalence-evaluation.json`。
+
+验收自动化提交 `504c1d2` 增加可选 `WORDTOOLS_E2E_VERIFY_REOPEN=1`，
+并为 Ribbon 插图失败增加异常堆栈；产品 DLL 未改动。
+两个 E2E 工程离线构建成功，仍有 NU1900，未作为依赖安全证据。
+编号特征集再次实际保存、关闭、只读重开，逐格比较坐标、可读性、文本、
+解析编号、原生列表及值、SEQ 域数、图片数；**6 场景 / 7 变体全部通过**，
+独立期望层复核亦通过。随机临时文档已清理。
+证据 `numbering-reopen-AC-EQ-*.json`、`numbering-reopen-evaluation.json`。
+该证据不替代取消后的保存、单次 Undo 恢复后的保存或物理 Esc 行为。
+
+真实加载的插件 COM 刷新 `AC-COM-N01` 与真实 Ribbon 点击 `AC-RIBBON-N01`
+均将 `1,9,3,4` 修正为 `1,2,3,4`，实际完成提示出现，独立期望层通过。
+插图自动化执行、窗体点击、Ribbon 点击使用同四张仓库夹具，
+实际结果均为 4 张图、12 行、2 列，编号、对齐及描述呈现一致。
+这不是缺失的外部真实图片目录验收，也没有据此证明请求审计、错误映射、保存等价或进度时序。
+
+首次组合运行的 Ribbon 插图收到 `RPC_E_CALL_REJECTED`，回执保留为失败。
+增加取证堆栈后，单独重跑 Ribbon 成功；产品代码未修改，不能声明该间歇失败已修复。
+两轮 finally 均成功卸载，并按快照恢复本轮变动的十二个设置键及临时自动化配置；
+相关注册和完整用户设置树与执行前一致，未遗留 Word 进程。
+证据 `batch-entry-*.json`、`batch-ribbon-retry-*.json`、`installed-entry-evaluation.json`；
+复核脚本 `evaluate-installed-entries.py`。
+
+对应纯期望层及进程清理合同 **43/0/0**，证据 `entry-numbering-pure.xml`。
+两个含中文的 E2E 源文件经严格 UTF-8 字节解码及 Git 原始 blob 比对：
+BOM 状态保持，全部非 ASCII 字符序列未变；证据 `source-encoding.json`。
