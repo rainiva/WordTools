@@ -114,6 +114,9 @@ namespace BatchInsertUIE2E
                 Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION", "1");
                 Environment.SetEnvironmentVariable("WORDTOOLS_UI_AUTOMATION_CONFIG_FILE", configPath);
 
+                if (Environment.GetEnvironmentVariable("WORDTOOLS_E2E_VERIFY_ENTRY_BENCHMARK") == "1")
+                    Environment.SetEnvironmentVariable("WORDTOOLS_RIBBON_AUTOMATION", "1");
+
                 word = new Application { Visible = true };
                 if (!WaitForAddinObject(word, new Dictionary<string, object>(), TimeSpan.FromSeconds(30)))
                 {
@@ -353,6 +356,7 @@ namespace BatchInsertUIE2E
         {
             Document doc = null;
             Thread promptThread = null;
+            EntryBenchmarkProbe benchmark = null;
             var payload = new Dictionary<string, object>
             {
                 ["case_id"] = plan.CaseId,
@@ -371,7 +375,8 @@ namespace BatchInsertUIE2E
 
             try
             {
-                doc = word.Documents.Open(templatePath);
+                benchmark = EntryBenchmarkProbe.BeginIfRequested(word, templatePath, payload);
+                doc = word.Documents.Open(benchmark == null ? templatePath : benchmark.TemplatePath);
                 doc.Activate();
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
@@ -396,6 +401,7 @@ namespace BatchInsertUIE2E
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
                 if (plan.ExpectColumnMismatchPrompt) CaptureFormStateEcho(word, payload);
+                benchmark?.Capture();
                 EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
@@ -408,6 +414,7 @@ namespace BatchInsertUIE2E
             {
                 if (promptThread != null && promptThread.IsAlive) promptThread.Join(TimeSpan.FromSeconds(5));
                 SafeCloseDocument(doc);
+                benchmark?.Dispose();
             }
         }
 
@@ -451,6 +458,7 @@ namespace BatchInsertUIE2E
             bool firstCase)
         {
             Document doc = null;
+            EntryBenchmarkProbe benchmark = null;
             Thread flaUiThread = null;
             var payload = new Dictionary<string, object>
             {
@@ -471,7 +479,8 @@ namespace BatchInsertUIE2E
 
             try
             {
-                doc = word.Documents.Open(templatePath);
+                benchmark = EntryBenchmarkProbe.BeginIfRequested(word, templatePath, payload);
+                doc = word.Documents.Open(benchmark == null ? templatePath : benchmark.TemplatePath);
                 doc.Activate();
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
 
@@ -496,6 +505,7 @@ namespace BatchInsertUIE2E
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
                 if (plan.ExpectColumnMismatchPrompt) CaptureFormStateEcho(word, payload);
+                benchmark?.Capture();
                 EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
@@ -513,6 +523,7 @@ namespace BatchInsertUIE2E
                 }
 
                 SafeCloseDocument(doc);
+                benchmark?.Dispose();
                 DismissTransientDialogs();
             }
         }
@@ -526,6 +537,7 @@ namespace BatchInsertUIE2E
             bool firstCase)
         {
             Document doc = null;
+            EntryBenchmarkProbe benchmark = null;
             Thread flaUiThread = null;
             var payload = new Dictionary<string, object>
             {
@@ -545,7 +557,8 @@ namespace BatchInsertUIE2E
 
             try
             {
-                doc = word.Documents.Open(templatePath);
+                benchmark = EntryBenchmarkProbe.BeginIfRequested(word, templatePath, payload);
+                doc = word.Documents.Open(benchmark == null ? templatePath : benchmark.TemplatePath);
                 doc.Activate();
                 PrepareSelection(doc, plan.CaseId, Path.GetDirectoryName(templatePath));
                 payload["table_row_count_before"] = DocumentAnalyzer.GetTableRowCount(doc);
@@ -582,6 +595,7 @@ namespace BatchInsertUIE2E
 
                 // 主线程走到这里说明整次插入（含模态确认框）已经收尾，可以解除看门狗。
                 payload["risk_flow_completed"] = true;
+                benchmark?.Capture();
                 EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
@@ -598,6 +612,7 @@ namespace BatchInsertUIE2E
                 }
 
                 SafeCloseDocument(doc);
+                benchmark?.Dispose();
                 DismissTransientDialogs();
             }
         }

@@ -291,3 +291,20 @@ Word 尚未退出时重复探针被预检拦截，`os-escape-repeat-preflight.js
 两次修正后默认 xUnit 932/0/16、架构 56/0/0 的证据已复核；本轮没有修改产品源代码。
 证据位于 `reports/task14-20261002/pytest-pure-sdk.xml`、`pytest-integration-sdk.xml`、`matrix-sdk-build-all.xml`、`sdk-matrix-real-numbering.json`。
 Task14 总闸门执行完成；三入口请求/错误审计、真实 x86、最终报告及整体签收继续保持未完成。
+
+## Task15 三入口基准日志与错误原文补齐
+
+当前隔离产品 DLL 哈希仍为 `2151178B...`。新增 E2E 在专属随机目录中复制原模板，启用既有日志，采集每例恰好一条生产 CSV；没有新增产品接口或修改生产执行行为。
+同四图成功案例的三入口分别通过原独立期望层，十个直接观察请求字段和十个结果字段完全相同，保存/关闭/只读重开前后一致，三入口保存快照相同。
+直接观察的请求字段是运行模式、来源、总图数、描述开关、文件名/文件夹名描述、自动编号、编号对齐/位置和每行图数。
+CSV 不记录高度、原生编号开关、接续标志、完整选中文件顺序；不把这些字段描述为已直接捕获，也不声称完整请求对象序列化。
+
+列数冲突案例的三入口日志均为 Rejected、reject-mismatch、零写入，错误原文完全一致；窗体/Ribbon 的实际提示包含同一原文，单一“确定”按钮且没有继续入口。
+三入口文档语义指纹保持不变，保存重开快照相同。headless 自动化无窗口，其原有窗口期望回执保持 false，独立日志/文档核验为 true，不修改原窗体期望层。
+证据 `entry-benchmark-evaluation.json`、`entry-benchmark-mismatch-evaluation.json`、`batch-current-benchmark-final-*.json`、`batch-current-benchmark-mismatch-*.json`。
+
+首次测试只启用基准日志，被既有“详细日志关闭则基准日志关闭”规则拒绝；失败回执 `batch-current-benchmark-automation.json` 保留。
+随后仅改为同时启用两项，生产代码未变。四次正式 Core 安装/卸载后完整注册与偏好快照完全恢复，运行时日志开关恢复，临时目录无残留，Word 已退出。
+实际 E2E Release 构建成功，初次引用编译错误也仅修正为仓库既有动态 COM 模式；严格 UTF-8/BOM/既有中文序列核验通过。NU1900 保留，不声明联网依赖验证。
+三入口步骤在本机 Word x64 的同参数成功/列数冲突范围 ACCEPTED；其他错误类别、完整请求对象序列化与任意输入不在本例证据范围内。
+真实 x86 注册、最终治理报告和整体签收继续未完成。

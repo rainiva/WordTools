@@ -1434,3 +1434,14 @@ Matrix.Common 支持显式 `WORDTOOLS_MATRIX_DOTNET`，保留原 VS MSBuild 默�
 主工作树实际重建 DLL 为 `A059378027164F2DA365FB1ADE100A4F594725A401582D2C9BD73569D5C9B5D6`；隔离宿主候选仍为 `2151178B...`，二进制证据不混用。
 本机缺少 VS MSBuild，使用 SDK、现有本地 Office/FlaUI 引用和离线缓存，NU1900 仍保留；不声明原 VS 命令或联网依赖检查通过。
 证据 `reports/task14-20261002/pytest-{pure,integration}-sdk.xml`、`matrix-sdk-build-all.xml`、`sdk-matrix-real-numbering.json`。
+
+## Task15 三入口实际日志与错误取证（2026-10-02）
+
+仅新增 E2E 取证，不修改当前 `2151178B...` 产品 DLL。既有生产 CSV 的十个请求字段及十个结果字段在同参数成功案例三入口完全相同；保存重开完整采集快照亦相同。
+同一列数冲突的三入口生产错误原文、拒绝状态、零写入、列策略和保存快照完全一致；窗体/Ribbon 正文包含同一原文，headless 自动化无窗口。
+原自动化窗口期望失败保持不变，独立错误日志核验通过；不将 headless 改成有窗口，也不伪造原用例通过。
+本步骤 Word x64 的这两组同参数案例 ACCEPTED；不声称所有错误类别、所有请求字段均被序列化。
+CSV 未直接记录高度、原生编号、接续标志和选中文件顺序，具体观察字段清单保存在 `entry-benchmark-evaluation.json`。
+四次正式安装/入口/卸载完整快照恢复，运行时日志标志恢复，专属目录和 Word 均已清理；第一次日志联动配置失败保留，仅修正测试配置。
+证据 `entry-benchmark-mismatch-evaluation.json`、`entry-benchmark-source-encoding.json`、`batch-current-benchmark-*.json`。
+完整 x86 注册矩阵、最终报告和整体签收仍未完成；EX-ARCH-001/003 租约继续保留。
