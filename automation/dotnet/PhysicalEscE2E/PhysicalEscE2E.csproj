@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" />
+    <Reference Include="WordTools"><HintPath>../../../WordTools/bin/Release/WordTools.dll</HintPath></Reference>
+    <Compile Include="../BatchInsertUIE2E/EntryPersistenceProbe.cs" Link="EntryPersistenceProbe.cs" />
+    <Compile Include="../BatchInsertUIE2E/SimpleJson.cs" Link="SimpleJson.cs" />
+  </ItemGroup>
+</Project>

@@ -1386,6 +1386,8 @@ git commit -m "test(architecture): enforce final convergence gates"
 
 2026-10-02 编号补齐：同一新候选 `2151178B...` 的原矩阵六例、上下文保护两例、特征集六例七变体、已注册 COM/真实 Ribbon 两例均通过独立期望层，七个特征变体实际保存只读重开逐格一致。编号执行前取消及写一项后取消各覆盖 ScreenUpdating=true/false，部分状态保存重开、单次 Undo 恢复后保存重开、继续执行后保存重开均通过。真实合并格部分失败两个变体的计账、单次 Undo 和保存重开通过；明确拆分临时夹具的合并格后重试成功，不声明产品自动修复文档。取消信号来自生产命令 Func<bool> 操作边界，不代表物理 Esc。已安装当前 DLL 的注册→入口验证→卸载后快照完全恢复。证据 `numbering-current-*.json`、`numbering-recovery-evaluation.json`；本步骤 Word x64 范围完成，三入口插图、x86 注册和整体签收仍未完成。
 
+2026-10-02 OS 按键补充：独立插图探针在自有 Word 焦点内发送 OS Esc，真实 PhysicalEscapeCancellationSignal 读取按键状态，进度 IsCancelled 恒为 false。普通/接续各覆盖 ScreenUpdating=true/false，最终探针两次四变体通过：普通保留已完成 1 图，接续实际回滚完整采集基线，取消警告、生产审计及保存重开一致，实际加载当前 DLL 哈希已核验。初始三个探针失败与 Word 尚在退出的预检失败保留，仅修正测试激活方式；进程自行退出后继续，无未知进程终止。证据 `os-escape-evaluation.json`。此为 OS 按键状态与插图执行路径证据，不扩大为人手按键、真实 Ribbon/进度窗路由或完整签收；编号矩阵状态不因该插图证据改变。
+
 - [ ] **步骤 4：注册矩阵验收**
 
 对 Word x86/x64 的 register → verify → unregister → verify absent 执行真实验证；WPS 仅在支持矩阵明确允许且用户授权时执行。记录 RegAsm 路径、注册表视图、ProgID、元数据和清理结果。
