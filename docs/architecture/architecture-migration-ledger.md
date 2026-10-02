@@ -1400,3 +1400,12 @@ EX-ARCH-001/003 租约继续保留；EX-ARCH-002 的物理删除状态不扩大�
 当前 DLL 的正式 Core 注册→入口验证→卸载后注册/偏好快照完全恢复，Word 已退出。
 证据 `numbering-current-evaluation.json`、`numbering-recovery-evaluation.json` 和 `numbering-current-entry-*.json`。
 整体仍 IN_PROGRESS：三入口插图审计/错误映射/保存等价、物理 Esc、真实 x86 与完整 Task14/15 闸门未闭合。
+
+## Task15 当前候选三入口保存取证（2026-10-02）
+
+同一 `2151178B...` 产品 DLL 的真实自动化、窗体、Ribbon 三入口，以相同四图和参数完成插入。
+各自保存、关闭原文档、只读重开后，正文、逐格表格、图片尺寸/类型、对齐/列表/域快照与原状态一致，
+三入口保存后快照完全相等。仅修改 E2E 取证；最终构建定向再验自动化入口亦通过。
+两次正式注册→入口运行→卸载后注册与偏好快照完全恢复，随机临时文档已清理。
+证据 `entry-persistence-evaluation.json`、`batch-current-reopen-*.json`。
+三入口请求审计及错误映射仍缺证据，步骤2不标 ACCEPTED；整体 IN_PROGRESS 和其他未验证边界继续保留。

@@ -382,6 +382,7 @@ namespace BatchInsertUIE2E
                 payload["completion_seen"] = true;
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
+                EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
             catch (Exception ex)
@@ -472,6 +473,7 @@ namespace BatchInsertUIE2E
                 WaitForUiPipelineCompletion(payload, flaUiThread, doc, plan);
                 MaybeSaveOutputDocument(doc, plan.CaseId, payload);
                 FinalizeUiPayload(payload, doc, plan);
+                EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
             catch (Exception ex)
@@ -557,6 +559,7 @@ namespace BatchInsertUIE2E
 
                 // 主线程走到这里说明整次插入（含模态确认框）已经收尾，可以解除看门狗。
                 payload["risk_flow_completed"] = true;
+                EntryPersistenceProbe.VerifyIfRequested(word, ref doc, payload);
                 return payload;
             }
             catch (Exception ex)

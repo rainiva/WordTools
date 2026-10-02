@@ -29,7 +29,7 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 | 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
 | --- | --- | --- | --- |
 | 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 新候选 9 项真实设置往返、真实只读 HKCU/Word 文档的失败提示通过；两次完整默认 932/0/16 | Word x64 设置范围 ACCEPTED |
-| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 三入口四图实际结果与编号呈现相同；请求审计、错误映射及保存等价待验；首次 Ribbon 调用拒绝保留 | 部分真实验收通过 |
+| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 当前 DLL 三入口四图结果及保存重开快照相同；请求审计、错误映射待验；历史 Ribbon 调用拒绝保留 | 部分真实验收通过 |
 | 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 当前 DLL 的六项原矩阵、两项保护、七个特征变体及 COM/Ribbon 通过；取消/失败六变体的撤销、重试和保存重开通过 | Word x64 编号范围 ACCEPTED |
 | 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
 | 安装注册与卸载 | Registration.Plan / Registration.Execution | 默认合同及 Word x64 Live 注册/验证/卸载/清理通过；x86 宿主缺失 | x64 闭环通过，矩阵待完成 |
@@ -227,6 +227,21 @@ AC-CONT-DESC-DEFAULT-ROLLBACK **4/4** 通过，保存后只读重开的现有语
 源码严格 UTF-8/BOM/原有非 ASCII 序列核验通过，新探针为 ASCII；测试工程 Release 构建通过。
 构建 NU1900（漏洞服务不可达）保留，不视为依赖安全验证。
 Task15 步骤3在 Word x64 的上述范围 ACCEPTED；物理 Esc、三入口插图审计/错误映射/保存等价、真实 x86 及完整治理仍未完成。
+
+## Task15 当前候选三入口保存等价
+
+本节仍使用当前 `2151178B...` 产品 DLL，仅扩展 BatchInsertUIE2E 的显式保存取证钩子。
+同四张仓库图片、同一参数经实际自动化、窗体及真实 Ribbon 入口执行，三者均为 4 图、12 行、2 列。
+各自保存随机临时文档、关闭原文档、只读重开后，完整采集快照与保存前完全相等，三入口的保存后快照亦完全相等。
+快照覆盖正文文本、全部表格逐格行列/宽度/文本、行内图片尺寸和类型、段落对齐/列表类型和值、域代码和结果。
+不声称 DOCX 二进制相同，也不覆盖所有任意格式属性；本例为相同参数、相同夹具的真实语义保存等价。
+生产 DLL 没有改动；最终测试构建增加保存探针失败时置 pass=false 的保护，并定向再验一次自动化入口，快照仍一致。
+证据 `batch-current-reopen-*.json`、`batch-current-reopen-final-*.json`、`entry-persistence-evaluation.json`。
+正式 Core 的两次安装/入口执行/卸载闭环均恢复完整注册与偏好快照，临时配置亦按原字节恢复。
+Word 已退出，专属随机临时文档无残留；严格 UTF-8/BOM/既有非 ASCII 序列核验通过，测试 Release 构建通过。
+NU1900 服务不可达仍保留。进度标志存在原有推断逻辑，不扩大为真实进度窗口时序验收。
+历史候选的首次 Ribbon 调用拒绝继续保留；本轮成功不表示该间歇问题已修复。
+步骤2仍未完成：生产请求审计和三入口错误映射尚待验。物理 Esc、真实 x86、完整 Task14/15 闸门与最终签收仍待完成。
 
 本轮严格 UTF-8/BOM 核验及原始 Git blob 对比通过；仅文档写入者新增了明确记录的中文提示，
 原有非 ASCII 字符序列保持。证据 `source-encoding.json`、`verify-source-encoding.py`。
