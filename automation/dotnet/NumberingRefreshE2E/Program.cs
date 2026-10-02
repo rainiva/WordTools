@@ -681,18 +681,21 @@ namespace NumberingRefreshE2E
 
         internal static object BuildSelectedFourRequest(Assembly wordToolsAssembly, string assetsRoot, bool useNativeNumbering = false)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosInput", throwOnError: true);
             var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
-            var request = Activator.CreateInstance(requestType);
+            var request = Activator.CreateInstance(requestType, nonPublic: true);
 
             void Set(string name, object value)
             {
-                requestType.GetProperty(name)?.SetValue(request, value, null);
+                var property = requestType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingMemberException(requestType.FullName, name);
+                property.SetValue(request, value, null);
             }
 
             var folder = Path.Combine(assetsRoot, "images", "selected-4");
             Set("Mode", selectedMode);
+            Set("ImagesPerRow", 2);
             Set("MinHeight", 30f);
             Set("NeedDescription", false);
             Set("UseFileNameAsDescription", true);
@@ -711,7 +714,11 @@ namespace NumberingRefreshE2E
                 Path.Combine(folder, "04.jpg"),
             });
 
-            return request;
+            var factoryType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestFactory", throwOnError: true);
+            var factory = Activator.CreateInstance(factoryType, nonPublic: true);
+            var create = factoryType.GetMethod("Create", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMethodException(factoryType.FullName, "Create");
+            return create.Invoke(factory, new[] { request });
         }
 
         internal static void ExecuteInsert(Assembly wordToolsAssembly, Application word, object request, object services)

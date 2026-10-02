@@ -17,33 +17,53 @@ namespace WordTools.Services
     /// </summary>
     public sealed class InsertPhotosRequest
     {
-        public InsertPhotosRequestMode Mode { get; set; }
-        public string FolderPath { get; set; }
-        public string[] SelectedFiles { get; set; }
-        public float MinHeight { get; set; }
-        public bool NeedDescription { get; set; }
-        public bool UseFileNameAsDescription { get; set; }
-        public bool RemoveFilenameNumberPrefix { get; set; }
-        public bool UseFolderNameAsDescription { get; set; }
-        public bool IncludeRootImages { get; set; }
-        public bool IncludeSubFolderImages { get; set; }
-        public bool NeedAutoNumbering { get; set; }
-        public bool UseNativeNumbering { get; set; }
+        private readonly string[] _selectedFiles;
+
+        internal InsertPhotosRequest(InsertPhotosInput input, int numberAlignment, int numberPosition)
+        {
+            Mode = input.Mode;
+            FolderPath = input.FolderPath;
+            _selectedFiles = input.SelectedFiles == null ? null : (string[])input.SelectedFiles.Clone();
+            MinHeight = input.MinHeight;
+            NeedDescription = input.NeedDescription;
+            UseFileNameAsDescription = input.UseFileNameAsDescription;
+            RemoveFilenameNumberPrefix = input.RemoveFilenameNumberPrefix;
+            UseFolderNameAsDescription = input.UseFolderNameAsDescription;
+            IncludeRootImages = input.IncludeRootImages;
+            IncludeSubFolderImages = input.IncludeSubFolderImages;
+            NeedAutoNumbering = input.NeedAutoNumbering;
+            UseNativeNumbering = input.UseNativeNumbering;
+            ImagesPerRow = input.ImagesPerRow;
+            ContinueFromCursor = input.ContinueFromCursor;
+            NumberAlignment = numberAlignment;
+            NumberPosition = numberPosition;
+        }
+
+        public InsertPhotosRequestMode Mode { get; }
+        public string FolderPath { get; }
+        public string[] SelectedFiles => _selectedFiles == null ? null : (string[])_selectedFiles.Clone();
+        public float MinHeight { get; }
+        public bool NeedDescription { get; }
+        public bool UseFileNameAsDescription { get; }
+        public bool RemoveFilenameNumberPrefix { get; }
+        public bool UseFolderNameAsDescription { get; }
+        public bool IncludeRootImages { get; }
+        public bool IncludeSubFolderImages { get; }
+        public bool NeedAutoNumbering { get; }
+        public bool UseNativeNumbering { get; }
 
         /// <summary>
         /// 图片行的目标图片列数，合法范围 1..4，默认 2（与历史固定两列行为一致）。
         /// 默认值在请求边界确定一次；下游不得再次解释或静默修正。
         /// </summary>
-        public int ImagesPerRow { get; set; } = 2;
+        public int ImagesPerRow { get; }
 
         /// <summary>
         /// 从光标所在单元格接续插图；只对「选择文件」模式有效，且不持久化。
         /// </summary>
-        public bool ContinueFromCursor { get; set; }
+        public bool ContinueFromCursor { get; }
 
-        // 默认值与历史「非法/未设置即居中、前置」的实际行为保持一致，
-        // 避免反射构造的请求在新 fail-closed 边界上因 0 值被拒绝。
-        public int NumberAlignment { get; set; } = 2;
-        public int NumberPosition { get; set; } = 1;
+        public int NumberAlignment { get; }
+        public int NumberPosition { get; }
     }
 }

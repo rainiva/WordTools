@@ -14,6 +14,30 @@ namespace WordTools.Tests
     public sealed class InsertPhotosRequestFactoryTests
     {
         [Fact]
+        public void Request_has_no_public_constructor_or_property_setter()
+        {
+            Assert.Empty(typeof(InsertPhotosRequest).GetConstructors());
+            Assert.All(typeof(InsertPhotosRequest).GetProperties(), property =>
+                Assert.Null(property.GetSetMethod(true)));
+        }
+
+        [Fact]
+        public void Request_owns_the_selected_files_instead_of_sharing_mutable_arrays()
+        {
+            var input = ValidInput(InsertPhotosRequestMode.SelectedFiles);
+            var expectedFirst = input.SelectedFiles[0];
+            var request = new InsertPhotosRequestFactory().Create(input);
+
+            input.SelectedFiles[0] = "changed-input.jpg";
+            var returned = request.SelectedFiles;
+            returned[0] = "changed-output.jpg";
+
+            Assert.Equal(expectedFirst, request.SelectedFiles[0]);
+            Assert.NotSame(input.SelectedFiles, request.SelectedFiles);
+            Assert.NotSame(returned, request.SelectedFiles);
+        }
+
+        [Fact]
         public void Factory_maps_every_input_field_onto_the_request()
         {
             var input = ValidInput();
@@ -147,7 +171,7 @@ namespace WordTools.Tests
             uiInput.NumberPosition = 2;
             uiInput.ImagesPerRow = 4;
             uiInput.ContinueFromCursor = false;
-            uiInput.MinHeight = 4f * 28.35f;
+            uiInput.MinHeight = ImageService.ConvertCMToPoints(4f);
             var uiRequest = new InsertPhotosRequestFactory().Create(uiInput);
 
             Assert.Equal(uiRequest.Mode, automationRequest.Mode);

@@ -56,6 +56,7 @@ def test_evaluate_ac_b03_selected_four_passes():
             "success_count": 4,
             "fail_count": 0,
             "has_numbered_description": True,
+            "restored_after_one_undo": True,
         },
     )
     assert result["pass"] is True
@@ -71,6 +72,21 @@ def test_evaluate_ac_b03_fails_when_shape_count_wrong():
             "success_count": 4,
             "fail_count": 0,
             "has_numbered_description": True,
+        },
+    )
+    assert result["pass"] is False
+
+
+def test_evaluate_ac_b03_fails_when_single_undo_does_not_restore_document():
+    result = evaluate_batch_insert_case(
+        "AC-B03",
+        {
+            "pass": True,
+            "inline_shape_count": 4,
+            "success_count": 4,
+            "fail_count": 0,
+            "has_numbered_description": True,
+            "restored_after_one_undo": False,
         },
     )
     assert result["pass"] is False

@@ -632,10 +632,13 @@ def evaluate_batch_insert_case(case_id: str, result: dict[str, Any]) -> dict[str
             and success_count == 4
             and fail_count == 0
             and bool(result.get("has_numbered_description"))
+            and bool(result.get("restored_after_one_undo"))
         )
         base["pass"] = ok
         if not ok:
-            base["details"].append("expected 4 shapes, success=4, numbered descriptions")
+            base["details"].append(
+                "expected 4 shapes, success=4, numbered descriptions, and full restoration after one undo"
+            )
         return base
 
     if case_id == "AC-B04":

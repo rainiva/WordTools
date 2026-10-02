@@ -52,6 +52,7 @@ namespace BatchInsertE2E
                     Document doc = null;
                     string preflightDirectory = null;
                     string preflightBeforeSnapshot = null;
+                    string singleUndoBeforeSnapshot = null;
                     var payload = new Dictionary<string, object>
                     {
                         ["case_id"] = caseId,
@@ -93,6 +94,11 @@ namespace BatchInsertE2E
 
                         _caseInitialNaCount = CountNaCells(doc);
                         _caseInitialRowCount = doc.Tables.Count > 0 ? doc.Tables[1].Rows.Count : 0;
+
+                        if (string.Equals(caseId, "AC-B03", StringComparison.OrdinalIgnoreCase))
+                        {
+                            singleUndoBeforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+                        }
 
                         if (IsPreflightCase(caseId))
                         {
@@ -155,13 +161,7 @@ namespace BatchInsertE2E
                         }
                         else
                         {
-                            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot);
-                            if (IsPreflightCase(caseId))
-                            {
-                                SetRequestProperty(request, "FolderPath", preflightDirectory);
-                                SetRequestProperty(request, "IncludeRootImages", true);
-                                SetRequestProperty(request, "IncludeSubFolderImages", false);
-                            }
+                            var request = BuildRequest(wordToolsAssembly, caseId, assetsRoot, preflightDirectory);
                             ExecuteOrchestrator(wordToolsAssembly, word, request, services);
                         }
 
@@ -218,6 +218,8 @@ namespace BatchInsertE2E
                         {
                             ApplyStrictColumnAssertions(payload, caseId);
                         }
+
+                        ApplySingleUndoAssertion(payload, doc, caseId, singleUndoBeforeSnapshot);
                     }
                     catch (Exception ex)
                     {
@@ -303,6 +305,30 @@ namespace BatchInsertE2E
             }
 
             payload["saved_docx_path"] = SaveOutputDocument(doc, caseId);
+        }
+
+        private static void ApplySingleUndoAssertion(
+            Dictionary<string, object> payload,
+            Document doc,
+            string caseId,
+            string beforeSnapshot)
+        {
+            if (!string.Equals(caseId, "AC-B03", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            // Capture the result payload first, then invoke Word's real undo stack exactly once.
+            // A custom record regression would restore only the last primitive edit, so semantic
+            // equality with the pre-run snapshot is the acceptance boundary for atomic undo.
+            doc.Undo();
+            var afterSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
+            var restored = string.Equals(beforeSnapshot, afterSnapshot, StringComparison.Ordinal);
+            payload["restored_after_one_undo"] = restored;
+            if (!restored)
+            {
+                payload["pass"] = false;
+            }
         }
 
         private static int _continuationPreExistingShapes;
@@ -594,11 +620,6 @@ namespace BatchInsertE2E
             }
         }
 
-        private static void SetRequestProperty(object request, string propertyName, object value)
-        {
-            request?.GetType().GetProperty(propertyName)?.SetValue(request, value, null);
-        }
-
         private static void SetQuestionResult(object services, DialogResult result)
         {
             var notification = services?.GetType().GetProperty("NotificationService")?.GetValue(services, null);
@@ -660,13 +681,12 @@ namespace BatchInsertE2E
             return switches.Length == 0 && !hasBooleanConstructor;
         }
 
-        private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot)
+        private static object BuildRequest(Assembly wordToolsAssembly, string caseId, string assetsRoot, string preflightDirectory = null)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var request = CreateRequestInput(wordToolsAssembly, out Type requestType);
             var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var folderMode = Enum.Parse(modeType, "Folder");
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
-            var request = Activator.CreateInstance(requestType);
 
             switch (caseId)
             {
@@ -696,14 +716,44 @@ namespace BatchInsertE2E
                     break;
             }
 
-            return request;
+            if (preflightDirectory != null)
+            {
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                requestType.GetProperty("FolderPath", flags).SetValue(request, preflightDirectory, null);
+                requestType.GetProperty("IncludeRootImages", flags).SetValue(request, true, null);
+                requestType.GetProperty("IncludeSubFolderImages", flags).SetValue(request, false, null);
+            }
+
+            return CreateRequestFromInput(wordToolsAssembly, request);
+        }
+
+        private static object CreateRequestInput(Assembly assembly, out Type inputType)
+        {
+            inputType = assembly.GetType("WordTools.Services.InsertPhotosInput", throwOnError: true);
+            var input = Activator.CreateInstance(inputType, nonPublic: true);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            inputType.GetProperty("ImagesPerRow", flags).SetValue(input, 2, null);
+            inputType.GetProperty("NumberAlignment", flags).SetValue(input, 2, null);
+            inputType.GetProperty("NumberPosition", flags).SetValue(input, 1, null);
+            return input;
+        }
+
+        private static object CreateRequestFromInput(Assembly assembly, object input)
+        {
+            var factoryType = assembly.GetType("WordTools.Services.InsertPhotosRequestFactory", throwOnError: true);
+            var factory = Activator.CreateInstance(factoryType, nonPublic: true);
+            var create = factoryType.GetMethod("Create", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMethodException(factoryType.FullName, "Create");
+            return create.Invoke(factory, new[] { input });
         }
 
         private static void ConfigureSelectedRequest(object request, Type requestType, object selectedMode, string assetsRoot, string profileCaseId)
         {
             void Set(string name, object value)
             {
-                requestType.GetProperty(name)?.SetValue(request, value, null);
+                var property = requestType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingMemberException(requestType.FullName, name);
+                property.SetValue(request, value, null);
             }
 
             Set("Mode", selectedMode);
@@ -1779,7 +1829,9 @@ namespace BatchInsertE2E
         {
             void Set(string name, object value)
             {
-                requestType.GetProperty(name)?.SetValue(request, value, null);
+                var property = requestType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingMemberException(requestType.FullName, name);
+                property.SetValue(request, value, null);
             }
 
             Set("Mode", folderMode);
@@ -3517,14 +3569,15 @@ namespace BatchInsertE2E
 
         private static object BuildSingleFileRequest(Assembly wordToolsAssembly, string filePath)
         {
-            var requestType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequest", throwOnError: true);
+            var request = CreateRequestInput(wordToolsAssembly, out Type requestType);
             var modeType = wordToolsAssembly.GetType("WordTools.Services.InsertPhotosRequestMode", throwOnError: true);
             var selectedMode = Enum.Parse(modeType, "SelectedFiles");
-            var request = Activator.CreateInstance(requestType);
 
             void Set(string name, object value)
             {
-                requestType.GetProperty(name)?.SetValue(request, value, null);
+                var property = requestType.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingMemberException(requestType.FullName, name);
+                property.SetValue(request, value, null);
             }
 
             Set("Mode", selectedMode);
@@ -3538,7 +3591,7 @@ namespace BatchInsertE2E
             Set("IncludeRootImages", true);
             Set("IncludeSubFolderImages", true);
             Set("SelectedFiles", new[] { filePath });
-            return request;
+            return CreateRequestFromInput(wordToolsAssembly, request);
         }
 
         private static void ExecuteOrchestrator(Assembly wordToolsAssembly, Application word, object request, object services)

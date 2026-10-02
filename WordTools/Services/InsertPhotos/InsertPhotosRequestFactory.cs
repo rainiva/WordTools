@@ -27,25 +27,7 @@ namespace WordTools.Services
                     "[InsertPhotosRequest] 原生编号不支持编号在描述后，已归一为在描述前。");
             }
 
-            return new InsertPhotosRequest
-            {
-                Mode = input.Mode,
-                FolderPath = input.FolderPath,
-                SelectedFiles = input.SelectedFiles,
-                MinHeight = input.MinHeight,
-                NeedDescription = input.NeedDescription,
-                UseFileNameAsDescription = input.UseFileNameAsDescription,
-                RemoveFilenameNumberPrefix = input.RemoveFilenameNumberPrefix,
-                UseFolderNameAsDescription = input.UseFolderNameAsDescription,
-                IncludeRootImages = input.IncludeRootImages,
-                IncludeSubFolderImages = input.IncludeSubFolderImages,
-                NeedAutoNumbering = input.NeedAutoNumbering,
-                UseNativeNumbering = input.UseNativeNumbering,
-                ImagesPerRow = input.ImagesPerRow,
-                ContinueFromCursor = input.ContinueFromCursor,
-                NumberAlignment = numbering.NumberAlignment,
-                NumberPosition = numbering.NumberPosition,
-            };
+            return new InsertPhotosRequest(input, numbering.NumberAlignment, numbering.NumberPosition);
         }
     }
 }

@@ -2,8 +2,6 @@ namespace WordTools.Services
 {
     public static partial class InsertPhotosAutomationGate
     {
-        private const float CmToPoints = 28.35f;
-
         public static bool TryBuildRequest(out InsertPhotosRequest request)
         {
             request = null;
@@ -44,7 +42,7 @@ namespace WordTools.Services
             var minHeight = -1f;
             if (preset.MinHeightCm.HasValue && preset.MinHeightCm.Value > 0)
             {
-                minHeight = preset.MinHeightCm.Value * CmToPoints;
+                minHeight = ImageService.ConvertCMToPoints(preset.MinHeightCm.Value);
             }
 
             return new InsertPhotosInput
