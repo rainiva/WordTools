@@ -3,8 +3,15 @@
 更新时间：2026-10-02。范围：WordTools 架构治理 Task 0–15；排除 OrbiAct。
 
 当前结论：**IN_PROGRESS，不能声明治理完成或可发布。**
-Task 14 默认静态验证通过，代码已分任务提交；完整真实宿主集成及 Task 15 验收尚未完成。
-历史宿主证据不作为当前源码的签收证据。
+Task 0–14 已闭合；Task15 设置、同参数三入口及编号步骤已在 Word x64 范围签收。
+注册矩阵的 Word x64 分支已通过，Word x86 宿主缺失，完整注册矩阵保持 BLOCKED；不把本机分支替代完整目标。
+本页开头的当前汇总优先于后面的历史执行记录。旧候选宿主证据不自动作为新候选签收。
+
+当前隔离宿主候选对应产品修正 `6620d20`，SHA256
+`2151178B37A4E5B24EADC42403C2F9178DBF45E7131B7ECFADD4F54F5EF90D1F`。
+Task14 主工作树实际重建 DLL SHA256
+`A059378027164F2DA365FB1ADE100A4F594725A401582D2C9BD73569D5C9B5D6`；两组二进制证据分列。
+测试及日志取证提交 `2c56a85`、`3dd5023` 没有修改产品源代码。
 
 已形成独立代码提交：Task13 `6c5f5aa`（安装器发现/决策/证据拆分）、
 Task14 `57b634d`（单调时钟注入）。Task13 提交前合同 60/0/0、架构 56/0/0；
@@ -16,7 +23,7 @@ Task11 请求迁移亦已独立验证：主工程和两个 E2E 工程构建通�
 70 项 xUnit、128 项 pytest、41 个生产 DLL 离线请求档通过。
 Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 两次全量默认 xUnit 均为 930/0/16，当前 DLL 的 41 个离线请求档通过。
-代码任务均已形成独立提交；最终证据文档、真实宿主集成与 Task15 签收仍待完成。
+代码任务均已形成独立提交；当前完整测试与真实宿主证据见下表，完整 x86 注册签收仍待完成。
 隔离测试还原出现 NU1900（无法联网获取 NuGet 漏洞数据），包还原及测试执行成功；
 该警告不作为依赖安全检查已完成的证据。
 
@@ -29,27 +36,68 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 | 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
 | --- | --- | --- | --- |
 | 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 新候选 9 项真实设置往返、真实只读 HKCU/Word 文档的失败提示通过；两次完整默认 932/0/16 | Word x64 设置范围 ACCEPTED |
-| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 当前 DLL 三入口四图结果及保存重开快照相同；请求审计、错误映射待验；历史 Ribbon 调用拒绝保留 | 部分真实验收通过 |
+| Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 当前 DLL 同参数成功及列数冲突的实际日志字段、结果/错误与保存重开快照一致；完整请求序列化不在 CSV 取证范围 | Word x64 本例范围 ACCEPTED |
 | 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 当前 DLL 的六项原矩阵、两项保护、七个特征变体及 COM/Ribbon 通过；取消/失败六变体的撤销、重试和保存重开通过 | Word x64 编号范围 ACCEPTED |
-| 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
-| 安装注册与卸载 | Registration.Plan / Registration.Execution | 默认合同及 Word x64 Live 注册/验证/卸载/清理通过；x86 宿主缺失 | x64 闭环通过，矩阵待完成 |
+| 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 当前工作树完整集成含 18 项批插；隔离候选三入口及取消/恢复保存重开通过；不同构建哈希分列 | Word x64 已测案例通过 |
+| 安装注册与卸载 | Registration.Plan / Registration.Execution | 当前候选 Word x64 Live 注册、实际加载/入口验证、卸载及完整快照恢复；x86 宿主缺失 | x64 ACCEPTED，完整矩阵 BLOCKED |
 | 最终结构门禁 | 生产编译输入扫描 | xUnit 架构 56 通过、0 失败、0 跳过 | 静态通过 |
 
 Release 主工程重建通过。使用已校验的官方临时 SDK 与本机 Office 引用；
 计划中的 Visual Studio MSBuild 路径不存在，未声称该工具链验证成功。
-连续两次默认 xUnit 均为 930 通过、0 失败、16 显式 UI/HKCU 跳过；
-报告位于 `reports/task14-20261002/task14-static-first.trx` 和 `task14-static-second.trx`。
+只读文档修正后连续两次默认 xUnit 均为 932 通过、0 失败、16 显式 UI/HKCU 跳过；
+报告位于 `reports/task15-20261002/readonly-full-first.trx` 和 `readonly-full-second.trx`。
 
-当前完整 pytest 纯档 **479 通过、0 失败、3 外部真实图片目录缺失跳过、65 排除**；
-三项只读集成 3/0/0。三个跳过的合同针对外部图片根目录，不是仓库生成夹具不足；
+当前完整 pytest 纯档 **481 通过、0 失败、3 外部真实图片目录缺失跳过、67 排除**；
+完整非 UI integration **40 通过、0 失败、2 环境跳过、509 排除**。三个纯测试跳过针对外部图片根目录，不是仓库生成夹具不足；
 不能生成替代图片冒充该真实数据集验收。
-报告：`pytest-pure-complete.xml`、`installer-and-readonly-integration.xml`、
-`readonly-integration.xml`，位于同一报告目录。
-完整 `integration and not ui_integration` 仍包括真实 Word COM 和 Live 注册，未运行。
+报告：`reports/task14-20261002/pytest-pure-sdk.xml`、`pytest-integration-sdk.xml`。
+两项集成跳过为未注册 COM 编号及非管理员 Live 注册，独立正式安装闭环的成功不改写这些跳过。
 
 结构预算独立收紧：Form 1391→1104、Coordinator 921→79、
 TableService 1018→242、Installer Core 4666→1622。ImageService、ConfigService、
 NumberingRefreshPipeline 源文件及编译项已删除；不以删除某模块抵消其他模块增长。
+
+## 当前治理项、权威与证据索引
+
+下表为最终报告汇总；ACCEPTED 均限于列出的 Word x64 案例，不表示任意输入或全部宿主通过。默认架构 56/0/0 同时约束唯一所有者、生产编译输入、旧路径删除与各模块预算，真实证据不得由这些静态断言替代。
+
+| ID / 入口 | 权威与写入者 | 已删除或降级的旧路径 | 动态与真实证据 / 当前结论 |
+| --- | --- | --- | --- |
+| REG-001 / iss、ps1、bat、Core、自动化 | Registration.Metadata/Plan；唯一注册写入 Registration.Execution | 五套独立 RegAsm/注册表写入降为传参适配器 | 注册合同与当前 x64 正式闭环、已安装入口通过；x86 缺失，完整项 BLOCKED |
+| CFG-001 / 文档设置 | WordDocumentInsertPhotosSettingsStore | ConfigService 文档属性读写删除 | 9 项设置往返及只读文档真实提示；ACCEPTED |
+| CFG-002 / 用户默认 | RegistryInsertPhotosSettingsStore；底层注册表端口 | ConfigService 用户设置直写删除 | 隔离真实 HKCU 往返与不可写键失败提示；ACCEPTED |
+| CFG-003 / 会话布局 | InsertPhotosSessionSettingsStore | 注册表持久化 ImagesPerRow 旧规则删除 | 新 Word 会话恢复默认 2，内存合同通过；ACCEPTED |
+| CFG-004 / 设置投影 | InsertPhotosSettingsResolver；各 scope store 写入 | 调用方分散 fallback 删除 | 文档覆盖、空高度阻断回退、缺失回退；ACCEPTED |
+| CFG-ALL / 所有设置消费者 | InsertPhotosSettingsService、LoggingSettingsService；组合根提供实例 | ConfigService 源文件及生产/测试 Compile 项删除 | 删除/依赖架构门禁及设置、日志真实路径；ACCEPTED |
+| LOG-001 / Ribbon、自动化、结果日志 | LoggingOptionsStateController；RegistryLoggingSettingsStore 唯一存储 | ConfigService 日志直写删除 | 实际开关联动、CSV 落盘、运行时及键值恢复；ACCEPTED |
+| NUM-OPT / UI、自动化、批插 | NumberingOptionsPolicy；执行器写编号 | NativeNumberingPolicy 及重复有效性规则删除 | 工厂归一合同、原生/文本编号真实矩阵；ACCEPTED |
+| NUM-REF / COM、Ribbon、服务 | NumberingRefreshUseCase/Planner；WordNumberingPlanExecutor/CellWriter | NumberingRefreshPipeline 及快速/回退独立语义删除 | 当前原矩阵、特征七变体、保护、取消/合并失败与重开；ACCEPTED |
+| REQ-001 / Ribbon、自动化、窗体 | InsertPhotosRequestFactory；请求仅工厂构造 | Forms 请求类型及三处重复构造删除 | 工厂/入口合同、同参数三入口生产日志十项请求字段及保存等价；ACCEPTED 本例范围，完整对象序列化未声称 |
+| RUN-001 / 普通、接续批插 | BatchInsertRunSession 唯一生命周期；WordBatchInsertRunPorts 执行 COM/提示/收尾 | Coordinator 重复时序降级，普通/接续仅差异槽 | 当前 Undo、普通保留/接续回滚、失败恢复及 OS Esc；ACCEPTED 已测范围 |
+| UI-001 / 插图窗体 | InsertPhotosPresenter/FormState；窗体为窄视图适配器 | Form 中决策、构造与多处控件读取迁出 | 默认 presenter/入口合同、17 项显式布局/焦点、真实设置失败及三入口；ACCEPTED 已测范围 |
+| TBL-001 / 表格服务 | TableSelectionReader/CellInspector；TableStructureService/DescriptionWriter 与编号领域各持自身写入 | TableService 原组合实现迁出，保留受租约约束兼容门面 | 表格合同、真实批插/编号/合并边界；ACCEPTED 已测范围，EX-ARCH-001 保留 |
+| IMG-001 / 图片服务 | ImageDimensionPolicy；WordImageCellWriter、WordImageBatchOperations | ImageService 门面及 Compile 项物理删除 | 写入/尺寸合同，完整集成批插及隔离候选取消/保存；ACCEPTED 已测范围，EX-ARCH-002 仅删除关闭 |
+| INS-001 / 安装 CLI | HostDiscovery/HostSupportDecision/EvidenceReport；Core 仅编排与证据 IO | Core 旧发现/决策/Markdown 投影函数删除 | 合同、只读投影、当前 x64 正式注册闭环；完整宿主项 BLOCKED，EX-ARCH-003 保留 |
+
+证据分层：默认 xUnit 两次 932/0/16，架构 56/0/0；pytest 纯档 481/0/3，非 UI integration 40/0/2；真实宿主分别见 `real-settings.json`、`settings-write-failure-ui.json`、`numbering-current-evaluation.json`、`numbering-recovery-evaluation.json`、`os-escape-evaluation.json`、`entry-benchmark-evaluation.json`、`entry-benchmark-mismatch-evaluation.json`。未记录的字段、硬件按键、进度窗键盘路由等边界继续保留在原收据 scope，不以表格摘要扩充其证明范围。
+
+## 最终注册矩阵与环境边界
+
+| 宿主 | RegAsm / 注册表视图 | ProgID 与元数据 | 实际结果 |
+| --- | --- | --- | --- |
+| Word x64 16.0.20430.20092 | `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe`；Registry64 | WordTools.ThisAddIn；FriendlyName=Word工具箱，Description=Word工具箱插件，LoadBehavior=3，CommandLineSafe=0 | 当前候选正式 register→注册核验→已安装入口→unregister→两视图 absent，完整偏好恢复；ACCEPTED |
+| Word x86 | 预期 Framework RegAsm / Registry32，仅计划规则已测 | 真实宿主元数据与加载尚无收据 | 本机未检测到 x86 Word；BLOCKED，Task15 步骤4未勾选 |
+| WPS | 仅支持且授权时执行 | 无当前真实宿主 | 本轮未检测到 WPS，条件分支未执行；不声称签收 |
+
+注册/卸载真实执行与元数据见 `batch-current-benchmark-final-registration-{register,installed,unregister}.json`；CLSID/TypeLib/InstallerState 与 HKCU/HKLM 两视图清理由完整 before/after 快照证明。
+最终只读复核 `final-state-fullcontext.json` 再次确认快照一致、零 Word/探针进程、零三入口临时文件，并直接核验两个 DLL 哈希。
+首次受限执行的 `final-state.json` 无法读到原偏好树，比较为 false，原样保留；随后在与真实验收一致的完整主机上下文只读重查通过，没有为使对比变绿而写注册表。
+`final-evidence-audit.json` 重新读取 TRX、JUnit、真实收据、源码/Compile 删除和物理行数，共 17 组核验通过，明确记录 full_goal_achieved=false 及剩余 x86 真机闭环要求。
+本报告形成与证据提交不代替该宿主要求；整体继续 IN_PROGRESS。下一步需要可用的 Word x86 测试环境，不应为本次验收擅自更换本机 Office。
+
+x86 补证应继续使用同一已记录产品 DLL，并先保存完整注册/偏好快照、确认无已有 Word 文档或注册需要保留；通过 canonical Core 的 `-Architecture x86 -RequestedHost Word -ExecutionIntent Live` 执行注册和卸载。
+回执必须包含实际 Framework RegAsm 路径与成功退出码、PE 确认的 Word x86 宿主、Registry32 Add-in/CLSID/ProgID/TypeLib、中文元数据、实际加载对象，以及卸载后 absent 和完整状态恢复。若原状态非空，应保留原状态，不能沿用当前“初始注册为空”的测试假设。
+仅在本机写入 Registry32、纯计划合同或重新打一个 x86 标签均不能补齐缺口；新环境回执应经独立核验后再改 Task15 步骤4与整体结论。
 
 剩余租约：
 
@@ -59,7 +107,7 @@ NumberingRefreshPipeline 源文件及编译项已删除；不以删除某模块�
 - EX-ARCH-003：Installer Core 保留 CLI 编排与证据文件 IO；发现、决策、投影已迁出；
   责任人治理执行者，最晚 1.5.0；兼容入口无独立决策且宿主验收通过后关闭。
 
-Task 15 待执行清单：
+Task15 最初验收清单与旧候选（历史记录，当前结论见页首）：
 
 本轮验收候选为提交 `e7a69a5` 的隔离 Release 构建：
 `%TEMP%/wordtools-task12-staged-final-20261002/WordTools/bin/Release/WordTools.dll`，

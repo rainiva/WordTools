@@ -1270,7 +1270,7 @@ git commit -m "refactor(installer): split discovery decision and evidence"
 
 ### Task 14：收紧棘轮、消除 flaky 并完成静态总闸门
 
-**2026-10-02 执行记录（IN_PROGRESS）：**
+**2026-10-02 执行记录（已由 `2c56a85` 闭合；以下保留早期过程记录）：**
 
 - Task11 表格迁移已提交 `baf5a48`，隔离暂存树 Release 构建成功、表格及架构 130/0/0。
   请求迁移暂存树主工程与两个 E2E 工程构建成功、xUnit 70/0/0、pytest 128/0/0、
@@ -1398,11 +1398,15 @@ git commit -m "test(architecture): enforce final convergence gates"
 
 2026-10-02：Word x64 已通过当前 DLL 的正式安装器 Live 闭环；注册后 Registry64 Add-in/CLSID/LoadBehavior 核验通过，卸载后相关注册及设置快照与执行前完全一致。Word x86 本机缺失，完整矩阵仍未完成；证据位于 `reports/task15-20261002/registration-*.json`。
 
-- [ ] **步骤 5：形成治理验收报告**
+2026-10-02 最终复核：当前 `2151178B...` 的 x64 正式闭环包含实际已安装入口，RegAsm 为 Framework64/v4.0.30319、Registry64、ProgID WordTools.ThisAddIn、中文元数据和 LoadBehavior=3；卸载后两视图注册 absent、完整偏好恢复。只读 `final-state-fullcontext.json` 复核一致，探测仅 Word x64 16.0.20430.20092；x86 分支 BLOCKED。本步骤保持未勾选，不能以 32 位注册表视图的只读检查冒充 x86 宿主验收。
+
+- [x] **步骤 5：形成治理验收报告**
 
 报告必须逐项列出入口、权威、写入者、已删除旧路径、结构预算变化、静态证据、动态证据、真实宿主证据、剩余租约和最终结论。没有真实证据的项目保持 `DELETE_DONE` 或 `BLOCKED`，不得标为 `ACCEPTED`。
 
-- [ ] **步骤 6：提交验收证据**
+2026-10-02：报告当前汇总及 15 个治理 ID 的证据索引已形成，台账以当前状态表优先于历史登记。预算物理行数和旧源文件/Compile 删除再次核验；17 组证据审计通过，明确 full_goal_achieved=false，剩余 x86 真机注册闭环。完整矩阵与整体结论未完成，报告如实保留 BLOCKED 及 EX-ARCH-001/003 租约。
+
+- [x] **步骤 6：提交验收证据**
 
 ```powershell
 git add docs/architecture/2026-09-25-architecture-convergence-acceptance.md docs/architecture/architecture-migration-ledger.md

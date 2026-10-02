@@ -4,6 +4,29 @@
 > 状态取值：`NOT_STARTED` / `FROZEN`（仅冻结恶化）/ `IN_PROGRESS` / `DELETE_DONE` / `ACCEPTED`（三层证据齐备）/ `BLOCKED`。
 > 例外租约取值：`无` 或 `EX-ARCH-00N（失效版本 / 责任人 / 删除条件）`。
 
+## 当前验收状态（2026-10-02，优先于下方历史登记）
+
+当前产品候选哈希 `2151178B...`；完整测试构建 `A0593780...`，二进制证据分列。
+最终权威/写入者、删除路径、入口与证据逐项汇总于 `2026-09-25-architecture-convergence-acceptance.md` 的“当前治理项、权威与证据索引”。
+下表 ACCEPTED 仅指报告中明列的 Word x64 案例；没有真实证据的宿主分支继续 BLOCKED。
+
+| 治理项 | 当前状态 | 当前证据 / 保留条件 |
+| --- | --- | --- |
+| REG-001 | BLOCKED（完整矩阵） | x64 正式安装/加载/卸载/恢复通过；x86 缺失 |
+| CFG-001–004、CFG-ALL | ACCEPTED（Word x64 已测范围） | 9 项真实往返，真实只读 HKCU/文档失败提示，唯一 writer 与删除门禁 |
+| LOG-001 | ACCEPTED（Word x64 已测范围） | 既有 CSV 实际落盘、开关联动、运行时及键值恢复 |
+| NUM-OPT、NUM-REF | ACCEPTED（Word x64 已测范围） | 当前原生/文本/SEQ/光标/合并矩阵与取消、Undo、保存重开 |
+| REQ-001 | ACCEPTED（同参数本例） | 实际 CSV 观察字段和表格/错误/保存等价；不声称完整请求对象序列化 |
+| RUN-001、UI-001 | ACCEPTED（已测范围） | 生命周期合同、真实取消/恢复、三入口及显式布局/焦点证据；OS Esc 范围限制保留 |
+| TBL-001 | ACCEPTED（已测范围） | 表格合同及真实批插/编号/合并；EX-ARCH-001 保留 |
+| IMG-001 | ACCEPTED（已测范围） | 图片合同与真实批插/保存；EX-ARCH-002 仅 CLOSED_DELETE_DONE |
+| INS-001 | BLOCKED（完整宿主） | 只读职责与当前 x64 闭环通过；x86 缺失，EX-ARCH-003 保留 |
+
+Task14 已提交 `2c56a85`，Task15 三入口取证已提交 `3dd5023`；最终只读复核与 17 组证据核验见 `final-state-fullcontext.json`、`final-evidence-audit.json`。
+整体未完成，不标为可发布。下方长表及各波记录是迁移当时的历史状态，不能覆盖本节当前结论。
+
+## 历史迁移登记
+
 | ID | Concept | Old owner | New owner | Old writers | New writer | Adapter callers | Delete condition | Evidence | Status | Exception lease |
 |---|---|---|---|---|---|---|---|---|---|---|
 | REG-001 | Word/WPS 注册计划与写入 | `Setup.iss` + `RegisterPlugin.ps1` + `RegisterPlugin.bat` + `Installer.Core.ps1` + `automation/scripts/register-release-noninteractive.ps1`（5 套独立 RegAsm/注册表写入，V2 全仓扫描修正） | `installer/Registration/`（实际落地为四文件模块集：`Registration.Metadata.ps1` + `Registration.Plan.ps1` + `Registration.Execution.ps1` + `Invoke-WordToolsRegistration.ps1`；无 `.psm1`） | 5 → 1 | 1（仅 `Registration.Execution.ps1`） | iss/ps1/bat/core/automation 降为传参适配器；`UnregisterPlugin.ps1`、`automation/ps/Matrix.Register/Unregister.ps1` 为纯消费者 | 静态：全仓扫描只有 canonical 模块含写原语；动态：真实 register->verify->unregister->verify absent（x86/x64）；文档：core 内旧写入函数删除清单+净删除行 | V2 Task 5 静态达成：全仓写原语扫描命中集合 = {`Registration.Execution.ps1`}（写入口 5→1，C#/pytest 双侧镜像同一 pattern 集与文件枚举规则），五个入口降为纯参数适配器、旧写入函数删除而非转发，`Registration.Contract.ps1` 三条 strict-xfail 翻正为通过断言（合同 18→51 用例）；安装状态写入键名白名单守卫见「V2 Task 5 评审修复轮登记」。**真机 register→verify→unregister→verify absent（x86/x64）证据待 Task 15 授权后方可转 ACCEPTED** | IN_PROGRESS | 无 |
