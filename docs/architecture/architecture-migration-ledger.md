@@ -1389,3 +1389,14 @@ EX-ARCH-001/003 租约继续保留；EX-ARCH-002 的物理删除状态不扩大�
 `c716f1f` 的四项批插取消/失败回滚/Undo 后保存重开及独立期望层通过。
 旧候选的安装、编号和三入口记录不自动扩大为新候选完整签收；
 编号特有取消/恢复、三入口审计与保存等价、物理 Esc、x86 仍待验。
+
+## Task15 当前候选编号验收（2026-10-02）
+
+同一 `2151178B...` DLL 的原编号矩阵六例、上下文保护两例、特征集六例七变体，
+以及已注册 COM/真实 Ribbon 两例均通过原有独立期望层；七变体保存重开逐格一致。
+执行前取消、写一项后取消、真实合并格部分失败，各覆盖 ScreenUpdating=true/false，
+六变体的停止/计账、单次 Undo、保存重开和再次执行通过，编号条目 Word x64 范围 ACCEPTED。
+取消使用生产命令操作边界；失败重试前显式拆分临时夹具合并格，不扩大为物理 Esc 或自动修复。
+当前 DLL 的正式 Core 注册→入口验证→卸载后注册/偏好快照完全恢复，Word 已退出。
+证据 `numbering-current-evaluation.json`、`numbering-recovery-evaluation.json` 和 `numbering-current-entry-*.json`。
+整体仍 IN_PROGRESS：三入口插图审计/错误映射/保存等价、物理 Esc、真实 x86 与完整 Task14/15 闸门未闭合。

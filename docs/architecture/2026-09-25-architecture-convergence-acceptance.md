@@ -30,7 +30,7 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 | --- | --- | --- | --- |
 | 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 新候选 9 项真实设置往返、真实只读 HKCU/Word 文档的失败提示通过；两次完整默认 932/0/16 | Word x64 设置范围 ACCEPTED |
 | Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 三入口四图实际结果与编号呈现相同；请求审计、错误映射及保存等价待验；首次 Ribbon 调用拒绝保留 | 部分真实验收通过 |
-| 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 六项原矩阵及六项特征集通过；七个变体逐格保存重开通过；取消/恢复保存边界仍待验 | 部分真实验收通过 |
+| 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 当前 DLL 的六项原矩阵、两项保护、七个特征变体及 COM/Ribbon 通过；取消/失败六变体的撤销、重试和保存重开通过 | Word x64 编号范围 ACCEPTED |
 | 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
 | 安装注册与卸载 | Registration.Plan / Registration.Execution | 默认合同及 Word x64 Live 注册/验证/卸载/清理通过；x86 宿主缺失 | x64 闭环通过，矩阵待完成 |
 | 最终结构门禁 | 生产编译输入扫描 | xUnit 架构 56 通过、0 失败、0 跳过 | 静态通过 |
@@ -202,6 +202,31 @@ AC-CONT-DESC-DEFAULT-ROLLBACK **4/4** 通过，保存后只读重开的现有语
 设置脚本退出时 Word 曾仍在退出，随后矩阵预检拒绝启动；
 确认进程消失后才执行矩阵，保留 `recovery-reopen-preflight-word-exiting.json`。
 这些批插恢复证据不替代编号特有取消/恢复或物理 Esc，完整三入口审计与保存等价仍待验。
+
+## Task15 当前候选编号边界闭合
+
+本节全部真实宿主回执使用当前产品 SHA256 `2151178B37A4E5B24EADC42403C2F9178DBF45E7131B7ECFADD4F54F5EF90D1F`，没有修改生产 DLL。
+六项原编号矩阵、两项上下文保护、六项特征集七变体均通过，原有 pytest 期望层独立核验。
+七个特征变体实际保存后只读重开，逐格文本、编号、列表值、SEQ、图片数及可读性一致。
+证据 `numbering-current-AC-*.json`、`numbering-current-evaluation.json`；使用预构建 SDK 测试程序及 SkipBuild，不代替 Task14 的完整 pytest integration 构建闸门。
+
+新增真实编号恢复探针，仅扩展测试工程：执行前取消及写一项后取消各覆盖 ScreenUpdating=true/false。
+前者计数 0/0 且逐格不变；后者计数 1/1，保留已完成项并停止后续项。
+部分状态保存重开、真正单次 Undo 恢复后保存重开、继续完成后保存重开全部通过。
+取消来自生产 NumberingRefreshCommand 的 Func<bool> 操作边界，不冒充物理 Esc 或 Ribbon 取消按钮。
+真实合并单元格造成部分失败，两个变体均为尝试 2、成功 1、失败 1，ScreenUpdating 恢复。
+单次 Undo 恢复基线，部分状态和恢复状态保存重开一致；显式拆分临时夹具合并格后重试并持久化成功。
+该操作证明失败后的恢复与再次执行，不表示产品会自动修复合并格。
+上述六变体由独立脚本核验预期编号、文本、图片数、计数及恢复回执，证据 `numbering-recovery-evaluation.json`。
+首次取消探针误将 Word 重开前 ScreenUpdating 作为下一次执行基准，失败回执 `numbering-cancel-reopen-baseline-failure.json` 保留。
+已改为每次执行前设置并核验对应初始状态，不把验收脚本基准错误当产品修复。
+
+当前候选已安装 COM 和真实 Ribbon 编号入口亦通过原有独立期望层。
+正式 Core 注册、Registry64 核验、入口运行、卸载后完整注册/偏好快照完全相等，Word 已退出。
+新前缀 `numbering-current-entry-` 保留旧候选回执；正式用户设置无新增改动。
+源码严格 UTF-8/BOM/原有非 ASCII 序列核验通过，新探针为 ASCII；测试工程 Release 构建通过。
+构建 NU1900（漏洞服务不可达）保留，不视为依赖安全验证。
+Task15 步骤3在 Word x64 的上述范围 ACCEPTED；物理 Esc、三入口插图审计/错误映射/保存等价、真实 x86 及完整治理仍未完成。
 
 本轮严格 UTF-8/BOM 核验及原始 Git blob 对比通过；仅文档写入者新增了明确记录的中文提示，
 原有非 ASCII 字符序列保持。证据 `source-encoding.json`、`verify-source-encoding.py`。

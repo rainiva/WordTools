@@ -43,7 +43,9 @@ namespace NumberingRefreshE2E
                 return 1;
             }
 
-            if (options.CaseId.StartsWith("AC-EQ-", StringComparison.OrdinalIgnoreCase))
+            if (options.CaseId.StartsWith("AC-EQ-", StringComparison.OrdinalIgnoreCase)
+                || options.CaseId.StartsWith("AC-N-CANCEL-", StringComparison.OrdinalIgnoreCase)
+                || options.CaseId == "AC-N-FAILURE-MERGED")
             {
                 Environment.SetEnvironmentVariable("WORDTOOLS_NUMBERING_AUTOMATION", "1");
                 var eqPayload = new Dictionary<string, object>
@@ -52,7 +54,11 @@ namespace NumberingRefreshE2E
                     ["pass"] = false,
                 };
                 var eqExit = 1;
-                var eqThread = new Thread(() => eqExit = PathEquivalenceRunner.Run(options, eqPayload));
+                var eqThread = new Thread(() => eqExit = options.CaseId.StartsWith("AC-N-CANCEL-", StringComparison.OrdinalIgnoreCase)
+                    ? NumberingCancellationRunner.Run(options, eqPayload)
+                    : options.CaseId == "AC-N-FAILURE-MERGED"
+                        ? NumberingFailureRecoveryRunner.Run(options, eqPayload)
+                        : PathEquivalenceRunner.Run(options, eqPayload));
                 eqThread.SetApartmentState(ApartmentState.STA);
                 eqThread.Start();
                 eqThread.Join(TimeSpan.FromMinutes(10));
@@ -320,6 +326,8 @@ namespace NumberingRefreshE2E
         private static bool IsSupportedCaseId(string caseId)
         {
             return caseId.StartsWith("AC-EQ-", StringComparison.OrdinalIgnoreCase)
+                || caseId.StartsWith("AC-N-CANCEL-", StringComparison.OrdinalIgnoreCase)
+                || caseId == "AC-N-FAILURE-MERGED"
                 || string.Equals(caseId, "AC-N00-LIST-PROBE", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(caseId, "AC-N03", StringComparison.OrdinalIgnoreCase)
