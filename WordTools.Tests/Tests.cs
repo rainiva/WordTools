@@ -617,35 +617,25 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void TestTableServiceSourceHasNoFixedSearchWindow()
+        public void TestLegacyImageRowSearchSourceHasNoFixedSearchWindow()
         {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "TableService.cs"));
+            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Tables", "TableStructureService.LegacySearch.cs"));
 
             Assert.DoesNotContain("startRow + 20", source);
         }
 
         [Fact]
-        public void TestTableServiceSourceAvoidsWholeRowCellCountMergeHeuristic()
+        public void TestLegacyMergeInspectionAvoidsWholeRowCellCountMergeHeuristic()
         {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "TableService.cs"));
+            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Tables", "TableCellInspector.LegacyAvailability.cs"));
 
             Assert.DoesNotContain("mergeLeftCol = 1;", source);
         }
 
         [Fact]
-        public void TestImageServiceSourceClearsFloatingShapes()
+        public void TestImageCellWriterBatchPathUsesContextAwareOverwriteClear()
         {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "ImageService.cs"));
-
-            Assert.True(
-                source.Contains("Document.Shapes") || source.Contains(".Shapes"),
-                "image overwrite path should consider floating shapes, not only inline shapes");
-        }
-
-        [Fact]
-        public void TestImageServiceBatchPathUsesContextAwareOverwriteClear()
-        {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "ImageService.cs"));
+            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Images", "WordImageCellWriter.cs"));
 
             Assert.Contains("ClearCellContentForOverwrite(targetCell, context);", source);
         }

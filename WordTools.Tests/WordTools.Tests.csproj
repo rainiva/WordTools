@@ -16,6 +16,10 @@
       <HintPath>$(WINDIR)\assembly\GAC_MSIL\office\15.0.0.0__71e9bce111e9429c\OFFICE.DLL</HintPath>
       <Private>true</Private>
     </Reference>
+    <Reference Include="Microsoft.Vbe.Interop">
+      <HintPath>$(WINDIR)\assembly\GAC_MSIL\Microsoft.Vbe.Interop\15.0.0.0__71e9bce111e9429c\Microsoft.Vbe.Interop.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -55,9 +59,6 @@
     <Compile Include="..\WordTools\Services\Numbering\WordNumberingPlanExecutor.cs" Link="Services\Numbering\WordNumberingPlanExecutor.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingResultNotifier.cs" Link="Services\Numbering\NumberingResultNotifier.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
-    <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
-    <Compile Include="..\WordTools\Services\BatchInsertRiskConfirmationState.cs" Link="Services\BatchInsertRiskConfirmationState.cs" />
-    <Compile Include="..\WordTools\Services\FocusedConfirmationCountdown.cs" Link="Services\FocusedConfirmationCountdown.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableSelectionReader.cs" Link="Services\Tables\TableSelectionReader.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyText.cs" Link="Services\Tables\TableCellInspector.LegacyText.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyAvailability.cs" Link="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
@@ -65,12 +66,9 @@
     <Compile Include="..\WordTools\Services\Tables\TableStructureService.LegacySearch.cs" Link="Services\Tables\TableStructureService.LegacySearch.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableDescriptionWriter.cs" Link="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="..\WordTools\Services\Numbering\TableCellReplacementService.cs" Link="Services\Numbering\TableCellReplacementService.cs" />
-    <Compile Include="..\WordTools\Services\TableNumberingService.cs" Link="Services\TableNumberingService.cs" />
-    <Compile Include="..\WordTools\Services\Numbering\NumberingClearService.cs" Link="Services\Numbering\NumberingClearService.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableColumnShapeService.cs" Link="Services\Tables\TableColumnShapeService.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableRowFormatService.cs" Link="Services\Tables\TableRowFormatService.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableStructureService.cs" Link="Services\Tables\TableStructureService.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.cs" Link="Services\Tables\TableCellInspector.cs" />
+    <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsertRiskConfirmationState.cs" Link="Services\BatchInsertRiskConfirmationState.cs" />
+    <Compile Include="..\WordTools\Services\FocusedConfirmationCountdown.cs" Link="Services\FocusedConfirmationCountdown.cs" />
     <!-- 分作用域设置：模型/解析器/服务/端口为 COM-free，脱离 Word 单测。
          注册表与会话 store 同为 COM-free，真实实现一并链接以验证磁盘契约；
          文档 store 依赖 Word PIA，一并链接仅供编译（其 COM 读写路径由假 store 覆盖投影语义）。 -->
@@ -148,16 +146,30 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRecoverySession.cs" Link="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRiskSummary.cs" Link="Services\BatchInsert\BatchInsertRiskSummary.cs" />
-    <!-- 唯一运行生命周期（V2 Task 10）：会话与它的端口/结论合同都是 COM-free 的，
-         可以脱离 Word 穷举时序；COM 侧适配器（WordBatchInsertRunPorts）刻意不链接进来。
-         实测边界（第 3 轮评审 I-5）：链接两个模式实现还缺 8 个生产类型（含 BatchInsertNormalExecutor /
-         BatchInsertContinuationExecutor 这类真实 COM 写入器），单独链接适配器也还要 4 个 COM 辅助类型，
-         并且 SDK 隐式 using 会让 interop 的 Application 与 WinForms 的同名类型冲突。
-         解除条件：Task 12 拆掉图片 COM 写入耦合、Task 14 解决测试宿主命名空间冲突；在此之前端口/模式
-         的收尾时序由 ArchitectureConvergenceTests 的源码顺序门禁钉住。 -->
+    <!-- Task 12：真实运行端口、两个模式、协调器及 COM 辅助依赖一并链接。
+         呈现合同使用可替换通知/进度能力，不启动 Word；执行装配与宿主行为另行验证。 -->
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunResult.cs" Link="Services\BatchInsert\BatchInsertRunResult.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertModeExecution.cs" Link="Services\BatchInsert\BatchInsertModeExecution.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\IBatchInsertContinuationWriter.cs" Link="Services\BatchInsert\IBatchInsertContinuationWriter.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunSession.cs" Link="Services\BatchInsert\BatchInsertRunSession.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertRunPorts.cs" Link="Services\BatchInsert\WordBatchInsertRunPorts.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNormalModeExecution.cs" Link="Services\BatchInsert\BatchInsertNormalModeExecution.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContinuationModeExecution.cs" Link="Services\BatchInsert\BatchInsertContinuationModeExecution.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunCoordinator.cs" Link="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContinuationExecutor.cs" Link="Services\BatchInsert\BatchInsertContinuationExecutor.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" Link="Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertExecutorHelpers.cs" Link="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTargetResolver.cs" Link="Services\BatchInsert\BatchInsertTargetResolver.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" Link="Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\WordOperationRecoveryContext.cs" Link="Services\Adapters\WordOperationRecoveryContext.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\WordUndoRecordContext.cs" Link="Services\Adapters\WordUndoRecordContext.cs" />
+    <Compile Include="..\WordTools\Services\InsertionResultPresenter.cs" Link="Services\InsertionResultPresenter.cs" />
+    <Compile Include="..\WordTools\Services\TableNumberingService.cs" Link="Services\TableNumberingService.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\NumberingClearService.cs" Link="Services\Numbering\NumberingClearService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableColumnShapeService.cs" Link="Services\Tables\TableColumnShapeService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableRowFormatService.cs" Link="Services\Tables\TableRowFormatService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableStructureService.cs" Link="Services\Tables\TableStructureService.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.cs" Link="Services\Tables\TableCellInspector.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertMemoryManager.cs" Link="Services\BatchInsert\BatchInsertMemoryManager.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertStatusReporter.cs" Link="Services\BatchInsert\BatchInsertStatusReporter.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosAutomationGate.cs" Link="Services\InsertPhotosAutomationGate.cs" />
@@ -177,8 +189,11 @@
     <!-- RibbonAux 快照恢复语义合同：直接链接被测 reader（其路径参数化核心可在隔离测试键下运行）。 -->
     <Compile Include="..\automation\dotnet\RibbonAuxE2E\LoggingRegistryReader.cs" Link="External\RibbonAuxE2E\LoggingRegistryReader.cs" />
     <Compile Include="..\WordTools\Services\Adapters\MessageBoxNotificationService.cs" Link="Services\Adapters\MessageBoxNotificationService.cs" />
-    <Compile Include="..\WordTools\Services\ImageService.cs" Link="Services\ImageService.cs" />
-    <!-- ImageService 在 ImplicitUsings 下会与 System.Range / WinForms.Application 撞名；
+    <Compile Include="..\WordTools\Services\Images\ImageDimensionPolicy.cs" Link="Services\Images\ImageDimensionPolicy.cs" />
+    <Compile Include="..\WordTools\Services\Images\WordImageBatchOperations.cs" Link="Services\Images\WordImageBatchOperations.cs" />
+    <Compile Include="..\WordTools\Services\Images\WordImageCellWriter.cs" Link="Services\Images\WordImageCellWriter.cs" />
+    <Compile Include="..\WordTools\Services\Images\WordImageCellWriter.Ports.cs" Link="Services\Images\WordImageCellWriter.Ports.cs" />
+    <!-- 图片 COM 写入在 ImplicitUsings 下会与 System.Range / WinForms.Application 撞名；
          显式别名等价于 WordTools.csproj（无 ImplicitUsings）下的解析结果。
          GlobalUsings.cs 由 SDK 默认包含，无需再列。 -->
   </ItemGroup>

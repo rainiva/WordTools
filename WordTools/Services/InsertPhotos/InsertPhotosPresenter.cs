@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using WordTools.Services.Settings;
+using WordTools.Services.Images;
 using WordApplication = Microsoft.Office.Interop.Word.Application;
 
 namespace WordTools.Services
@@ -152,7 +153,7 @@ namespace WordTools.Services
                     return;
                 }
 
-                if (!ImageService.ValidateAndConvertHeight(state.ImageHeightText, out float minHeight))
+                if (!ImageDimensionPolicy.ValidateAndConvertHeight(state.ImageHeightText, CultureInfo.CurrentCulture, out float minHeight))
                 {
                     _view.ShowValidationError(
                         "输入的高度无效，请输入大于 0 的数字。",
@@ -209,7 +210,7 @@ namespace WordTools.Services
                 SaveLastFolderUserDefaultSafe(FileService.GetParentFolder(selectedFiles[0]));
 
                 var state = _view.CaptureState();
-                if (!ImageService.ValidateAndConvertHeight(state.ImageHeightText, out float minHeight))
+                if (!ImageDimensionPolicy.ValidateAndConvertHeight(state.ImageHeightText, CultureInfo.CurrentCulture, out float minHeight))
                 {
                     _view.ShowValidationError(
                         "输入的高度无效，请输入大于 0 的数字。",

@@ -171,7 +171,7 @@ namespace WordTools.Tests
             uiInput.NumberPosition = 2;
             uiInput.ImagesPerRow = 4;
             uiInput.ContinueFromCursor = false;
-            uiInput.MinHeight = ImageService.ConvertCMToPoints(4f);
+            uiInput.MinHeight = WordTools.Services.Images.ImageDimensionPolicy.ConvertCMToPoints(4f);
             var uiRequest = new InsertPhotosRequestFactory().Create(uiInput);
 
             Assert.Equal(uiRequest.Mode, automationRequest.Mode);

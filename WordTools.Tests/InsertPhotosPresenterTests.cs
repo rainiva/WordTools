@@ -327,7 +327,7 @@ namespace WordTools.Tests
             Assert.Equal(InsertPhotosRequestMode.Folder, request.Mode);
             Assert.Equal(ExistingFolder, request.FolderPath);
             Assert.Null(request.SelectedFiles);
-            Assert.Equal(ImageService.ConvertCMToPoints(2f), request.MinHeight);
+            Assert.Equal(WordTools.Services.Images.ImageDimensionPolicy.ConvertCMToPoints(2f), request.MinHeight);
             Assert.True(request.UseFileNameAsDescription);
             Assert.True(request.RemoveFilenameNumberPrefix);
             Assert.True(request.NeedAutoNumbering);

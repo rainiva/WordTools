@@ -8,12 +8,12 @@ namespace WordTools.Services.BatchInsert
     /// <summary>
     /// 普通批量插图的模式实现（V2 Task 10）。
     ///
-    /// 时序不属于本类：进入/退出、执行、呈现各被会话调用恰好一次。本类只回答「普通模式在这一步做什么」：
-    /// 高性能模式、编号撤销会话、行供给式执行器，以及历史上属于普通模式的结果呈现文案、顺序与总表停表点。
+    /// 保留普通模式的高性能与编号撤销会话、行供给、呈现文案及停表时点。
     /// </summary>
     internal sealed class BatchInsertNormalModeExecution : IBatchInsertModeExecution
     {
         private readonly WordBatchInsertRunPorts _ports;
+        private readonly Func<IBatchInsertNormalPlanActions> _actionsFactory;
 
         private BatchInsertContext _context;
         private NumberingUndoSession _numberingUndoSession;
@@ -25,14 +25,14 @@ namespace WordTools.Services.BatchInsert
         private int _statusBarUpdateInterval = 1;
         private int _startNumber = 1;
 
-        internal BatchInsertNormalModeExecution(WordBatchInsertRunPorts ports)
+        internal BatchInsertNormalModeExecution(WordBatchInsertRunPorts ports, Func<IBatchInsertNormalPlanActions> actionsFactory = null)
         {
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
+            _actionsFactory = actionsFactory;
         }
 
         public BatchInsertCancellationPolicy CancellationPolicy => BatchInsertCancellationPolicy.PreserveCompleted;
 
-        /// <summary>历史差异（各自保留）：普通模式把风险否决原因写进基准日志。</summary>
         public bool ReportsRejectionReasonInBenchmark => true;
 
         public string NewRowShape => _context?.NewRowShape ?? BatchInsertNewRowShape.NotNeeded;
@@ -100,7 +100,7 @@ namespace WordTools.Services.BatchInsert
             _context = BuildContext(run, prepared);
 
             var executor = new BatchInsertNormalExecutor(
-                new WordBatchInsertNormalPlanActions(_ports.App, _ports.Progress, _ports.Escape));
+                _actionsFactory != null ? _actionsFactory() : new WordBatchInsertNormalPlanActions(_ports.App, _ports.Progress, _ports.Escape));
 
             // 计划必然包含至少一张图片写入，因此在执行前就声明「写入已开始」，
             // 否则失败时只会结束记录而不会整次撤销。

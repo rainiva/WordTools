@@ -42,7 +42,7 @@ namespace WordTools.Services
             var minHeight = -1f;
             if (preset.MinHeightCm.HasValue && preset.MinHeightCm.Value > 0)
             {
-                minHeight = ImageService.ConvertCMToPoints(preset.MinHeightCm.Value);
+                minHeight = WordTools.Services.Images.ImageDimensionPolicy.ConvertCMToPoints(preset.MinHeightCm.Value);
             }
 
             return new InsertPhotosInput

@@ -84,7 +84,6 @@ namespace WordTools.Tests.Architecture
         // 两模式共用的执行上下文组装（第 3 轮评审 I-2）唯一的归属点。
         private const string CanonicalBatchInsertContextAssembly = "Services/BatchInsert/BatchInsertExecutorHelpers.cs";
         private const int TableServiceLineCeiling = 242;
-        private const int ImageServiceLineCeiling = 820;
 
         [Fact]
         public void Production_sources_are_loaded_from_csproj_compile_items()
@@ -146,7 +145,6 @@ namespace WordTools.Tests.Architecture
                 .ToList();
             Assert.True(offenders.Count <= NonAdapterServicesFormsDepCeiling,
                 $"非适配器 Service 对 WordTools.Forms 的依赖从 {offenders.Count} 增长，超过冻结上限 {NonAdapterServicesFormsDepCeiling}（REQ-001）。[{string.Join(", ", offenders)}]");
-            // 只降计数不钉身份会放过「等价替换」：一处解除 + 另一处新增仍是 1。
             Assert.Empty(offenders);
         }
 
@@ -234,7 +232,6 @@ namespace WordTools.Tests.Architecture
         [InlineData("Services/BatchInsert/BatchInsertRunResult.cs", BatchInsertRunResultLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertExecutorHelpers.cs", BatchInsertExecutorHelpersLineCeiling)]
         [InlineData("Services/TableService.cs", TableServiceLineCeiling)]
-        [InlineData("Services/ImageService.cs", ImageServiceLineCeiling)]
         public void God_module_line_count_does_not_exceed_frozen_ceiling(string relativePath, int ceiling)
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
@@ -501,7 +498,7 @@ namespace WordTools.Tests.Architecture
         /// <summary>
         /// V2 Task 10 第 5 轮评审 C-1 的模式侧配套：上下文组装与执行器构造必须早于「写入已开始」的声明，
         /// 并且只能在执行器 try 之外——否则组装期失败会被审计记成「已尝试写入」，或被执行期分类器改判。
-        /// 模式实现不在无界面测试的编译输入内（第 3 轮 I-5），只能以源码门禁钉住。
+        /// Task 12 已链接真实模式；装配失败及进度时点另有行为测试，此处保留静态所有权约束。
         /// </summary>
         [Theory]
         [InlineData(
@@ -726,6 +723,145 @@ namespace WordTools.Tests.Architecture
             Assert.DoesNotContain("Services/Numbering/NumberingRefreshPipeline.cs",
                 ArchitectureSourceInventory.ListCsprojCompileItems());
             Assert.Empty(inventory.FilesContaining("NumberingRefreshPipeline"));
+        }
+
+        [Fact]
+        public void Table_service_is_a_compatibility_facade_with_no_production_callers()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            var facade = inventory.Single("Services/TableService.cs");
+            Assert.True(facade.LineCount <= 250, $"TableService has {facade.LineCount} lines");
+            Assert.DoesNotMatch(@"\b(if|for|foreach|while|try|catch)\s*\(", facade.Text);
+            Assert.All(inventory.Files.Where(f => f != facade), f =>
+                Assert.DoesNotMatch(@"\bTableService\s*\.", f.Text));
+        }
+
+        [Fact]
+        public void Image_dimension_policy_owns_conversion_and_has_no_word_or_ambient_culture_dependency()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            var policy = inventory.Single("Services/Images/ImageDimensionPolicy.cs");
+            Assert.DoesNotContain("Microsoft.Office", policy.Text);
+            Assert.DoesNotContain("CurrentCulture", policy.Text);
+            Assert.DoesNotContain("System.IO", policy.Text);
+            Assert.DoesNotContain("System.Windows.Forms", policy.Text);
+            var writer = inventory.Single("Services/Images/WordImageCellWriter.cs");
+            Assert.DoesNotContain("CM_TO_POINTS", writer.Text);
+            Assert.DoesNotContain("float.TryParse", writer.Text);
+            Assert.DoesNotContain("ImageService.", inventory.Single("Services/InsertPhotos/InsertPhotosPresenter.cs").Text);
+            Assert.DoesNotContain("ImageService.", inventory.Single("Services/InsertPhotosAutomationRequestBuilder.cs").Text);
+        }
+
+        [Fact]
+        public void Legacy_image_batch_operations_have_a_single_owner()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            var owner = inventory.Single("Services/Images/WordImageBatchOperations.cs");
+            Assert.Contains("IImageRowBatchHost", owner.Text);
+            var writer = inventory.Single("Services/Images/WordImageCellWriter.cs");
+            Assert.DoesNotContain(".Rows.Add(", writer.Text);
+            Assert.DoesNotContain("InsertRowsBelow(", writer.Text);
+            Assert.DoesNotContain("MAX_PREALLOCATE_ROWS", writer.Text);
+            Assert.All(inventory.Files, f =>
+                Assert.DoesNotMatch(@"\bImageService\s*\.\s*(BatchResizeImages|BatchAddRows|PreAllocateRows)\s*\(", f.Text));
+        }
+
+        [Fact]
+        public void Legacy_image_service_is_deleted_and_callers_use_the_writer_port()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            Assert.DoesNotContain(inventory.Files, f => f.ProjectRelativePath == "Services/ImageService.cs");
+            Assert.DoesNotContain("Services/ImageService.cs", ArchitectureSourceInventory.ListCsprojCompileItems());
+            Assert.Empty(inventory.FilesContaining("ImageService."));
+            foreach (var path in new[] { "Services/BatchInsert/WordBatchInsertNormalPlanActions.cs", "Services/BatchInsert/BatchInsertContinuationExecutor.cs" })
+            {
+                var caller = inventory.Single(path);
+                Assert.Contains("private readonly IWordImageCellWriter _imageWriter;", caller.Text);
+                Assert.Contains("_imageWriter.InsertImageFast(", caller.Text);
+            }
+            var ports = inventory.Single("Services/Images/WordImageCellWriter.Ports.cs");
+            Assert.Contains("AddPicture(FileName: path, LinkToFile: false, SaveWithDocument: true)", ports.Text);
+            Assert.All(inventory.Files.Where(f => f != ports), f =>
+                Assert.DoesNotMatch(@"\.AddPicture\s*\([^)]*FileName\s*:", f.Text));
+        }
+
+        [Fact]
+        public void Legacy_inspection_is_read_only_and_row_provisioning_has_a_structure_owner()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            var inspector = inventory.Single("Services/Tables/TableCellInspector.LegacyAvailability.cs");
+            Assert.DoesNotContain("EnsureRowExists", inspector.Text);
+            Assert.DoesNotMatch(@"\.Text\s*=", inspector.Text);
+            Assert.DoesNotMatch(@"\.(Delete|Merge|Split|Unlink)\s*\(", inspector.Text);
+            Assert.DoesNotMatch(@"\.(Rows|Columns|Fields|InlineShapes|Shapes|ContentControls)\s*\.\s*Add\s*\(", inspector.Text);
+            var structure = inventory.Single("Services/Tables/TableStructureService.LegacySearch.cs");
+            Assert.Contains("EnsureRowExists(tbl, row, imagesPerRow);", structure.Text);
+            Assert.Contains("TableCellInspector.GetCellAvailability", structure.Text);
+            Assert.DoesNotMatch(@"\.Text\s*=", structure.Text);
+            var facade = inventory.Single("Services/TableService.cs");
+            Assert.All(inventory.Files.Where(f => f != structure && f != facade), f =>
+                Assert.DoesNotMatch(@"\bTableStructureService\s*\.\s*(GetProvisioned\w+|FindNextSuitable\w+)\s*\(", f.Text));
+        }
+
+        [Fact]
+        public void Table_cell_replacement_is_owned_by_numbering()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            Assert.Empty(inventory.FilesContaining("TableService.PrepareCellForReplacement("));
+            var owner = inventory.Single("Services/Numbering/TableCellReplacementService.cs");
+            Assert.Contains("private static bool ClearNumberingContent(Cell cell)", owner.Text);
+            Assert.DoesNotContain("ClearNumberingContent", inventory.Single("Services/TableService.cs").Text);
+            Assert.All(inventory.Files.Where(f => f != owner), f =>
+                Assert.DoesNotContain("bool ClearNumberingContent(", f.Text));
+        }
+
+        [Fact]
+        public void Table_structure_and_description_writes_have_focused_owners()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            Assert.Empty(inventory.FilesContaining("TableService.SetTableFixedColumnWidth("));
+            Assert.Empty(inventory.FilesContaining("TableService.IsTableFixedColumnWidth("));
+            Assert.Empty(inventory.FilesContaining("TableService.CreateTitleRow("));
+            Assert.Empty(inventory.FilesContaining("TableService.FillEmptyCellsWithNA("));
+            Assert.Empty(inventory.FilesContaining("TableService.CleanCellText("));
+            var facade = inventory.Single("Services/TableService.cs");
+            Assert.DoesNotContain("tbl.Rows.Add(", facade.Text);
+            Assert.DoesNotContain(".Merge(", facade.Text);
+            Assert.DoesNotContain(".Range.Text =", facade.Text);
+            Assert.DoesNotContain(".AllowAutoFit =", facade.Text);
+            var writer = inventory.Single("Services/Tables/TableDescriptionWriter.cs");
+            Assert.DoesNotContain(".Merge(", writer.Text);
+            Assert.DoesNotContain(".Rows.Add(", writer.Text);
+            Assert.DoesNotContain(".Columns.Add(", writer.Text);
+            Assert.DoesNotContain(".Columns.Delete(", writer.Text);
+            var structure = inventory.Single("Services/Tables/TableStructureService.Legacy.cs");
+            Assert.DoesNotContain(".Range.Text =", structure.Text);
+            Assert.DoesNotContain(".Columns.Add(", structure.Text);
+            Assert.DoesNotContain(".Columns.Delete(", structure.Text);
+        }
+
+        [Fact]
+        public void Table_selection_queries_are_owned_by_the_reader()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            Assert.Empty(inventory.FilesContaining("TableService.IsSelectionInTable("));
+            Assert.Empty(inventory.FilesContaining("TableService.IsSelectionInFirstColumn("));
+            Assert.Empty(inventory.FilesContaining("TableService.GetCurrentTable("));
+            var facade = inventory.Single("Services/TableService.cs");
+            Assert.Contains("=> TableSelectionReader.IsSelectionInTable(selection);", facade.Text);
+            Assert.Contains("=> TableSelectionReader.IsSelectionInFirstColumn(selection);", facade.Text);
+            Assert.Contains("=> TableSelectionReader.GetCurrentTable(selection);", facade.Text);
+        }
+
+        [Fact]
+        public void Insert_photos_form_delegates_lifecycle_decisions_and_automation_projection()
+        {
+            var inventory = ArchitectureSourceInventory.LoadProduction();
+            var form = inventory.Files.Single(f => f.ProjectRelativePath == "Forms/InsertPhotosForm.cs");
+            Assert.DoesNotContain("SaveImagesPerRowSession", form.Text);
+            Assert.DoesNotContain("ApplyNativeNumberingConstraints", form.Text);
+            Assert.DoesNotContain("[\"folder_path\"]", form.Text);
+            Assert.DoesNotContain("EscapeJsonValue", form.Text);
         }
 
         [Fact]

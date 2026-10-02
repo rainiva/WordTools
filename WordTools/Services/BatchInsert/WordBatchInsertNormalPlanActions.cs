@@ -5,6 +5,7 @@ using WordTools.Services.Abstractions;
 using WordTools.Services.BatchInsert;
 using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Tables;
+using WordTools.Services.Images;
 
 namespace WordTools.Services
 {
@@ -26,6 +27,7 @@ namespace WordTools.Services
         private readonly EscapeKeyMonitor _escapeMonitor;
         private readonly BatchInsertMemoryManager _memoryManager;
         private readonly BatchInsertStatusReporter _statusReporter;
+        private readonly IWordImageCellWriter _imageWriter;
 
         private int _statusBarUpdateInterval = 1;
         private int _memoryCleanInterval = 50;
@@ -37,11 +39,13 @@ namespace WordTools.Services
         internal WordBatchInsertNormalPlanActions(
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
-            EscapeKeyMonitor escapeMonitor)
+            EscapeKeyMonitor escapeMonitor,
+            IWordImageCellWriter imageWriter = null)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _escapeMonitor = escapeMonitor ?? throw new ArgumentNullException(nameof(escapeMonitor));
+            _imageWriter = imageWriter ?? WordImageCellWriter.Instance;
             _memoryManager = new BatchInsertMemoryManager(_appContext);
             _statusReporter = new BatchInsertStatusReporter(_progressReporter);
         }
@@ -383,7 +387,7 @@ namespace WordTools.Services
                 string insertError = null;
                 try
                 {
-                    inserted = ImageService.InsertImageFast(
+                    inserted = _imageWriter.InsertImageFast(
                         table.Cell(placement.RowIndex, placement.ColumnIndex),
                         placement.FilePath,
                         out insertError,

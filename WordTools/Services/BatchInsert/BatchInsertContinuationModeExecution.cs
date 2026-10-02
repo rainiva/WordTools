@@ -6,28 +6,28 @@ namespace WordTools.Services.BatchInsert
     /// <summary>
     /// 接续批量插图的模式实现（V2 Task 10）。
     ///
-    /// 与普通模式共用同一条运行生命周期，本类只回答「接续模式在这一步做什么」：
-    /// 取消即整次回滚、纯计划坐标写入、失败一律致命，以及历史上属于接续的呈现文案与顺序。
+    /// 接续取消与失败均整次回滚，按计划坐标写入并保留接续呈现顺序。
     /// 接续不进入高性能模式、不建编号撤销会话、也从不填充分段耗时（计时字段保持历史口径）。
     /// </summary>
     internal sealed class BatchInsertContinuationModeExecution : IBatchInsertModeExecution
     {
         private readonly WordBatchInsertRunPorts _ports;
+        private readonly Func<IBatchInsertContinuationWriter> _executorFactory;
 
         private BatchInsertPreparedRun _prepared;
         private BatchInsertContext _context;
-        private BatchInsertContinuationExecutor _executor;
+        private IBatchInsertContinuationWriter _executor;
         private int _startNumber = 1;
 
-        internal BatchInsertContinuationModeExecution(WordBatchInsertRunPorts ports)
+        internal BatchInsertContinuationModeExecution(WordBatchInsertRunPorts ports, Func<IBatchInsertContinuationWriter> executorFactory = null)
         {
             _ports = ports ?? throw new ArgumentNullException(nameof(ports));
+            _executorFactory = executorFactory;
         }
 
         /// <summary>接续模式没有「保留已完成项」这一档：取消同样整次回滚。</summary>
         public BatchInsertCancellationPolicy CancellationPolicy => BatchInsertCancellationPolicy.RollbackEntireOperation;
 
-        /// <summary>历史差异（各自保留）：接续模式不把风险否决原因写进基准日志。</summary>
         public bool ReportsRejectionReasonInBenchmark => false;
 
         public string NewRowShape => _context?.NewRowShape ?? BatchInsertNewRowShape.NotNeeded;
@@ -60,7 +60,7 @@ namespace WordTools.Services.BatchInsert
                 new NumberingOperationResult(),
                 _startNumber);
 
-            _executor = new BatchInsertContinuationExecutor(_ports.App, _ports.Progress, _ports.Escape);
+            _executor = _executorFactory != null ? _executorFactory() : new BatchInsertContinuationExecutor(_ports.App, _ports.Progress, _ports.Escape);
         }
 
         public void ExitRunScope(BatchInsertRunResult run)

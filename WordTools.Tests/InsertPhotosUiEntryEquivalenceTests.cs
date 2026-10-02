@@ -71,7 +71,7 @@ namespace WordTools.Tests
                 Assert.Equal(useNativeNumbering, entry.UseNativeNumbering);
                 Assert.True(entry.NeedAutoNumbering);
                 Assert.Equal(imagesPerRow, entry.ImagesPerRow);
-                Assert.Equal(ImageService.ConvertCMToPoints(2f), entry.MinHeight);
+                Assert.Equal(WordTools.Services.Images.ImageDimensionPolicy.ConvertCMToPoints(2f), entry.MinHeight);
                 Assert.Equal(descriptionChoice == 0, entry.NeedDescription);
                 Assert.Equal(descriptionChoice == 1, entry.UseFileNameAsDescription);
                 Assert.Equal(descriptionChoice == 2, entry.UseFolderNameAsDescription);

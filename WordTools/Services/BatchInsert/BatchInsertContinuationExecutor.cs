@@ -7,6 +7,7 @@ using WordTools.Services.Abstractions;
 using WordTools.Services.BatchInsert;
 using WordTools.Services.BatchInsert.Planning;
 using WordTools.Services.Numbering;
+using WordTools.Services.Images;
 using WordTools.Services.Tables;
 
 namespace WordTools.Services
@@ -21,23 +22,29 @@ namespace WordTools.Services
     /// → 清理计划内的纯 N/A 目标格 → 写入图片 → 写描述 → 写编号 → 复核下游指纹。
     /// 任一步失败即返回失败，由调用方的恢复会话整次回滚。
     /// </summary>
-    internal sealed class BatchInsertContinuationExecutor
+    internal sealed class BatchInsertContinuationExecutor : IBatchInsertContinuationWriter
     {
         private readonly IWordApplicationContext _appContext;
         private readonly IProgressReporter _progressReporter;
         private readonly EscapeKeyMonitor _escapeMonitor;
         private readonly BatchInsertStatusReporter _statusReporter;
+        private readonly IWordImageCellWriter _imageWriter;
 
         internal BatchInsertContinuationExecutor(
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
-            EscapeKeyMonitor escapeMonitor)
+            EscapeKeyMonitor escapeMonitor,
+            IWordImageCellWriter imageWriter = null)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
             _progressReporter = progressReporter;
             _escapeMonitor = escapeMonitor ?? throw new ArgumentNullException(nameof(escapeMonitor));
+            _imageWriter = imageWriter ?? WordImageCellWriter.Instance;
             _statusReporter = new BatchInsertStatusReporter(progressReporter);
         }
+
+        bool IBatchInsertContinuationWriter.Execute(BatchInsertContext context, BatchInsertPlan plan, out string error)
+            => Execute(context, plan, out error);
 
         internal bool Execute(BatchInsertContext context, BatchInsertPlan plan, out string error)
         {
@@ -151,7 +158,7 @@ namespace WordTools.Services
                 _appContext.DoEvents();
 
                 string insertError;
-                bool inserted = ImageService.InsertImageFast(
+                bool inserted = _imageWriter.InsertImageFast(
                     table.Cell(placement.RowIndex, placement.ColumnIndex),
                     placement.FilePath,
                     out insertError,
