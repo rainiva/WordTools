@@ -28,7 +28,7 @@ Task12 图片迁移已提交 `e7a69a5`；暂存树独立 Release 构建成功，
 
 | 验收项 | 权威 / 写入者 | 当前证据 | 当前状态 |
 | --- | --- | --- | --- |
-| 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 9 项真实 Word 保存重开检查、12 项隔离 HKCU 测试通过；不可写介质的 UI 提示待验 | 部分真实验收通过 |
+| 设置往返、空高度、缺失回退、会话重启及写失败 | 设置 resolver / 唯一 settings store | 新候选 9 项真实设置往返、真实只读 HKCU/Word 文档的失败提示通过；两次完整默认 932/0/16 | Word x64 设置范围 ACCEPTED |
 | Ribbon、自动化与窗体三入口等价 | InsertPhotosRequestFactory / 插图执行器 | 三入口四图实际结果与编号呈现相同；请求审计、错误映射及保存等价待验；首次 Ribbon 调用拒绝保留 | 部分真实验收通过 |
 | 编号刷新、合并单元格、取消与失败恢复 | NumberingRefreshPlan / WordNumberingPlanExecutor | 六项原矩阵及六项特征集通过；七个变体逐格保存重开通过；取消/恢复保存边界仍待验 | 部分真实验收通过 |
 | 图片 COM 写入与尺寸行为 | ImageDimensionPolicy / WordImageCellWriter | 策略及写入合同、18 项真实 Word 批插矩阵、AC-B03 保存重开通过 | 部分真实验收通过 |
@@ -166,3 +166,42 @@ SEQ 包含两个光标变体，共 **6 场景 / 7 变体**。
 对应纯期望层及进程清理合同 **43/0/0**，证据 `entry-numbering-pure.xml`。
 两个含中文的 E2E 源文件经严格 UTF-8 字节解码及 Git 原始 blob 比对：
 BOM 状态保持，全部非 ASCII 字符序列未变；证据 `source-encoding.json`。
+
+## Task15 只读文档修正与当前候选
+
+真实只读文档探针发现：Word 允许在只读文档内存对象上修改自定义属性，
+原设置存储因此返回成功并计入 DocumentWrites=1，不能证明对原文件持久化。
+修正前回执 `settings-write-failure-ui-before-fix.json` 保留该事实。
+提交 `6620d20` 在唯一文档写入者中先检查 `Document.ReadOnly`，
+只读或只读状态读取失败均沿现有 SettingsWriteException 通道反馈，禁止访问属性后伪成功。
+两条回归实际 RED（2 失败）→ GREEN，设置相关定向 16/0/0。
+当前完整默认 xUnit 连续两次均为 **932/0/16，共 948**。
+证据 `readonly-document-red.trx`、`readonly-document-green.trx`、`readonly-full-first.trx`、`readonly-full-second.trx`。
+
+**当前产品候选已更新**：同一隔离目录中的新 Release DLL 对应上述只读修正，
+SHA256 `2151178B37A4E5B24EADC42403C2F9178DBF45E7131B7ECFADD4F54F5EF90D1F`。
+此前 `1D8DF99D...` 的旧 DLL 原字节保存在 `%TEMP%/wordtools-e7a69a5-acceptance.dll`。
+本报告前面按旧哈希记录的安装、编号及三入口证据是历史候选证据，
+没有自动扩大为新候选的完整真实签收。
+
+新候选已通过实际只读 HKCU 句柄、实际只读 Word 文档的窗体点击：
+使用生产 store、service、form 及默认 MessageBox，真正显示“保存失败”，
+分别指出 LastImageHeightCM、ReadOnly；拒绝的作用域写入计数为 0，
+另一作用域的成功写入保留原有部分成功语义。文档失败没有注入假异常。
+临时文档及隔离测试键均已清理；证据 `settings-write-failure-ui.json`、`SettingsFailureUiProbe.cs`。
+同一新候选再跑设置正常保存重开 **9/9**、离线请求构造 **41/41**；
+证据 `real-settings.json`、`request-builders-readonly-candidate.json`。
+Task15 设置往返条目在 Word x64 的上述范围内通过，整体治理仍 IN_PROGRESS。
+
+提交 `c716f1f` 为批插 E2E 增加显式最终状态保存重开，发生在恢复及单次 Undo 之后，
+与原先的 Undo 前保存钩子分开。新候选 AC-B03、AC-B06、AC-CONT-CANCEL、
+AC-CONT-DESC-DEFAULT-ROLLBACK **4/4** 通过，保存后只读重开的现有语义快照哈希一致，
+原有批插期望层亦通过。分别证明单次撤销后的状态、普通取消保留已完成图片、
+接续取消回滚及描述写失败回滚的持久化。随机临时文件已清理。
+证据 `recovery-final-state-reopen.json`、`recovery-reopen-evaluation.json`、`evaluate-recovery-reopen.py`。
+设置脚本退出时 Word 曾仍在退出，随后矩阵预检拒绝启动；
+确认进程消失后才执行矩阵，保留 `recovery-reopen-preflight-word-exiting.json`。
+这些批插恢复证据不替代编号特有取消/恢复或物理 Esc，完整三入口审计与保存等价仍待验。
+
+本轮严格 UTF-8/BOM 核验及原始 Git blob 对比通过；仅文档写入者新增了明确记录的中文提示，
+原有非 ASCII 字符序列保持。证据 `source-encoding.json`、`verify-source-encoding.py`。
