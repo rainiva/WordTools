@@ -79,6 +79,36 @@ namespace WordTools.Services
             SaveLastFolderUserDefaultSafe(picked);
         }
 
+        internal void SaveImagesPerRow(int imagesPerRow)
+        {
+            try
+            {
+                _settings.SaveImagesPerRowSession(imagesPerRow);
+            }
+            catch (Exception ex)
+            {
+                _view.ShowSaveFailure("会话布局写入失败: " + ex.Message);
+            }
+        }
+
+        internal static InsertPhotosNumberingUiState ProjectNumberingState(InsertPhotosFormState state)
+        {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+
+            var numbering = state.ToNumberingUiState();
+            numbering.AutoNumberingEnabled = state.DescriptionSource != InsertPhotosDescriptionSource.None;
+            numbering.AutoNumbering = numbering.AutoNumberingEnabled && state.AutoNumbering;
+            numbering.UseNativeNumbering = numbering.AutoNumbering && state.UseNativeNumbering;
+            numbering.ApplyNativeNumberingConstraints();
+            return numbering;
+        }
+
+        internal System.Collections.Generic.Dictionary<string, object> CaptureAutomationPeekSnapshot()
+            => _view.CaptureState().ToAutomationPeekSnapshot();
+
+        internal string BuildAutomationStateJson()
+            => _view.CaptureState().ToAutomationStateJson();
+
         /// <summary>
         /// 「插入文件夹」入口。校验顺序与拒绝原因都是产品判据，不与「选择文件」入口互换：
         /// 目录范围与接续两条在文件夹入口特有，且必须在扫描之前拒绝。

@@ -61,6 +61,129 @@ namespace WordTools.Tests
                 _view, new InsertPhotosSettingsService(_user, _document, _session), null);
         }
 
+        [Theory]
+        [InlineData(false, false, false, false, false, false, 2)]
+        [InlineData(false, false, true, false, false, false, 2)]
+        [InlineData(false, true, false, false, false, false, 2)]
+        [InlineData(false, true, true, false, false, false, 2)]
+        [InlineData(true, false, false, false, false, false, 2)]
+        [InlineData(true, false, true, false, false, false, 2)]
+        [InlineData(true, true, false, true, false, true, 2)]
+        [InlineData(true, true, true, true, true, false, 1)]
+        public void Numbering_projection_preserves_the_description_and_native_constraints(
+            bool hasDescription, bool autoNumbering, bool nativeNumbering,
+            bool expectedAuto, bool expectedNative, bool expectedAfterEnabled, int expectedPosition)
+        {
+            var state = new InsertPhotosFormState
+            {
+                DescriptionSource = hasDescription
+                    ? InsertPhotosDescriptionSource.Manual : InsertPhotosDescriptionSource.None,
+                AutoNumbering = autoNumbering,
+                UseNativeNumbering = nativeNumbering,
+                NumberPosition = 2,
+                NumberAlignment = 2,
+            };
+
+            var result = InsertPhotosPresenter.ProjectNumberingState(state);
+
+            Assert.Equal(hasDescription, result.AutoNumberingEnabled);
+            Assert.Equal(expectedAuto, result.AutoNumbering);
+            Assert.Equal(expectedNative, result.UseNativeNumbering);
+            Assert.Equal(expectedAuto, result.NativeNumberingEnabled);
+            Assert.Equal(expectedAuto, result.NumberAlignmentEnabled);
+            Assert.Equal(expectedAfterEnabled, result.NumberAfterDescEnabled);
+            Assert.Equal(expectedPosition, result.NumberPosition);
+            Assert.Equal(2, state.NumberPosition);
+            Assert.Equal(nativeNumbering, state.UseNativeNumbering);
+        }
+
+        [Fact]
+        public void Images_per_row_changes_write_only_the_session()
+        {
+            CreatePresenter().SaveImagesPerRow(4);
+
+            Assert.Equal(4, _session.LastSaved.ImagesPerRow);
+            Assert.Equal(0, _user.SaveCount);
+            Assert.Equal(0, _document.SaveCount);
+            Assert.Empty(_view.SaveFailures);
+            Assert.Empty(_view.Requests);
+        }
+
+        [Fact]
+        public void Images_per_row_write_failure_reaches_the_view_without_escaping()
+        {
+            _session.SaveFailure = new IOException("session denied");
+
+            var error = Record.Exception(() => CreatePresenter().SaveImagesPerRow(4));
+
+            Assert.Null(error);
+            Assert.Contains("session denied", Assert.Single(_view.SaveFailures));
+            Assert.Null(_session.LastSaved);
+            Assert.Empty(_view.Requests);
+        }
+
+        [Fact]
+        public void Automation_peek_projects_the_current_view_without_saving_or_rendering()
+        {
+            _view.State = new InsertPhotosFormState
+            {
+                FolderPath = " C:\\images ",
+                ImageHeightText = " 3 ",
+                DescriptionSource = InsertPhotosDescriptionSource.FolderName,
+                IncludeRootImages = false,
+                IncludeSubFolderImages = true,
+                AutoNumbering = true,
+                UseNativeNumbering = true,
+                NumberAlignment = 1,
+                NumberPosition = 2,
+                ImagesPerRow = 4,
+                ContinueFromCursor = true,
+            };
+            var expected = new Dictionary<string, object>
+            {
+                ["folder_path"] = "C:\\images",
+                ["image_height_cm"] = "3",
+                ["need_description"] = false,
+                ["use_filename_as_description"] = false,
+                ["use_folder_name_as_description"] = true,
+                ["include_root_images"] = false,
+                ["include_subfolder_images"] = true,
+                ["auto_numbering"] = true,
+                ["number_alignment_center"] = false,
+                ["number_after_description"] = true,
+                ["images_per_row"] = 4,
+                ["continue_from_cursor"] = true,
+            };
+
+            var actual = CreatePresenter().CaptureAutomationPeekSnapshot();
+
+            Assert.Equal(expected.Count, actual.Count);
+            foreach (var entry in expected)
+            {
+                Assert.Equal(entry.Value, actual[entry.Key]);
+            }
+            Assert.Empty(_view.Rendered);
+            Assert.Empty(_view.Requests);
+            Assert.Equal(0, _user.SaveCount);
+            Assert.Null(_session.LastSaved);
+            Assert.Equal(2, _view.State.NumberPosition);
+        }
+
+        [Fact]
+        public void Automation_state_json_preserves_the_existing_string_and_boolean_contract()
+        {
+            _view.State.FolderPath = "C:\\images\\\"quoted\"";
+            _view.State.ImagesPerRow = 4;
+
+            var json = CreatePresenter().BuildAutomationStateJson();
+
+            Assert.Contains("\"folder_path\":\"C:\\\\images\\\\\\\"quoted\\\"\"", json);
+            Assert.Contains("\"images_per_row\":\"4\"", json);
+            Assert.Contains("\"auto_numbering\":false", json);
+            Assert.Empty(_view.Rendered);
+            Assert.Null(_session.LastSaved);
+        }
+
         [Fact]
         public void Initialize_projects_settings_snapshot_onto_the_view_port()
         {

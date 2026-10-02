@@ -107,51 +107,10 @@ namespace WordTools.Forms
         }
 
         internal System.Collections.Generic.Dictionary<string, object> CaptureAutomationPeekSnapshot()
-        {
-            // 与提交校验读同一份状态：自动化 peek 与真实入口不会再各读一遍控件而漂移。
-            var state = CaptureState();
-            return new System.Collections.Generic.Dictionary<string, object>
-            {
-                ["folder_path"] = state.FolderPath.Trim(),
-                ["image_height_cm"] = state.ImageHeightText.Trim(),
-                ["need_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.Manual,
-                ["use_filename_as_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.Filename,
-                ["use_folder_name_as_description"] = state.DescriptionSource == InsertPhotosDescriptionSource.FolderName,
-                ["include_root_images"] = state.IncludeRootImages,
-                ["include_subfolder_images"] = state.IncludeSubFolderImages,
-                ["auto_numbering"] = state.AutoNumbering,
-                ["number_alignment_center"] = state.NumberAlignment == 2,
-                ["number_after_description"] = state.NumberPosition == 2,
-                ["images_per_row"] = state.ImagesPerRow,
-                ["continue_from_cursor"] = state.ContinueFromCursor,
-            };
-        }
+            => _presenter.CaptureAutomationPeekSnapshot();
 
         internal string BuildAutomationStateJson()
-        {
-            var snapshot = CaptureAutomationPeekSnapshot();
-            var parts = new System.Collections.Generic.List<string>();
-            foreach (var entry in snapshot)
-            {
-                if (entry.Value is bool boolValue)
-                {
-                    parts.Add("\"" + entry.Key + "\":" + (boolValue ? "true" : "false"));
-                }
-                else
-                {
-                    parts.Add("\"" + entry.Key + "\":\"" + EscapeJsonValue(Convert.ToString(entry.Value)) + "\"");
-                }
-            }
-
-            return "{" + string.Join(",", parts) + "}";
-        }
-
-        private static string EscapeJsonValue(string value)
-        {
-            return (value ?? string.Empty)
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"");
-        }
+            => _presenter.BuildAutomationStateJson();
 
         private void InitializeComponent()
         {
@@ -547,14 +506,7 @@ namespace WordTools.Forms
 
         private void ImagesPerRow_ValueChanged(object sender, EventArgs e)
         {
-            try
-            {
-                _settings.SaveImagesPerRowSession((int)numImagesPerRow.Value);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[InsertPhotosForm] SaveImagesPerRow error: {ex.Message}");
-            }
+            _presenter.SaveImagesPerRow((int)numImagesPerRow.Value);
         }
 
         private void ContinueFromCursor_CheckedChanged(object sender, EventArgs e)
@@ -902,7 +854,7 @@ namespace WordTools.Forms
         #region View port
 
         /// <summary>
-        /// 唯一的控件读取点：校验、设置保存与请求构造的状态一律由 presenter 经端口向这里取，窗体只剩自动化 peek 直接调用。
+        /// 唯一的控件读取点：校验、设置保存、请求构造与自动化 peek 经端口读取同一份状态。
         /// 历史问题正是同一个 handler 逐字复制两段控件读取，只改一侧时不会同步。
         /// </summary>
         private InsertPhotosFormState CaptureState()
@@ -1105,59 +1057,24 @@ namespace WordTools.Forms
             UpdateAutoNumberingState();
         }
 
-        private InsertPhotosNumberingUiState BuildNumberingUiState()
-        {
-            return new InsertPhotosNumberingUiState
-            {
-                AutoNumbering = chkAutoNumbering.Checked,
-                UseNativeNumbering = chkUseNativeNumbering.Checked,
-                NumberPosition = optNumberAfterDesc.Checked ? 2 : 1,
-                NumberAlignment = optAlignCenter.Checked ? 2 : 1
-            };
-        }
-
         private void UpdateAutoNumberingState()
         {
-            if (optNoDescription.Checked)
-            {
-                chkAutoNumbering.Enabled = false;
-                chkAutoNumbering.Checked = false;
-                chkAutoNumbering.ForeColor = Theme.Colors.TextDisabled;
-                chkUseNativeNumbering.Enabled = false;
-                chkUseNativeNumbering.Checked = false;
-                chkUseNativeNumbering.ForeColor = Theme.Colors.TextDisabled;
-                optNumberBeforeDesc.Enabled = false;
-                optNumberAfterDesc.Enabled = false;
-                optNumberBeforeDesc.ForeColor = Theme.Colors.TextDisabled;
-                optNumberAfterDesc.ForeColor = Theme.Colors.TextDisabled;
-                optAlignLeft.Enabled = false;
-                optAlignCenter.Enabled = false;
-                optAlignLeft.ForeColor = Theme.Colors.TextDisabled;
-                optAlignCenter.ForeColor = Theme.Colors.TextDisabled;
-                return;
-            }
+            var uiState = InsertPhotosPresenter.ProjectNumberingState(CaptureState());
+            chkAutoNumbering.Enabled = uiState.AutoNumberingEnabled;
+            chkAutoNumbering.Checked = uiState.AutoNumbering;
+            chkAutoNumbering.ForeColor = uiState.AutoNumberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            chkUseNativeNumbering.Enabled = uiState.NativeNumberingEnabled;
+            chkUseNativeNumbering.Checked = uiState.UseNativeNumbering;
+            chkUseNativeNumbering.ForeColor = uiState.NativeNumberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
 
-            chkAutoNumbering.Enabled = true;
-            chkAutoNumbering.ForeColor = Theme.Colors.Text;
-
-            bool numberingEnabled = chkAutoNumbering.Checked;
-            chkUseNativeNumbering.Enabled = numberingEnabled;
-            chkUseNativeNumbering.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
-            if (!numberingEnabled)
-            {
-                chkUseNativeNumbering.Checked = false;
-            }
-
-            var uiState = BuildNumberingUiState();
-            uiState.ApplyNativeNumberingConstraints();
             if (uiState.NumberPosition == 1 && optNumberAfterDesc.Checked)
             {
                 optNumberBeforeDesc.Checked = true;
             }
 
-            optNumberBeforeDesc.Enabled = numberingEnabled;
+            optNumberBeforeDesc.Enabled = uiState.AutoNumbering;
             optNumberAfterDesc.Enabled = uiState.NumberAfterDescEnabled;
-            optNumberBeforeDesc.ForeColor = numberingEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
+            optNumberBeforeDesc.ForeColor = uiState.AutoNumbering ? Theme.Colors.Text : Theme.Colors.TextDisabled;
             optNumberAfterDesc.ForeColor = uiState.NumberAfterDescEnabled ? Theme.Colors.Text : Theme.Colors.TextDisabled;
 
             optAlignLeft.Enabled = uiState.NumberAlignmentEnabled;

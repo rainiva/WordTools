@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using WordTools.Services.Settings;
 
@@ -76,6 +78,50 @@ namespace WordTools.Services
                 NumberPosition = NumberPosition,
                 NumberAlignment = NumberAlignment,
             };
+        }
+
+        internal Dictionary<string, object> ToAutomationPeekSnapshot()
+        {
+            return new Dictionary<string, object>
+            {
+                ["folder_path"] = (FolderPath ?? string.Empty).Trim(),
+                ["image_height_cm"] = (ImageHeightText ?? string.Empty).Trim(),
+                ["need_description"] = DescriptionSource == InsertPhotosDescriptionSource.Manual,
+                ["use_filename_as_description"] = DescriptionSource == InsertPhotosDescriptionSource.Filename,
+                ["use_folder_name_as_description"] = DescriptionSource == InsertPhotosDescriptionSource.FolderName,
+                ["include_root_images"] = IncludeRootImages,
+                ["include_subfolder_images"] = IncludeSubFolderImages,
+                ["auto_numbering"] = AutoNumbering,
+                ["number_alignment_center"] = NumberAlignment == 2,
+                ["number_after_description"] = NumberPosition == 2,
+                ["images_per_row"] = ImagesPerRow,
+                ["continue_from_cursor"] = ContinueFromCursor,
+            };
+        }
+
+        internal string ToAutomationStateJson()
+        {
+            var parts = new List<string>();
+            foreach (var entry in ToAutomationPeekSnapshot())
+            {
+                if (entry.Value is bool boolValue)
+                {
+                    parts.Add("\"" + entry.Key + "\":" + (boolValue ? "true" : "false"));
+                }
+                else
+                {
+                    parts.Add("\"" + entry.Key + "\":\"" + EscapeJsonValue(Convert.ToString(entry.Value)) + "\"");
+                }
+            }
+
+            return "{" + string.Join(",", parts) + "}";
+        }
+
+        private static string EscapeJsonValue(string value)
+        {
+            return (value ?? string.Empty)
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"");
         }
 
         private static InsertPhotosDescriptionSource ResolveDescriptionSource(

@@ -17,6 +17,8 @@ namespace WordTools.Services
         public int NumberPosition { get; set; } = 1;
         public int NumberAlignment { get; set; } = 2;
 
+        public bool AutoNumberingEnabled { get; set; } = true;
+
         public bool NativeNumberingEnabled => AutoNumbering;
 
         public bool NumberAlignmentEnabled => AutoNumbering;
