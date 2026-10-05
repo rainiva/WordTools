@@ -30,6 +30,33 @@ namespace WordTools.Tests
     {
         private const string PrepareRejectedMessage = "当前图片行有 2 列，但“每行图片数”设置为 3。";
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void Passive_numbering_observations_reach_final_audit_sink_even_after_rollback(bool hasChange, bool fatal)
+        {
+            var context = (BatchInsertContext)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BatchInsertContext));
+            typeof(BatchInsertContext).GetField("<MergedCellRows>k__BackingField", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .SetValue(context, new List<int>());
+            context.NumberingBoundary = new BatchInsertNumberingBoundary();
+            if (hasChange) context.NumberingBoundary.PassiveChanges.Add("R8C2: 8 -> 5");
+            var outcome = BatchInsertModeOutcome.FromContext(context, !fatal, fatal, fatal ? "boundary failure" : null);
+            context.NumberingBoundary.PassiveChanges.Clear();
+            var ports = new RecordingRunPorts();
+            var mode = new ScriptedMode(ports.Log) { OutcomeOverride = outcome };
+            var run = new BatchInsertRunSession(ports).Run(BuildRequest(false), null, mode);
+            var property = typeof(BatchInsertRunAudit).GetProperty("ObservedPassiveNumberingChanges");
+            Assert.NotNull(property);
+            var observations = Assert.IsAssignableFrom<IReadOnlyList<string>>(property.GetValue(run.Audit));
+            Assert.Equal(hasChange ? new[] { "R8C2: 8 -> 5" } : Array.Empty<string>(), observations);
+            Assert.True(Assert.IsAssignableFrom<IList<string>>(observations).IsReadOnly);
+            Assert.Equal(fatal, run.Audit.RollbackAttempted);
+            Assert.Equal(1, CountOf(ports.Log, "audit"));
+            Assert.Same(run.Audit, ports.LastAudit);
+            if (fatal) Assert.Equal(BatchInsertRunStatus.Rollbacked, run.Status);
+        }
+
         /// <summary>
         /// 进度窗必须恰好落在「进入运行作用域之后、首次写入之前」：早了会在准备失败时留下
         /// 无人关闭的窗口，晚了则首行插入期间没有可见反馈。两条模式路径在此完全一致。
@@ -1133,6 +1160,7 @@ namespace WordTools.Tests
             internal bool WriteDeclaredBeforeTheThrow;
             internal Exception ThrownFromExitScope;
             internal int FailureCount = 1;
+            internal BatchInsertModeOutcome OutcomeOverride;
 
             internal int ExecuteCount;
             internal BatchInsertPreparedRun PreparedSeenFromExecute;
@@ -1213,6 +1241,7 @@ namespace WordTools.Tests
 
             private BatchInsertModeOutcome BuildOutcome()
             {
+                if (OutcomeOverride != null) return OutcomeOverride;
                 return new BatchInsertModeOutcome
                 {
                     Succeeded = Succeeds,

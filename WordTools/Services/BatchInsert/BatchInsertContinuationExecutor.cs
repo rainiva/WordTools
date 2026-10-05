@@ -65,39 +65,18 @@ namespace WordTools.Services
             var options = context.Request.Options;
             int targetRow = context.RowIndex;
             int targetColumn = context.Target != null ? context.Target.ColumnIndex : 1;
+            context.ImageExecution.Initialize(plan);
+            if (context.NumberingBoundary == null)
+            { error = "写前编号保护边界未捕获。"; return false; }
 
-            // 1) 先捕获模板：必须在任何插入之前读，否则行号已经漂移。
-            var imageRowTemplate = TableRowFormatService.Capture(table.Rows[targetRow]);
-            if (!imageRowTemplate.Captured)
-            {
-                error = "无法读取接续图片行的格式，已停止以避免破坏原布局。";
-                return false;
-            }
-
-            TableRowFormatSnapshot descriptionRowTemplate = null;
-            if (options.NeedDescription)
-            {
-                // 计划在图片行下方新建默认描述行时（Task 2.2），
-                // 目标行下面那一行是普通下游内容，绝不能当作模板或改写它；
-                // 此时用图片行模板派生的默认描述格式（自动行高 + 水平居中）。
-                bool insertsDefaultDescriptionRow = InsertsDefaultDescriptionRow(plan, targetRow);
-                descriptionRowTemplate = insertsDefaultDescriptionRow
-                    ? TableRowFormatSnapshot.CreateDefaultDescription(imageRowTemplate)
-                    : TableRowFormatService.Capture(table.Rows[targetRow + 1]);
-                if (!descriptionRowTemplate.Captured)
-                {
-                    error = "无法读取接续描述行的格式，已停止以避免破坏原布局。";
-                    return false;
-                }
-            }
-
-            // 2) 下游指纹：插入后必须逐行一致（内容、图片数、域数、顺序）。
-            // 插入点只由计划给出：需要新建默认描述行时，描述行与后续新行属于同一批插入，
-            // 插入点前移到图片行的下一行。
-            int insertionPoint = plan.RowInsertions.Count > 0
-                ? plan.RowInsertions[0].BeforeRowIndex
-                : targetRow + (options.NeedDescription ? 2 : 1);
-            var downstreamBefore = CaptureDownstream(table, insertionPoint);
+            // Consume the original read-only snapshots captured before the mode marked any document write.
+            var preparation = context.ContinuationPreparation;
+            if (preparation == null || !ReferenceEquals(preparation.Plan, plan))
+            { error = "写前接续格式与下游快照缺失或计划失配。"; return false; }
+            var imageRowTemplate = preparation.ImageRowTemplate;
+            var descriptionRowTemplate = preparation.DescriptionRowTemplate;
+            int insertionPoint = preparation.InsertionPoint;
+            var downstreamBefore = preparation.Downstream;
 
             // 3) 一次性插入全部新行。
             int totalInsertedRows = 0;
@@ -111,7 +90,7 @@ namespace WordTools.Services
                 // 接续复用「光标所在普通图片行」的列形作为可信模板：新增图片行/描述行都必须按它建立。
                 InsertedRowShapeResult shapeResult;
                 if (!TableStructureService.TryInsertRowsWithShape(
-                    table, insertionPoint, totalInsertedRows, context.ColumnShape, out shapeResult))
+                    table, insertionPoint, totalInsertedRows, context.ColumnShape, out shapeResult, context.RecordWrite))
                 {
                     context.NewRowShape = BatchInsertNewRowShape.Rejected;
                     error = shapeResult.Message;
@@ -124,6 +103,7 @@ namespace WordTools.Services
 
                 // 计数只来自真实插行结果的 OwnedRowIndices，绝不从 NewRowShape 字符串反推。
                 context.InsertedOwnedRowCount += shapeResult.OwnedRowIndices.Count;
+                foreach (int row in shapeResult.OwnedRowIndices) context.OwnedRowIndices.Add(row);
                 if (shapeResult.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow)
                 {
                     context.NormalizedOwnedRowCount += shapeResult.OwnedRowIndices.Count;
@@ -138,7 +118,8 @@ namespace WordTools.Services
             }
 
             // 5) 清理计划内的纯 N/A 目标格（只有最终计划里的格子才会被清理）。
-            if (!PreparePlannedCells(table, plan, options.ImagesPerRow, targetRow, out error))
+            if (!BatchInsertNumberingBoundary.TryCleanup(context, plan, false, out error, context.RecordWrite)
+                || !PreparePlannedCells(table, plan, options.ImagesPerRow, targetRow, out error, context.RecordWrite))
             {
                 return false;
             }
@@ -148,6 +129,7 @@ namespace WordTools.Services
             {
                 if (_escapeMonitor.ShouldCancel(_progressReporter))
                 {
+                    context.ImageExecution.CancelPending();
                     error = "用户取消了本次接续";
                     return false;
                 }
@@ -158,12 +140,16 @@ namespace WordTools.Services
                 _appContext.DoEvents();
 
                 string insertError;
+                string guardText;
+                if (!BatchInsertNumberingBoundary.TryValidateTargetCell(table.Cell(placement.RowIndex, placement.ColumnIndex),
+                    PlannedNumberingCellRole.Image, out guardText, out error)) return false;
                 bool inserted = _imageWriter.InsertImageFast(
                     table.Cell(placement.RowIndex, placement.ColumnIndex),
                     placement.FilePath,
                     out insertError,
                     options.MinHeight,
                     context.BatchContext);
+                context.ImageExecution.Complete(placement, inserted);
 
                 if (!inserted)
                 {
@@ -182,7 +168,7 @@ namespace WordTools.Services
             }
 
             // 7) 描述与编号：只作用于计划内的列，前置列绝不触碰。
-            if (!WriteDescriptions(table, plan, out error))
+            if (!WriteDescriptions(table, plan, context, out error))
             {
                 return false;
             }
@@ -202,7 +188,8 @@ namespace WordTools.Services
                 return false;
             }
 
-            return true;
+            return BatchInsertPlannedNumbering.VerifyPlannedNumbering(context, plan, out error)
+                && context.NumberingBoundary.TryVerify(out error);
         }
 
         /// <summary>
@@ -253,7 +240,7 @@ namespace WordTools.Services
         /// 只清理最终计划确认的纯 N/A 目标格。其它类型一律不清理：出现漂移即失败并整次回滚。
         /// </summary>
         private static bool PreparePlannedCells(
-            Table table, BatchInsertPlan plan, int imagesPerRow, int targetRow, out string error)
+            Table table, BatchInsertPlan plan, int imagesPerRow, int targetRow, out string error, Action beforeMutation)
         {
             error = null;
             var inspectedRow = TableCellInspector.Inspect(table, targetRow, imagesPerRow);
@@ -277,7 +264,7 @@ namespace WordTools.Services
                             table.Cell(placement.RowIndex, placement.ColumnIndex),
                             snapshot,
                             allowNaPlaceholder: true,
-                            allowLegacyOverwrite: false))
+                            allowLegacyOverwrite: false, beforeMutation: beforeMutation))
                         {
                             error = string.Format(
                                 "第 {0} 行第 {1} 列的 N/A 占位格无法清理。", placement.RowIndex, placement.ColumnIndex);
@@ -295,7 +282,7 @@ namespace WordTools.Services
                 string numberingError;
                 if (!TableNumberingService.TryRemoveNumberingFromImageCell(
                     table.Cell(placement.RowIndex, placement.ColumnIndex),
-                    out numberingError))
+                    out numberingError, beforeMutation))
                 {
                     error = string.Format(
                         "第 {0} 行第 {1} 列无法清除图片格继承的编号：{2}",
@@ -309,17 +296,22 @@ namespace WordTools.Services
             return true;
         }
 
-        private static bool WriteDescriptions(Table table, BatchInsertPlan plan, out string error)
+        private static bool WriteDescriptions(Table table, BatchInsertPlan plan, BatchInsertContext context, out string error)
         {
             error = null;
 
             for (int i = 0; i < plan.Descriptions.Count; i++)
             {
                 var write = plan.Descriptions[i];
+                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
                 try
                 {
                     var cell = table.Cell(write.RowIndex, write.ColumnIndex);
-                    cell.Range.Text = write.Value;
+                    string originalText;
+                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Description, out originalText, out error)) return false;
+                    var range = cell.Range;
+                    context.RecordWrite();
+                    range.Text = write.Value;
                     cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
                     cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
                 }
@@ -358,25 +350,27 @@ namespace WordTools.Services
                 BatchInsertExecutorHelpers.SafeIgnore(ex, "获取表格文档失败");
             }
 
-            // 起始编号优先看同一图片行前置列对应的描述行，再向前扫描历史描述行。
-            context.CurrentNumber = ResolveContinuationStartNumber(table, plan, targetRow, targetColumn);
+            // The mode fixed the original caption source before insertion and cleanup; execution only advances successes.
 
             for (int i = 0; i < plan.Numberings.Count; i++)
             {
                 var write = plan.Numberings[i];
+                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
                 string numberingError;
-                if (!BatchInsertExecutorHelpers.ApplyCellNumbering(
+                if (!BatchInsertPlannedNumbering.ApplyPlannedCellNumbering(
                     table, write.RowIndex, write.ColumnIndex, document,
                     context.Request.Options.UseNativeNumbering,
                     context.NumberAlignment,
                     context.CurrentNumber,
                     context.Request.Options.NumberPosition,
-                    out numberingError))
+                    BatchInsertPlannedNumbering.GetPlannedDescription(plan, write.RowIndex, write.ColumnIndex),
+                    out numberingError, context.RecordWrite))
                 {
                     context.NumberingResult.RecordFailure(string.Format(
                         "第 {0} 行第 {1} 列：{2}",
                         write.RowIndex, write.ColumnIndex, numberingError ?? "插入编号失败"));
-                    continue;
+                    error = string.Format("R{0}C{1}: {2}", write.RowIndex, write.ColumnIndex, numberingError);
+                    return false;
                 }
 
                 context.NumberingResult.RecordSuccess();
@@ -386,42 +380,45 @@ namespace WordTools.Services
             return true;
         }
 
-        /// <summary>
-        /// 接续起始编号：先读同一图片行前置列对应描述格的最后有效编号，
-        /// 读不到时回退到表格级扫描。绝不修改光标之前的编号，只读取。
-        /// </summary>
-        private static int ResolveContinuationStartNumber(
-            Table table, BatchInsertPlan plan, int targetRow, int targetColumn)
+        internal sealed class Preparation
         {
-            if (targetColumn > 1)
+            internal Preparation(BatchInsertPlan plan, TableRowFormatSnapshot image, TableRowFormatSnapshot description,
+                int insertionPoint, List<string> downstream)
             {
-                for (int column = targetColumn - 1; column >= 1; column--)
-                {
-                    try
-                    {
-                        string text = TableCellInspector.CleanCellText(table.Cell(targetRow + 1, column).Range.Text);
-                        int parsed;
-                        if (NumberingTextParser.TryParseLeadingNumber(text, out parsed) && parsed > 0)
-                        {
-                            return parsed + 1;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        BatchInsertExecutorHelpers.SafeIgnore(ex, "读取前置编号失败");
-                    }
-                }
+                Plan = plan; ImageRowTemplate = image; DescriptionRowTemplate = description;
+                InsertionPoint = insertionPoint; Downstream = downstream.AsReadOnly();
             }
+            internal BatchInsertPlan Plan { get; }
+            internal TableRowFormatSnapshot ImageRowTemplate { get; }
+            internal TableRowFormatSnapshot DescriptionRowTemplate { get; }
+            internal int InsertionPoint { get; }
+            internal IReadOnlyList<string> Downstream { get; }
+        }
 
+        /// <summary>All fallible original-state reads happen before the write marker, so a refused empty record never undoes user work.</summary>
+        internal static bool TryPrepare(BatchInsertContext context, BatchInsertPlan plan, out string error)
+        {
+            error = null;
+            context.ContinuationPreparation = null;
             try
             {
-                return TableNumberingService.CalculateNextSequenceNumber(table, targetRow);
+                var image = TableRowFormatService.Capture(context.Table.Rows[context.RowIndex]);
+                if (!image.Captured) { error = "无法读取接续图片行的格式。"; return false; }
+                TableRowFormatSnapshot description = null;
+                if (context.Request.Options.NeedDescription)
+                {
+                    // Displaced ordinary content cannot become a caption format template.
+                    description = InsertsDefaultDescriptionRow(plan, context.RowIndex)
+                        ? TableRowFormatSnapshot.CreateDefaultDescription(image)
+                        : TableRowFormatService.Capture(context.Table.Rows[context.RowIndex + 1]);
+                    if (!description.Captured) { error = "无法读取接续描述行的格式。"; return false; }
+                }
+                int point = plan.RowInsertions.Count > 0 ? plan.RowInsertions[0].BeforeRowIndex
+                    : context.RowIndex + (context.Request.Options.NeedDescription ? 2 : 1);
+                context.ContinuationPreparation = new Preparation(plan, image, description, point, CaptureDownstream(context.Table, point));
+                return true;
             }
-            catch (Exception ex)
-            {
-                BatchInsertExecutorHelpers.SafeIgnore(ex, "计算接续起始编号失败");
-                return 1;
-            }
+            catch (Exception ex) { error = "读取接续写前快照失败：" + ex.Message; return false; }
         }
 
         // ------------------------------------------------------------ 下游指纹
@@ -433,36 +430,13 @@ namespace WordTools.Services
         private static List<string> CaptureDownstream(Table table, int fromRow)
         {
             var rows = new List<string>();
-            int rowCount;
-            try
-            {
-                rowCount = table.Rows.Count;
-            }
-            catch (Exception ex)
-            {
-                BatchInsertExecutorHelpers.SafeIgnore(ex, "读取表格行数失败");
-                return rows;
-            }
+            int rowCount = table.Rows.Count;
 
             for (int row = Math.Max(1, fromRow); row <= rowCount; row++)
             {
                 var builder = new StringBuilder();
-                try
-                {
-                    int cellCount = table.Rows[row].Cells.Count;
-                    for (int i = 1; i <= cellCount; i++)
+                foreach (Cell cell in table.Rows[row].Cells)
                     {
-                        Cell cell;
-                        try
-                        {
-                            cell = table.Rows[row].Cells[i];
-                        }
-                        catch (Exception ex)
-                        {
-                            BatchInsertExecutorHelpers.SafeIgnore(ex, "读取下游单元格失败");
-                            break;
-                        }
-
                         builder.Append(TableCellInspector.CleanCellText(cell.Range.Text));
                         builder.Append('|');
                         builder.Append(cell.Range.InlineShapes.Count);
@@ -470,14 +444,6 @@ namespace WordTools.Services
                         builder.Append(cell.Range.Fields.Count);
                         builder.Append(';');
                     }
-                }
-                catch (Exception ex)
-                {
-                    BatchInsertExecutorHelpers.SafeIgnore(ex, "读取下游行失败");
-                    // 读不到就显式标记，避免把不可读当成空内容而误判为“已保持”。
-                    builder.Append("<unreadable>");
-                }
-
                 rows.Add(builder.ToString());
             }
 
@@ -485,7 +451,7 @@ namespace WordTools.Services
         }
 
         private static bool DownstreamMatches(
-            List<string> before, List<string> after, out string error)
+            IReadOnlyList<string> before, IReadOnlyList<string> after, out string error)
         {
             error = null;
             if (before.Count != after.Count)

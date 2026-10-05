@@ -17,4 +17,12 @@ namespace WordTools.Services.Abstractions
         /// <summary>结束自定义记录并撤销本次修改，恢复执行前状态。</summary>
         bool TryRollback(out string error);
     }
+
+    /// <summary>提供实际 Undo 调用的审计事实；空记录结束成功也可能没有执行 Undo。</summary>
+    public interface IOperationRecoveryObservation
+    {
+        bool RollbackAttempted { get; }
+        /// <summary>仍由当前适配器持有、尚未确认关闭的记录；收尾不能丢失此状态。</summary>
+        bool RecordStarted { get; }
+    }
 }

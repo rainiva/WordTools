@@ -11,20 +11,20 @@ namespace WordTools.Services.Numbering
     {
         // Only confirmed plan targets may enter this writer; candidate inspection stays read-only.
         internal static bool PrepareCellForReplacement(
-            Cell cell, TableCellSnapshot snapshot, bool allowNaPlaceholder, bool allowLegacyOverwrite)
+            Cell cell, TableCellSnapshot snapshot, bool allowNaPlaceholder, bool allowLegacyOverwrite, Action beforeMutation = null)
         {
             if (cell == null || snapshot == null) return false;
             if (snapshot.IsProtectedObject) return false;
             if (snapshot.IsPureNaPlaceholder)
-                return allowNaPlaceholder && ClearNumberingContent(cell);
+                return allowNaPlaceholder && ClearNumberingContent(cell, beforeMutation);
             if (snapshot.HasImage || snapshot.Kind == TableCellContentKind.Field)
-                return allowLegacyOverwrite && ClearNumberingContent(cell);
+                return allowLegacyOverwrite && ClearNumberingContent(cell, beforeMutation);
             if (snapshot.Kind == TableCellContentKind.Text)
-                return allowLegacyOverwrite && ClearNumberingContent(cell);
+                return allowLegacyOverwrite && ClearNumberingContent(cell, beforeMutation);
             return snapshot.Kind == TableCellContentKind.Empty;
         }
 
-        private static bool ClearNumberingContent(Cell cell)
+        private static bool ClearNumberingContent(Cell cell, Action beforeMutation)
         {
             try
             {
@@ -36,8 +36,12 @@ namespace WordTools.Services.Numbering
                     {
                         try
                         {
-                            if (r.Fields[i].Type == WdFieldType.wdFieldSequence)
-                                r.Fields[i].Delete();
+                            var field = r.Fields[i];
+                            if (field.Type == WdFieldType.wdFieldSequence)
+                            {
+                                beforeMutation?.Invoke();
+                                field.Delete();
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -46,6 +50,7 @@ namespace WordTools.Services.Numbering
                     }
                     r = cell.Range;
                     r.SetRange(r.Start, r.End - 1);
+                    beforeMutation?.Invoke();
                     r.Text = "";
                 }
                 return true;

@@ -559,23 +559,7 @@ namespace WordTools.Services.BatchInsert.Planning
                 mutations.Add(new PlannedTableMutation(PlannedTableMutationKind.FixColumnWidth));
             }
 
-            // 旧实现只在起始行第 1 列已有内容时才清理编号；计划保持同一判定，
-            // 避免对空行做无意义的编号清理写入。
-            TableRowSnapshot targetRowSnapshot;
-            bool needsClear = true;
-            if (input.TryGetRow(targetRow, out targetRowSnapshot) && targetRowSnapshot.ColumnCount > 0)
-            {
-                var kind = targetRowSnapshot.CellAt(1).Kind;
-                needsClear = kind == TableCellContentKind.Text
-                    || kind == TableCellContentKind.Field
-                    || kind == TableCellContentKind.InlineImage
-                    || kind == TableCellContentKind.FloatingImage;
-            }
-
-            if (needsClear)
-            {
-                mutations.Add(new PlannedTableMutation(PlannedTableMutationKind.ClearNumbering, targetRow));
-            }
+            // Cleanup is derived from final cell roles in BatchInsertPlan, never from a table-wide range.
         }
 
         private static string BuildDescriptionValue(
@@ -636,7 +620,9 @@ namespace WordTools.Services.BatchInsert.Planning
             return BuildFileNameDescriptionForPath(input, group.Files[fileIndexWithinGroup]);
         }
 
-        private static string CleanGroupTitle(string title)
+        // The strict numbering reader must compare old captions with this exact generation rule,
+        // rather than independently guessing whether a model suffix is a photo number.
+        internal static string CleanGroupTitle(string title)
         {
             if (string.IsNullOrEmpty(title))
             {

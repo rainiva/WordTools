@@ -18,6 +18,7 @@ namespace WordTools.Services.BatchInsert
         private BatchInsertContext _context;
         private IBatchInsertContinuationWriter _executor;
         private int _startNumber = 1;
+        private string _startNumberSource;
 
         internal BatchInsertContinuationModeExecution(WordBatchInsertRunPorts ports, Func<IBatchInsertContinuationWriter> executorFactory = null)
         {
@@ -37,11 +38,7 @@ namespace WordTools.Services.BatchInsert
             // 基线序：读起始编号 :669-673 → 组装上下文 :677-702 → 构造执行器 :704 → 进度窗 :708。
             // 这三步都在进度窗之前，失败属运行级错误；普通模式相反，它的组装在进度窗之后。
             _prepared = prepared;
-            _startNumber = 1;
-            if (run.Request.Options.RequiresStartNumberScan(_ports.Target.RowIndex))
-            {
-                _startNumber = TableNumberingService.CalculateNextSequenceNumber(_ports.Table, _ports.Target.RowIndex);
-            }
+            _startNumber = BatchInsertNumberingStart.CalculateNextSequenceNumber(_ports.Table, _ports.Target, run.Request, prepared, out _startNumberSource);
 
             var target = _ports.Target;
             _context = BatchInsertExecutorHelpers.NewBatchInsertContext(
@@ -58,7 +55,7 @@ namespace WordTools.Services.BatchInsert
                 "SelectedFiles",
                 null,
                 new NumberingOperationResult(),
-                _startNumber);
+                _startNumber, _startNumberSource);
 
             _executor = _executorFactory != null ? _executorFactory() : new BatchInsertContinuationExecutor(_ports.App, _ports.Progress, _ports.Escape);
         }
@@ -73,8 +70,11 @@ namespace WordTools.Services.BatchInsert
             BatchInsertPreparedRun prepared,
             IBatchInsertWriteMarker writes)
         {
-            // 与普通模式一致：接续也必须先声明「写入已开始」，失败时才会整次撤销而不是只结束记录。
-            writes.RecordWrite();
+            string boundaryError;
+            if (!BatchInsertNumberingBoundary.TryCapture(_context, prepared.Plan, out boundaryError)
+                || !BatchInsertContinuationExecutor.TryPrepare(_context, prepared.Plan, out boundaryError))
+                return BuildOutcome(false, boundaryError);
+            _context.AttachWriteMarker(writes);
 
             bool succeeded;
             string error;

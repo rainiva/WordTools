@@ -32,10 +32,10 @@ Word工具箱是一个 Word COM 加载项，安装后在 Word 功能区新增"Wo
 
 ### 方式一：安装包（推荐）
 
-从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载 `WordToolbox_Setup_<version>_x64.exe`（当前 **v1.4.0**），或本地构建产物位于 `dist/` 目录。
+本地构建的当前版本为 **v1.4.6**，安装包位于 `dist/` 目录；已发布版本可从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载。
 
 1. 完全关闭 Microsoft Word（包括后台进程）
-2. 运行 `WordToolbox_Setup_1.4.0_x64.exe`
+2. 运行 `WordToolbox_Setup_1.4.6_x64.exe`
 3. 按安装向导完成安装
 4. 重新打开 Word，确认功能区出现"Word工具箱"选项卡
 
@@ -109,7 +109,7 @@ WordTools/
 
 ## 版本号
 
-单一来源：`version.json`（格式 **x.x.x**，当前 **1.4.0**）。
+单一来源：`version.json`（格式 **x.x.x**，当前 **1.4.6**）。
 
 | 命令 | 说明 |
 |------|------|
@@ -122,6 +122,38 @@ WordTools/
 程序集 `AssemblyVersion` / `AssemblyFileVersion` 自动写为四段 `x.x.x.0`；Ribbon「关于」对话框与安装包显示 `AssemblyInformationalVersion`（三段 semver）。
 
 ## 更新日志
+
+### v1.4.6
+
+- 修复旧照片描述为 `XP770-2` 等文件夹型号时，再次自动编号插图被后置数字判定阻断的问题
+- 通过对应分组标题识别未编号描述，继续读取可信照片编号；保留不明编号来源的拒绝机制
+- 修复候选完成 1111 项单测（16 项跳过）及用户副本真实 Word 插图、保存重开验证，记录见 `reports/suffix-numbering-bug-20261005/verification.md`
+
+### v1.4.5
+
+- 修复已有照片表格再次插入文件夹时，空白标题格被误判为受保护题注而拒绝插入的问题
+- 修复开启自动编号时，照片后的无编号、整行合并分组标题阻断编号起点扫描的问题
+- 保留已有编号题注及域、控件的保护；修复候选的单测与真实 Word 验证记录见 `reports/title-target-bug-20261005/verification.md`
+
+### v1.4.4
+
+- 修复预设列表编号模板插图时，标题、N/A 与照片描述之间的编号继承和起点误判
+- 按实际成功插入的照片连续编号；状态错误时保护范围外内容，并核对撤销记录归属
+- 生产构建和真实 Word 服务验证通过；完整 Ribbon 自动化验收仍未通过，详见 `reports/template-numbering-fix-20261005/implementation-report.md`
+
+### v1.4.3
+
+- 修复三列、四列表格批量插图按默认两列扫描起始编号、导致编号重复的问题
+- 打开或新建文档时，每行图片数恢复为默认 2 张；其他 Word 文档仍打开时也生效
+- 同一文档内重复打开插图工具、切换已有文档或取消关闭时，保留当前每行图片数
+
+### v1.4.2
+
+- 修复右侧为空白或 N/A 时，批量插图自动编号漏读左侧最后一个编号、导致新一批重复编号的问题
+
+### v1.4.1
+
+- 基于当前代码重新构建 64 位 Word 安装包，并同步插件与安装包版本号
 
 ### v1.4.0
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using WordTools.Services.Numbering;
 
 namespace WordTools.Services.BatchInsert
@@ -334,7 +335,7 @@ namespace WordTools.Services.BatchInsert
                     }
                 }
 
-                run.Audit = audit.Build(_ports.ReadTargetColumnCount(), mode.NewRowShape);
+                run.Audit = audit.Build(_ports.ReadTargetColumnCount(), mode.NewRowShape, run.ObservedPassiveNumberingChanges);
                 _ports.RecordAudit(run.Audit);
                 if (_ports.IsCancelled)
                 {
@@ -367,6 +368,7 @@ namespace WordTools.Services.BatchInsert
             run.MergedCellCount = outcome.MergedCellCount;
             run.InsertedOwnedRowCount = outcome.InsertedOwnedRowCount;
             run.NormalizedOwnedRowCount = outcome.NormalizedOwnedRowCount;
+            run.ObservedPassiveNumberingChanges = BatchInsertRunAudit.SnapshotObservedChanges(outcome.ObservedPassiveNumberingChanges);
         }
 
         private BatchInsertRunResult Reject(BatchInsertRunResult run, string status, string message, string benchmarkError)
@@ -437,7 +439,7 @@ namespace WordTools.Services.BatchInsert
             internal bool? RollbackSucceeded;
             internal bool WriteStarted;
 
-            internal BatchInsertRunAudit Build(int columnsAfter, string newRowShape)
+            internal BatchInsertRunAudit Build(int columnsAfter, string newRowShape, IEnumerable<string> observedPassiveNumberingChanges)
             {
                 if (columnsAfter <= 0)
                 {
@@ -466,7 +468,8 @@ namespace WordTools.Services.BatchInsert
                     RollbackAttempted,
                     RollbackSucceeded,
                     WriteStarted,
-                    shape);
+                    shape,
+                    observedPassiveNumberingChanges);
             }
         }
     }

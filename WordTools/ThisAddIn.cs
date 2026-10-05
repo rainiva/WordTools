@@ -61,6 +61,12 @@ namespace WordTools
         {
             this.Application = (Word.Application)Application;
 
+            // 关闭窗口未必结束 WINWORD；打开/新建文档是用户可见的新会话边界。
+            // 不订阅 DocumentChange：切换现有文档或取消关闭不应清空刚选的布局。
+            WordToolsRuntime.ResetInsertPhotosSession();
+            this.Application.DocumentOpen += OnDocumentOpened;
+            ((Word.ApplicationEvents4_Event)this.Application).NewDocument += OnDocumentOpened;
+
             if (AddInInst is Office.COMAddIn comAddIn)
             {
                 comAddIn.Object = this;
@@ -83,7 +89,17 @@ namespace WordTools
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref System.Array custom)
         {
+            if (this.Application != null)
+            {
+                this.Application.DocumentOpen -= OnDocumentOpened;
+                ((Word.ApplicationEvents4_Event)this.Application).NewDocument -= OnDocumentOpened;
+            }
             ThisAddIn_Shutdown(this, EventArgs.Empty);
+        }
+
+        private void OnDocumentOpened(Word.Document document)
+        {
+            WordToolsRuntime.ResetInsertPhotosSession();
         }
 
         public void OnAddInsUpdate(ref System.Array custom)

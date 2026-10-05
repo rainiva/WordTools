@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using WordTools.Services;
 using WordTools.Services.BatchInsert;
 using Xunit;
+using System;
 
 namespace WordTools.Tests
 {
@@ -17,6 +18,38 @@ namespace WordTools.Tests
     /// </summary>
     public sealed class BatchInsertModeOutcomeTests
     {
+        [Fact]
+        public void Public_audit_copies_observations_and_legacy_constructor_keeps_empty_snapshot()
+        {
+            var source = new List<string> { "R8C2: 8 -> 5" };
+            var audit = new BatchInsertRunAudit(null, 2, 2, false, false, null, true, true, true, true,
+                observedPassiveNumberingChanges: source);
+            source.Clear();
+            Assert.Equal(new[] { "R8C2: 8 -> 5" }, audit.ObservedPassiveNumberingChanges);
+            Assert.Throws<NotSupportedException>(() => ((IList<string>)audit.ObservedPassiveNumberingChanges).Clear());
+            Assert.Empty(new BatchInsertRunAudit(null, 2, 2, false, false, null, false, false, null, false)
+                .ObservedPassiveNumberingChanges);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Passive_numbering_observations_are_copied_as_readonly_outcome_snapshot(bool hasChange)
+        {
+            var context = CreateContext(0, 0, 0, 0, 0, 0);
+            context.NumberingBoundary = new BatchInsertNumberingBoundary();
+            if (hasChange) context.NumberingBoundary.PassiveChanges.Add("R8C2: 8 -> 5");
+            var outcome = BatchInsertModeOutcome.FromContext(context, true, false, null);
+            var property = typeof(BatchInsertModeOutcome).GetProperty("ObservedPassiveNumberingChanges", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(property);
+            var observations = Assert.IsAssignableFrom<IReadOnlyList<string>>(property.GetValue(outcome));
+            context.NumberingBoundary.PassiveChanges.Clear();
+            Assert.Equal(hasChange ? new[] { "R8C2: 8 -> 5" } : Array.Empty<string>(), observations);
+            var mutableView = Assert.IsAssignableFrom<IList<string>>(observations);
+            Assert.True(mutableView.IsReadOnly);
+            Assert.Throws<NotSupportedException>(() => mutableView.Add("late change"));
+        }
+
         [Fact]
         public void Outcome_maps_every_counter_from_the_execution_context()
         {

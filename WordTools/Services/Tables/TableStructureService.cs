@@ -34,7 +34,8 @@ namespace WordTools.Services.Tables
             int beforeRowIndex,
             int count,
             TableColumnShapeSnapshot trustedTemplate,
-            out InsertedRowShapeResult result)
+            out InsertedRowShapeResult result,
+            Action beforeMutation = null)
         {
             result = null;
 
@@ -80,11 +81,16 @@ namespace WordTools.Services.Tables
                 {
                     if (appendAtEnd)
                     {
-                        table.Rows.Add();
+                        var rows = table.Rows;
+                        beforeMutation?.Invoke();
+                        rows.Add();
                     }
                     else
                     {
-                        table.Rows.Add(table.Rows[beforeRowIndex]);
+                        var rows = table.Rows;
+                        var anchor = rows[beforeRowIndex];
+                        beforeMutation?.Invoke();
+                        rows.Add(anchor);
                     }
                 }
             }
@@ -169,6 +175,7 @@ namespace WordTools.Services.Tables
                         var cell = table.Rows[rowIndex].Cells[1];
                         object numRows = 1;
                         object numColumns = expectedColumns;
+                        beforeMutation?.Invoke();
                         cell.Split(ref numRows, ref numColumns);
 
                         if (CountPhysicalCells(table, rowIndex) != expectedColumns)
@@ -184,7 +191,9 @@ namespace WordTools.Services.Tables
 
                         for (var column = 1; column <= expectedColumns; column++)
                         {
-                            table.Rows[rowIndex].Cells[column].Width = templateWidths[column - 1];
+                            var target = table.Rows[rowIndex].Cells[column];
+                            beforeMutation?.Invoke();
+                            target.Width = templateWidths[column - 1];
                         }
 
                         normalized = true;

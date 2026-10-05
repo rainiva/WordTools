@@ -30,6 +30,7 @@ namespace WordTools.Services.BatchInsert.Planning
             NaWrites = Copy(naWrites, EmptyWrites);
             TableMutations = Copy(tableMutations, EmptyMutations);
             RequiredColumnCount = requiredColumnCount;
+            NumberingCleanupTargets = BuildNumberingCleanupTargets();
             MaxTargetRow = ComputeMaxTargetRow();
         }
 
@@ -46,6 +47,8 @@ namespace WordTools.Services.BatchInsert.Planning
         public IReadOnlyList<PlannedTableMutation> TableMutations { get; }
 
         public int RequiredColumnCount { get; }
+
+        public IReadOnlyList<PlannedNumberingCleanup> NumberingCleanupTargets { get; }
 
         /// <summary>
         /// 计划用到的最大行号（1 基，0 表示计划不触碰任何行）。
@@ -76,6 +79,7 @@ namespace WordTools.Services.BatchInsert.Planning
         public bool HasAnyWrite =>
             Images.Count > 0
             || HasCellWrites
+            || NumberingCleanupTargets.Count > 0
             || RowInsertions.Count > 0
             || TableMutations.Count > 0;
 
@@ -95,6 +99,10 @@ namespace WordTools.Services.BatchInsert.Planning
         private int ComputeMaxTargetRow()
         {
             var max = 0;
+            for (var index = 0; index < NumberingCleanupTargets.Count; index++)
+            {
+                max = Math.Max(max, NumberingCleanupTargets[index].RowIndex);
+            }
             for (var index = 0; index < Images.Count; index++)
             {
                 max = Math.Max(max, Images[index].RowIndex);
@@ -155,7 +163,39 @@ namespace WordTools.Services.BatchInsert.Planning
                 copy[i] = source[i];
             }
 
-            return copy;
+            return Array.AsReadOnly(copy);
+        }
+
+        private IReadOnlyList<PlannedNumberingCleanup> BuildNumberingCleanupTargets()
+        {
+            var targets = new List<PlannedNumberingCleanup>();
+            var roles = new Dictionary<Tuple<int, int>, PlannedNumberingCellRole>();
+            Action<int, int, PlannedNumberingCellRole> add = (row, column, role) =>
+            {
+                var key = Tuple.Create(row, column);
+                PlannedNumberingCellRole existing;
+                if (roles.TryGetValue(key, out existing))
+                {
+                    if (existing != role)
+                        throw new ArgumentException("Conflicting numbering cleanup roles for the same cell.");
+                    return;
+                }
+                targets.Add(new PlannedNumberingCleanup(row, column, role));
+                roles.Add(key, role);
+            };
+            foreach (var image in Images) add(image.RowIndex, image.ColumnIndex, PlannedNumberingCellRole.Image);
+            // Description and numbering writes share one cell role, even when automatic numbering is disabled.
+            foreach (var write in Descriptions) add(write.RowIndex, write.ColumnIndex, PlannedNumberingCellRole.Description);
+            foreach (var write in Numberings) add(write.RowIndex, write.ColumnIndex, PlannedNumberingCellRole.Description);
+            foreach (var write in NaWrites) add(write.RowIndex, write.ColumnIndex, PlannedNumberingCellRole.NaPlaceholder);
+            foreach (var mutation in TableMutations)
+            {
+                if (mutation.Kind != PlannedTableMutationKind.CreateTitleRow) continue;
+                for (var column = 1; column <= RequiredColumnCount; column++)
+                    add(mutation.RowIndex, column, PlannedNumberingCellRole.Title);
+            }
+            // Runtime row ownership must not be inferred from table extent or added to this immutable plan.
+            return targets.AsReadOnly();
         }
     }
 }

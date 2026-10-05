@@ -7,8 +7,8 @@ namespace WordTools.Services.Numbering
     /// </summary>
     public static class NumberingTextParser
     {
-        private static readonly Regex LeadingNumberRegex = new Regex(@"^(\d+)\.", RegexOptions.Compiled);
-        private static readonly Regex StripPrefixRegex = new Regex(@"^\d+\.\s*", RegexOptions.Compiled);
+        private static readonly Regex LeadingNumberRegex = new Regex(@"^(\d+)\.(?:\s+|$)", RegexOptions.Compiled);
+        private static readonly Regex StripPrefixRegex = new Regex(@"^\d+\.(?:\s+|$)", RegexOptions.Compiled);
         private static readonly Regex PlainNumberPrefixRegex = new Regex(
             @"^\d+\.(?:\s+|$)", RegexOptions.Compiled);
 

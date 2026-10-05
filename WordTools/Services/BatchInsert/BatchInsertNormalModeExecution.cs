@@ -24,6 +24,7 @@ namespace WordTools.Services.BatchInsert
         private int _fullGcInterval;
         private int _statusBarUpdateInterval = 1;
         private int _startNumber = 1;
+        private string _startNumberSource;
 
         internal BatchInsertNormalModeExecution(WordBatchInsertRunPorts ports, Func<IBatchInsertNormalPlanActions> actionsFactory = null)
         {
@@ -43,7 +44,7 @@ namespace WordTools.Services.BatchInsert
             var options = run.Request.Options;
 
             telemetry.T0 = telemetry.Stage.ElapsedMilliseconds;
-            // 编号清理已经进入计划（ClearNumbering），因此「初始化」与「清理编号」之间不再有独立阶段。
+            // 编号清理已经进入明确目标计划，因此「初始化」与「清理编号」之间不再有独立阶段。
             telemetry.T1 = telemetry.T0;
 
             // 避免嵌套 UndoRecord：只要本次有恢复边界，就由它统一覆盖结构、图片、描述与编号。
@@ -88,23 +89,21 @@ namespace WordTools.Services.BatchInsert
 
             // 基线序：高性能模式进入 → 进度窗显示 → 读起始编号 → 组装上下文。扫描必须早于组装、
             // 且在执行器 try 之外，读取失败才仍是「运行级错误 + 整次回滚」。
-            _startNumber = 1;
-            if (run.Request.Options.RequiresStartNumberScan(_ports.Target.RowIndex))
-            {
-                _startNumber = TableNumberingService.CalculateNextSequenceNumber(_ports.Table, _ports.Target.RowIndex);
-            }
+            _startNumber = BatchInsertNumberingStart.CalculateNextSequenceNumber(_ports.Table, _ports.Target, run.Request, prepared, out _startNumberSource);
 
             telemetry.T2 = telemetry.Stage.ElapsedMilliseconds;
             telemetry.T3 = telemetry.T2;
 
             _context = BuildContext(run, prepared);
+            string boundaryError;
+            // An empty Word custom record may Undo a previous user edit. Refuse read-only failures before marking any write.
+            if (!BatchInsertNumberingBoundary.TryCapture(_context, prepared.Plan, out boundaryError))
+                return BuildOutcome(false, boundaryError);
 
             var executor = new BatchInsertNormalExecutor(
                 _actionsFactory != null ? _actionsFactory() : new WordBatchInsertNormalPlanActions(_ports.App, _ports.Progress, _ports.Escape));
 
-            // 计划必然包含至少一张图片写入，因此在执行前就声明「写入已开始」，
-            // 否则失败时只会结束记录而不会整次撤销。
-            writes.RecordWrite();
+            _context.AttachWriteMarker(writes);
 
             bool succeeded;
             string fatalFailureError;
@@ -220,7 +219,7 @@ namespace WordTools.Services.BatchInsert
                 run.Request.IsFolderMode ? "Folder" : "SelectedFiles",
                 _numberingUndoSession,
                 _numberingResult,
-                _startNumber);
+                _startNumber, _startNumberSource);
 
             // 以下五项是普通模式独有：接续模式不填分区字段与刷新间隔，也不参与跳过清理的审计。
             context.IsFirstSeqField = true;
@@ -228,7 +227,7 @@ namespace WordTools.Services.BatchInsert
             context.MemoryCleanInterval = _memoryCleanInterval;
             context.FullGcInterval = _fullGcInterval;
             // 审计字段与真实执行一致：是否跳过清理只能由计划给出，不能再靠执行期启发式。
-            context.SkippedClearNumbering = !prepared.Plan.HasMutation(PlannedTableMutationKind.ClearNumbering);
+            context.SkippedClearNumbering = prepared.Plan.NumberingCleanupTargets.Count == 0;
             telemetry.SkippedClearNumbering = context.SkippedClearNumbering;
             return context;
         }

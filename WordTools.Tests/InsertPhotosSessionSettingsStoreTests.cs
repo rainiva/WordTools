@@ -56,6 +56,17 @@ namespace WordTools.Tests
             Assert.Equal(2, store.Load().ImagesPerRow);
         }
 
+        [Fact]
+        public void Document_open_reset_restores_two_in_the_existing_store()
+        {
+            var store = new InsertPhotosSessionSettingsStore();
+            store.Save(new InsertPhotosSessionSettings { ImagesPerRow = 4 });
+            store.Reset();
+            Assert.Equal(2, store.Load().ImagesPerRow);
+            store.Save(new InsertPhotosSessionSettings { ImagesPerRow = 3 });
+            Assert.Equal(3, store.Load().ImagesPerRow);
+        }
+
         [Theory]
         [InlineData(0)]
         [InlineData(5)]

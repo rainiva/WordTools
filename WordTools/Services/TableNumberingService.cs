@@ -65,39 +65,24 @@ namespace WordTools.Services
                 progressCallback);
         }
 
-        public static int CalculateNextSequenceNumber(Table tbl, int startRow, int tableColCount = 2)
+        /// <summary>从前面的最后一个编号接续；列数省略或为 0 时读取表格实际列数。</summary>
+        public static int CalculateNextSequenceNumber(Table tbl, int startRow, int tableColCount = 0)
         {
             return NumberingScanService.CalculateNextSequenceNumber(tbl, startRow, tableColCount);
         }
 
-        internal static bool TryRemoveNumberingFromImageCell(Cell cell, out string error)
+        internal static bool TryCalculateNextSequenceNumber(Table table, int startRow, int columns,
+            out int next, out string source, out string error, int precedingColumns = 0, bool readSameRow = false)
+            => NumberingScanService.TryCalculateNextSequenceNumber(table, startRow, columns,
+                out next, out source, out error, precedingColumns, readSameRow);
+
+        internal static bool TryRemoveNumberingFromImageCell(Cell cell, out string error, Action beforeMutation = null)
         {
-            error = null;
-            if (cell == null)
-            {
-                error = "图片目标单元格为空";
-                return false;
-            }
-
-            try
-            {
-                Range range = cell.Range.Duplicate;
-                range.SetRange(range.Start, range.End - 1);
-                range.ListFormat.RemoveNumbers();
-                if (range.ListFormat.ListType == WdListType.wdListNoNumbering)
-                {
-                    return true;
-                }
-
-                error = "清除后目标单元格仍带有 Word 列表编号";
-                return false;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                return false;
-            }
+            return TryRemoveListNumberingFromCell(cell, out error, beforeMutation);
         }
+
+        internal static bool TryRemoveListNumberingFromCell(Cell cell, out string error, Action beforeMutation = null)
+            => NumberingClearService.TryRemoveListNumberingFromCell(cell, out error, beforeMutation);
 
         public static bool InsertNativeNumber(
             Table tbl,

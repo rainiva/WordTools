@@ -58,6 +58,9 @@ namespace WordTools.Services
             Configure(context);
             var table = context.Table;
             var options = context.Request.Options;
+            context.ImageExecution.Initialize(plan);
+            if (context.NumberingBoundary == null)
+            { error = "写前编号保护边界未捕获。"; return false; }
 
             for (var index = 0; index < plan.TableMutations.Count; index++)
             {
@@ -65,7 +68,11 @@ namespace WordTools.Services
                 switch (mutation.Kind)
                 {
                     case PlannedTableMutationKind.FixColumnWidth:
-                        TableStructureService.SetTableFixedColumnWidth(table);
+                        if (table.AllowAutoFit)
+                        {
+                            context.RecordWrite();
+                            table.AllowAutoFit = false;
+                        }
                         if (!TableSelectionReader.IsTableFixedColumnWidth(table))
                         {
                             error = "无法将表格切换为固定列宽，已停止以避免后续布局漂移。";
@@ -75,12 +82,7 @@ namespace WordTools.Services
                         break;
 
                     case PlannedTableMutationKind.ClearNumbering:
-                        if (!TryClearNumbering(context, mutation.RowIndex))
-                        {
-                            // 与历史行为一致：撤销记录无法开始时只记录失败，不阻断整次插入。
-                            context.NumberingResult.RecordFailure("无法开始编号撤销记录，已跳过起始行编号清理。");
-                        }
-
+                        // Compatibility plans are still accepted, but ownership comes exclusively from explicit roles.
                         break;
 
                     case PlannedTableMutationKind.PreAllocateRows:
@@ -96,28 +98,13 @@ namespace WordTools.Services
                 return false;
             }
 
-            if (!WriteTitleRows(context, plan, out error))
+            if (!BatchInsertNumberingBoundary.TryCleanup(context, plan, true, out error, context.RecordWrite)
+                || !WriteTitleRows(context, plan, out error))
             {
                 return false;
             }
 
             context.BatchContext.ClearRowAvailability();
-            return true;
-        }
-
-        private static bool TryClearNumbering(BatchInsertContext context, int rowIndex)
-        {
-            var options = context.Request.Options;
-            if (options.NeedAutoNumbering && context.NumberingUndoSession != null)
-            {
-                string startError;
-                if (!context.NumberingUndoSession.BeforeNumberingWrite(out startError))
-                {
-                    return false;
-                }
-            }
-
-            TableNumberingService.ClearTableNumbering(context.Table, rowIndex);
             return true;
         }
 
@@ -163,7 +150,7 @@ namespace WordTools.Services
                 before + 1,
                 required - before,
                 context.ColumnShape,
-                out result))
+                out result, context.RecordWrite))
             {
                 context.NewRowShape = BatchInsertNewRowShape.Rejected;
                 error = result != null ? result.Message : "无法按计划扩展表格行数。";
@@ -175,6 +162,7 @@ namespace WordTools.Services
                 : BatchInsertNewRowShape.InheritedMatch;
             // 计数只来自真实插行结果的 OwnedRowIndices，绝不从 NewRowShape 字符串反推。
             context.InsertedOwnedRowCount += result.OwnedRowIndices.Count;
+            foreach (int row in result.OwnedRowIndices) context.OwnedRowIndices.Add(row);
             if (result.Disposition == InsertedRowShapeDisposition.NormalizedOwnedRow)
             {
                 context.NormalizedOwnedRowCount += result.OwnedRowIndices.Count;
@@ -222,7 +210,9 @@ namespace WordTools.Services
                 }
 
                 var rowIndex = mutation.RowIndex;
-                TableDescriptionWriter.CreateTitleRow(table, ref rowIndex, title, context.Request.Options.ImagesPerRow);
+                if (!TableDescriptionWriter.TryCreateTitleRow(table, ref rowIndex, title,
+                    context.Request.Options.ImagesPerRow, out error, context.RecordWrite)) return false;
+                if (!TableNumberingService.TryRemoveListNumberingFromCell(table.Cell(mutation.RowIndex, 1), out error, context.RecordWrite)) return false;
 
                 // 标题行必须正好落在计划坐标上：CreateTitleRow 在目标行非空时会自行挪行，
                 // 那意味着计划坐标已经失效，此时必须 fatal 而不是继续写。
@@ -267,6 +257,7 @@ namespace WordTools.Services
             error = null;
             Configure(context);
             var table = context.Table;
+            if (!BatchInsertNumberingBoundary.TryCleanup(context, plan, false, out error, context.RecordWrite)) return false;
 
             for (var index = 0; index < plan.Images.Count; index++)
             {
@@ -294,7 +285,7 @@ namespace WordTools.Services
                     return false;
                 }
 
-                if (!TryPreparePlannedTargetCell(cell, snapshot))
+                if (!TryPreparePlannedTargetCell(cell, snapshot, context.RecordWrite))
                 {
                     error = string.Format(
                         "第 {0} 行第 {1} 列无法按计划清理（当前为 {2}），已停止以避免覆盖内容。",
@@ -305,7 +296,7 @@ namespace WordTools.Services
                 }
 
                 string numberingError;
-                if (!TableNumberingService.TryRemoveNumberingFromImageCell(cell, out numberingError))
+                if (!TableNumberingService.TryRemoveNumberingFromImageCell(cell, out numberingError, context.RecordWrite))
                 {
                     error = string.Format(
                         "第 {0} 行第 {1} 列无法清除图片格继承的编号：{2}",
@@ -339,19 +330,21 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 普通模式的覆盖语义：允许覆盖已有文本、域与图片，但绝不放行受保护对象。
+        /// 普通模式允许覆盖已有文本与图片；计划没有域来源证明时拒绝任何域和受保护对象。
         ///
         /// 纯文本 N/A 占位在这里按「可覆盖内容」处理，而不是按接续模式的「专用占位清理」处理：
         /// 上一轮奇数张图片会在行尾留下 N/A，用户在同一行再次插入时必须仍能覆盖它，
         /// 否则普通插入会因为自己上一轮写下的占位而失败。
         /// </summary>
-        private static bool TryPreparePlannedTargetCell(Cell cell, TableCellSnapshot snapshot)
+        private static bool TryPreparePlannedTargetCell(Cell cell, TableCellSnapshot snapshot, Action beforeMutation)
         {
+            string text, error;
+            if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Image, out text, out error)) return false;
             return snapshot.IsPureNaPlaceholder
                 ? WordTools.Services.Numbering.TableCellReplacementService.PrepareCellForReplacement(
-                    cell, snapshot, allowNaPlaceholder: true, allowLegacyOverwrite: true)
+                    cell, snapshot, allowNaPlaceholder: true, allowLegacyOverwrite: true, beforeMutation: beforeMutation)
                 : WordTools.Services.Numbering.TableCellReplacementService.PrepareCellForReplacement(
-                    cell, snapshot, allowNaPlaceholder: false, allowLegacyOverwrite: true);
+                    cell, snapshot, allowNaPlaceholder: false, allowLegacyOverwrite: true, beforeMutation: beforeMutation);
         }
 
         // ------------------------------------------------------------ 图片
@@ -369,6 +362,7 @@ namespace WordTools.Services
                 if (_escapeMonitor.ShouldCancel(_progressReporter))
                 {
                     // 普通模式取消语义是 PreserveCompleted：已经写入的图片与结构变化全部保留。
+                    context.ImageExecution.CancelPending();
                     break;
                 }
 
@@ -385,6 +379,10 @@ namespace WordTools.Services
 
                 var inserted = false;
                 string insertError = null;
+                string guardText, guardError;
+                if (!BatchInsertNumberingBoundary.TryValidateTargetCell(table.Cell(placement.RowIndex, placement.ColumnIndex),
+                    PlannedNumberingCellRole.Image, out guardText, out guardError))
+                    throw new InvalidOperationException(guardError);
                 try
                 {
                     inserted = _imageWriter.InsertImageFast(
@@ -399,6 +397,7 @@ namespace WordTools.Services
                     insertError = InsertionErrorClassifier.Classify(ex);
                 }
 
+                context.ImageExecution.Complete(placement, inserted);
                 if (inserted)
                 {
                     context.BatchContext.ClearRowAvailability();
@@ -440,10 +439,15 @@ namespace WordTools.Services
             for (var index = 0; index < plan.Descriptions.Count; index++)
             {
                 var write = plan.Descriptions[index];
+                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
                 try
                 {
                     var cell = table.Cell(write.RowIndex, write.ColumnIndex);
-                    cell.Range.Text = write.Value;
+                    string originalText;
+                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Description, out originalText, out error)) return false;
+                    var range = cell.Range;
+                    context.RecordWrite();
+                    range.Text = write.Value;
                     cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
                     cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
                 }
@@ -493,6 +497,7 @@ namespace WordTools.Services
             for (var index = 0; index < plan.Numberings.Count; index++)
             {
                 var write = plan.Numberings[index];
+                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
                 if (undoSessionNeeded && !undoReady)
                 {
                     context.NumberingResult.RecordFailure(string.Format(
@@ -500,12 +505,12 @@ namespace WordTools.Services
                         write.RowIndex,
                         write.ColumnIndex,
                         undoStartError ?? "未知错误"));
-                    context.CurrentNumber++;
-                    continue;
+                    error = string.Format("R{0}C{1}: 无法开始编号撤销记录：{2}", write.RowIndex, write.ColumnIndex, undoStartError);
+                    return false;
                 }
 
                 string numberingError;
-                if (!BatchInsertExecutorHelpers.ApplyCellNumbering(
+                if (!BatchInsertPlannedNumbering.ApplyPlannedCellNumbering(
                     table,
                     write.RowIndex,
                     write.ColumnIndex,
@@ -514,13 +519,16 @@ namespace WordTools.Services
                     context.NumberAlignment,
                     context.CurrentNumber,
                     options.NumberPosition,
-                    out numberingError))
+                    BatchInsertPlannedNumbering.GetPlannedDescription(plan, write.RowIndex, write.ColumnIndex),
+                    out numberingError, context.RecordWrite))
                 {
                     context.NumberingResult.RecordFailure(string.Format(
                         "第 {0} 行第 {1} 列：{2}",
                         write.RowIndex,
                         write.ColumnIndex,
                         numberingError ?? "插入编号失败"));
+                    error = string.Format("R{0}C{1}: {2}", write.RowIndex, write.ColumnIndex, numberingError);
+                    return false;
                 }
                 else
                 {
@@ -546,13 +554,16 @@ namespace WordTools.Services
             for (var index = 0; index < plan.NaWrites.Count; index++)
             {
                 var write = plan.NaWrites[index];
-                TableDescriptionWriter.FillEmptyCellsWithNA(table, write.RowIndex, write.ColumnIndex, write.ColumnIndex);
+                if (!context.ImageExecution.IsRowFullyAttempted(write.RowIndex)) continue;
+                if (!TableDescriptionWriter.TryFillEmptyCellsWithNA(table, write.RowIndex, write.ColumnIndex,
+                    write.ColumnIndex, out error, beforeMutation: context.RecordWrite)) return false;
             }
 
             // 后置条件：占位文本必须与计划一致，否则视为坐标或结构已经漂移。
             for (var index = 0; index < plan.NaWrites.Count; index++)
             {
                 var write = plan.NaWrites[index];
+                if (!context.ImageExecution.IsRowFullyAttempted(write.RowIndex)) continue;
                 string actual;
                 try
                 {
@@ -618,7 +629,8 @@ namespace WordTools.Services
                 return false;
             }
 
-            return true;
+            return BatchInsertPlannedNumbering.VerifyPlannedNumbering(context, plan, out error)
+                && context.NumberingBoundary != null && context.NumberingBoundary.TryVerify(out error);
         }
 
         private void Configure(BatchInsertContext context)

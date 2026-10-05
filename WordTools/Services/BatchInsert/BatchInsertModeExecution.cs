@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
@@ -68,6 +70,9 @@ namespace WordTools.Services.BatchInsert
 
         internal int NormalizedOwnedRowCount { get; set; }
 
+        internal IReadOnlyList<string> ObservedPassiveNumberingChanges { get; set; }
+            = BatchInsertRunAudit.SnapshotObservedChanges(null);
+
         /// <summary>
         /// 两种模式共用的结论映射：字段只允许来自真实执行期计数，<paramref name="fatalFailure"/>
         /// 由各模式自己判定（普通看故障分类，接续把任何未成功都视为致命）。
@@ -95,6 +100,7 @@ namespace WordTools.Services.BatchInsert
                 MergedCellCount = context.MergedCellRows.Count,
                 InsertedOwnedRowCount = context.InsertedOwnedRowCount,
                 NormalizedOwnedRowCount = context.NormalizedOwnedRowCount,
+                ObservedPassiveNumberingChanges = BatchInsertRunAudit.SnapshotObservedChanges(context.NumberingBoundary?.PassiveChanges),
             };
         }
     }

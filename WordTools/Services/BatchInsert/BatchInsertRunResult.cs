@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 
 namespace WordTools.Services.BatchInsert
 {
@@ -77,6 +78,9 @@ namespace WordTools.Services.BatchInsert
         internal int InsertedOwnedRowCount { get; set; }
 
         internal int NormalizedOwnedRowCount { get; set; }
+
+        internal IReadOnlyList<string> ObservedPassiveNumberingChanges { get; set; }
+            = BatchInsertRunAudit.SnapshotObservedChanges(null);
 
         internal BatchInsertRunAudit Audit { get; set; }
     }

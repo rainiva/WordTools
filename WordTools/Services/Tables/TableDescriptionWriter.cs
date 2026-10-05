@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using Microsoft.Office.Interop.Word;
+using WordTools.Services.BatchInsert.Planning;
 
 namespace WordTools.Services.Tables
 {
@@ -9,17 +10,45 @@ namespace WordTools.Services.Tables
         internal static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow = 2)
         {
             if (tbl == null) return;
-            if (imagesPerRow < 1) imagesPerRow = 1;
             try
             {
-                TableStructureService.PrepareTitleRow(tbl, ref rowIndex, imagesPerRow);
+                TableStructureService.PrepareTitleRow(tbl, ref rowIndex, Math.Max(1, imagesPerRow));
                 tbl.Cell(rowIndex, 1).Range.Text = titleText;
                 tbl.Rows[rowIndex].Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
                 rowIndex++;
             }
+            catch (Exception ex) { Debug.WriteLine("[TableService] CreateTitleRow error: " + ex.Message); }
+        }
+
+        internal static bool TryCreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow, out string error, Action beforeMutation = null)
+        {
+            error = null;
+            if (tbl == null) { error = "表格为空"; return false; }
+            if (imagesPerRow < 1) imagesPerRow = 1;
+            try
+            {
+                // Planned execution has already supplied and cleaned the row. The legacy helper appends
+                // rows and probes logical columns, neither of which is valid after a title was merged.
+                foreach (Cell cell in tbl.Rows[rowIndex].Cells)
+                {
+                    string text;
+                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Title, out text, out error)) return false;
+                }
+                TableStructureService.PreparePlannedTitleRow(tbl, rowIndex, beforeMutation);
+                var row = tbl.Rows[rowIndex];
+                var titleRange = row.Cells[1].Range;
+                beforeMutation?.Invoke();
+                titleRange.Text = titleText;
+                var paragraphFormat = row.Range.ParagraphFormat;
+                beforeMutation?.Invoke();
+                paragraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                rowIndex++;
+                return true;
+            }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] CreateTitleRow error: {ex.Message}");
+                error = ex.Message;
+                return false;
             }
         }
 
@@ -64,22 +93,39 @@ namespace WordTools.Services.Tables
 
         internal static void FillEmptyCellsWithNA(Table tbl, int rowIndex, int startCol, int endCol)
         {
-            if (tbl == null) return;
+            string error;
+            if (!TryFillEmptyCellsWithNA(tbl, rowIndex, startCol, endCol, out error, strictPlannedTarget: false))
+                Debug.WriteLine("[TableService] FillEmptyCellsWithNA error: " + error);
+        }
+
+        internal static bool TryFillEmptyCellsWithNA(Table tbl, int rowIndex, int startCol, int endCol, out string error, bool strictPlannedTarget = true, Action beforeMutation = null)
+        {
+            error = null;
+            if (tbl == null) { error = "表格为空"; return false; }
             try
             {
-                if (rowIndex < 1 || rowIndex > tbl.Rows.Count) return;
-                if (startCol < 1 || endCol > tbl.Columns.Count) return;
+                if (rowIndex < 1 || rowIndex > tbl.Rows.Count || startCol < 1 || endCol > tbl.Columns.Count)
+                { error = "N/A目标坐标无效"; return false; }
                 for (int col = startCol; col <= endCol; col++)
                 {
                     var cell = tbl.Cell(rowIndex, col);
-                    cell.Range.Text = "N/A";
-                    cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                    string text;
+                    if (strictPlannedTarget && !BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.NaPlaceholder, out text, out error)) return false;
+                    var range = cell.Range;
+                    beforeMutation?.Invoke();
+                    range.Text = "N/A";
+                    var paragraphFormat = cell.Range.ParagraphFormat;
+                    beforeMutation?.Invoke();
+                    paragraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                    beforeMutation?.Invoke();
                     cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
                 }
+                return true;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] FillEmptyCellsWithNA error: {ex.Message}");
+                error = ex.Message;
+                return false;
             }
         }
     }

@@ -233,6 +233,62 @@ namespace WordTools.Tests
             Assert.Equal(0, host.Attempts);
         }
 
+        [Fact]
+        public void Picture_receiver_read_failure_does_not_mark_or_insert()
+        {
+            var host = new PictureHost();
+            int marks = 0;
+            var range = Proxy<Microsoft.Office.Interop.Word.Range>((method, args) => throw new COMException("receiver unreadable"));
+            Assert.Null(new WordImageCellWriter(host).TryAddPictureWithRetry(range, "image.png", out _, () => marks++));
+            Assert.Equal(0, marks);
+            Assert.Equal(0, host.Attempts);
+        }
+
+        [Fact]
+        public void Picture_insertion_marks_immediately_before_host_mutation()
+        {
+            var host = new PictureHost();
+            var inline = Proxy<InlineShapes>((method, args) => 0);
+            var range = Proxy<Microsoft.Office.Interop.Word.Range>((method, args) => inline);
+            int marks = 0;
+            Assert.Same(host.Picture, new WordImageCellWriter(host).TryAddPictureWithRetry(range, "image.png", out _, () =>
+            {
+                Assert.Equal(0, host.Attempts);
+                marks++;
+            }));
+            Assert.Equal(1, marks);
+            Assert.Equal(1, host.Attempts);
+        }
+
+        [Theory]
+        [InlineData("\r\a", 0)]
+        [InlineData("old text\r\a", 1)]
+        public void Context_overwrite_marks_only_nonempty_text(string text, int expectedMarks)
+        {
+            int marks = 0, clears = 0;
+            var inline = Proxy<InlineShapes>((method, args) => 0);
+            var range = Proxy<Microsoft.Office.Interop.Word.Range>((method, args) =>
+            {
+                if (method.Name == "get_InlineShapes") return inline;
+                if (method.Name == "get_Text") return text;
+                if (method.Name == "get_Start") return 10;
+                if (method.Name == "get_End") return 20;
+                Assert.Equal("set_Text", method.Name);
+                Assert.Equal(1, marks);
+                clears++;
+                return null;
+            });
+            var cell = Proxy<Cell>((method, args) => range);
+            var context = new ImageInsertionBatchContext { BeforeMutation = () => marks++ };
+            context.GetOrCreateFloatingShapeIndex(() => FloatingShapeIndex.Create(new FloatingShapeAnchor[0]));
+            var clear = typeof(WordImageCellWriter).GetMethod("ClearCellContentForOverwrite",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
+                null, new[] { typeof(Cell), typeof(ImageInsertionBatchContext) }, null);
+            clear.Invoke(new WordImageCellWriter(new PictureHost()), new object[] { cell, context });
+            Assert.Equal(expectedMarks, marks);
+            Assert.Equal(expectedMarks, clears);
+        }
+
         private sealed class PictureHost : IImagePictureInsertionHost
         {
             internal int Attempts;

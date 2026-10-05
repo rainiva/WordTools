@@ -41,7 +41,7 @@ namespace WordTools.Services
     /// </summary>
     internal sealed class BatchInsertRecoverySession : IBatchInsertRecoveryScope
     {
-        /// <summary>固定记录名，与 Word 撤销列表中的显示一致。</summary>
+        /// <summary>撤销记录的基础显示名；COM 适配器会避开前一个同名记录。</summary>
         internal const string RecordName = "WordTools 批量插图";
 
         private readonly IOperationRecoveryContext _context;
@@ -116,7 +116,7 @@ namespace WordTools.Services
             return _started;
         }
 
-        /// <summary>标记本次已经产生真实文档写入。只有在此之后才允许回滚。</summary>
+        /// <summary>标记即将调用文档写入 API；COM 适配器仍须确认实际撤销记录的归属。</summary>
         public void RecordWrite()
         {
             _hasWrites = true;
@@ -205,12 +205,12 @@ namespace WordTools.Services
 
             if (_context.TryRollback(out error))
             {
-                RollbackAttempted = true;
+                RollbackAttempted = (_context as IOperationRecoveryObservation)?.RollbackAttempted ?? true;
                 RollbackSucceeded = true;
                 return true;
             }
 
-            RollbackAttempted = true;
+            RollbackAttempted = (_context as IOperationRecoveryObservation)?.RollbackAttempted ?? true;
             RollbackSucceeded = false;
 
             // 回滚失败是发布阻断级错误，必须带上固定错误码供上层识别。
@@ -220,7 +220,7 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 不重复结束记录：已提交/回滚过则什么都不做；
+        /// 不重复结束记录：成功提交/回滚过则什么都不做；关闭失败时仅重试结束自有记录，不补做 Undo。
         /// 仍处于记录中则结束记录（保留已写入内容），避免把 Word 的 UndoRecord 留在打开状态。
         /// </summary>
         internal bool TryDispose(out string error)
@@ -234,10 +234,18 @@ namespace WordTools.Services
             _disposed = true;
             if (_finished)
             {
+                if ((_context as IOperationRecoveryObservation)?.RecordStarted == true && !_context.TryCommit(out error))
+                {
+                    _disposed = false;
+                    LastError = error;
+                    return false;
+                }
                 return true;
             }
 
-            return TryCommit(out error);
+            if (TryCommit(out error)) return true;
+            _disposed = false;
+            return false;
         }
 
         public void Dispose()

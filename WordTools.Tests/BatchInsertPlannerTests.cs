@@ -24,6 +24,67 @@ namespace WordTools.Tests
             return new TableRowSnapshot(rowIndex, cells);
         }
 
+        [Fact]
+        public void Empty_template_plan_has_explicit_cleanup_without_auto_numbering()
+        {
+            var plan = BatchInsertPlanner.CreatePlan(
+                NormalInput(2, 3, 2, BatchDescriptionMode.Manual, createTitleRow: true)).Plan;
+            var targets = plan.NumberingCleanupTargets;
+            Assert.Equal(9, targets.Count);
+            Assert.Equal(2, targets.Count(x => x.Role == PlannedNumberingCellRole.Title));
+            Assert.Equal(3, targets.Count(x => x.Role == PlannedNumberingCellRole.Image));
+            Assert.Equal(3, targets.Count(x => x.Role == PlannedNumberingCellRole.Description));
+            Assert.Single(targets, x => x.Role == PlannedNumberingCellRole.NaPlaceholder);
+            Assert.DoesNotContain(targets, x => x.RowIndex < 2);
+            Assert.DoesNotContain(targets, x => x.RowIndex == 6 && x.ColumnIndex == 2);
+            Assert.Equal(new[] { 1, 2 }, targets.Where(x => x.Role == PlannedNumberingCellRole.Title).Select(x => x.ColumnIndex));
+            Assert.True(plan.HasAnyWrite);
+            Assert.Equal(6, plan.MaxTargetRow);
+            Assert.DoesNotContain(plan.TableMutations, x => x.Kind == PlannedTableMutationKind.ClearNumbering);
+        }
+
+        [Fact]
+        public void Cleanup_targets_are_readonly_and_description_numbering_is_deduplicated()
+        {
+            var descriptions = new List<PlannedCellWrite> { new PlannedCellWrite(4, 1, "text", PlannedCellWriteKind.Description) };
+            var plan = new BatchInsertPlan(null, null, descriptions,
+                new[] { new PlannedCellWrite(4, 1, "1", PlannedCellWriteKind.Numbering) }, null, null, 2);
+            descriptions.Clear();
+            var target = Assert.Single(plan.NumberingCleanupTargets);
+            Assert.Equal(PlannedNumberingCellRole.Description, target.Role);
+            Assert.Equal(4, plan.MaxTargetRow);
+            Assert.Throws<System.NotSupportedException>(() =>
+                ((IList<PlannedNumberingCleanup>)plan.NumberingCleanupTargets).Clear());
+        }
+
+        [Fact]
+        public void Cleanup_rejects_mutually_exclusive_cell_roles()
+        {
+            Assert.Throws<System.ArgumentException>(() => new BatchInsertPlan(null,
+                new[] { new PlannedImagePlacement(2, 1, "a.jpg", 0) },
+                new[] { new PlannedCellWrite(2, 1, "text", PlannedCellWriteKind.Description) },
+                null, null, null, 2));
+        }
+
+        [Fact]
+        public void No_description_cleanup_does_not_create_description_rows()
+        {
+            var plan = BatchInsertPlanner.CreatePlan(NormalInput(2, 3, 2)).Plan;
+            Assert.Empty(plan.Descriptions);
+            Assert.Equal(0, plan.InsertedDescriptionRowCount);
+            Assert.Equal(4, plan.NumberingCleanupTargets.Count);
+            Assert.DoesNotContain(plan.NumberingCleanupTargets, x => x.Role == PlannedNumberingCellRole.Description);
+        }
+
+        [Fact]
+        public void Continuation_cleanup_excludes_existing_preceding_columns()
+        {
+            var plan = BatchInsertPlanner.CreatePlan(ContinuationInput(2, 2, 1, 2,
+                ImageRowWithGap(1, 2, 2), BatchDescriptionMode.Manual)).Plan;
+            Assert.Equal(2, plan.NumberingCleanupTargets.Count);
+            Assert.All(plan.NumberingCleanupTargets, x => Assert.Equal(2, x.ColumnIndex));
+        }
+
         private static TableRowSnapshot ImageRow(int rowIndex, int columnCount)
         {
             var kinds = new TableCellContentKind[columnCount];

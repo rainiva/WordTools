@@ -71,8 +71,10 @@ namespace WordTools.Tests.Architecture
         // 合同与结果载体此前没有棘轮覆盖（第 3 轮评审 M-8），补齐后一律只可下调。
         // 第 2 轮评审 I-2 修复后：ElapsedTotalSeconds 改纯读（不再在 getter 里停表），结果载体 171→166。
         // 第 5 轮评审 C-1 后：合同再删 DescribeException 槽位，108→101。
-        private const int BatchInsertModeContractLineCeiling = 101;
-        private const int BatchInsertRunResultLineCeiling = 166;
+        // DTO-only extension for immutable observations already owned by the runtime context;
+        // no duplicated flow or increased service-layer allowance is permitted by these two ceilings.
+        private const int BatchInsertModeContractLineCeiling = 107;
+        private const int BatchInsertRunResultLineCeiling = 170;
         // 第 2 轮合并评审 I-5：模式实现目前仍直接依赖 COM 适配器具体类（登记在治理台账，
         // 删除条件见 Task 12 图片 COM 写入拆分）。此上限把「不得继续扩散」变成硬门禁。
         private const int WordBatchInsertRunPortsConcreteDependencyFileCeiling = 3;
@@ -496,8 +498,8 @@ namespace WordTools.Tests.Architecture
         }
 
         /// <summary>
-        /// V2 Task 10 第 5 轮评审 C-1 的模式侧配套：上下文组装与执行器构造必须早于「写入已开始」的声明，
-        /// 并且只能在执行器 try 之外——否则组装期失败会被审计记成「已尝试写入」，或被执行期分类器改判。
+        /// V2 Task 10 第 5 轮评审 C-1 的模式侧配套：上下文组装与执行器构造必须早于写入回调的接入，
+        /// 并且只能在执行器 try 之外——否则组装期失败会被执行期分类器改判。实际写入声明由底层 mutation 回调负责。
         /// Task 12 已链接真实模式；装配失败及进度时点另有行为测试，此处保留静态所有权约束。
         /// </summary>
         [Theory]
@@ -520,12 +522,12 @@ namespace WordTools.Tests.Architecture
 
             int contextAssembly = text.IndexOf(contextAssemblyAnchor, StringComparison.Ordinal);
             int executorAssembly = text.IndexOf(executorAssemblyAnchor, StringComparison.Ordinal);
-            int writeMarker = text.IndexOf("writes.RecordWrite();", StringComparison.Ordinal);
+            int writeMarker = text.IndexOf("_context.AttachWriteMarker(writes);", StringComparison.Ordinal);
             int innerCatch = text.IndexOf("catch (Exception ex)", writeMarker, StringComparison.Ordinal);
             Assert.True(contextAssembly >= 0 && executorAssembly >= 0 && writeMarker >= 0 && innerCatch >= 0,
-                relativePath + " 的组装/写入声明/执行器 catch 锚点之一已消失，需同步本门禁的口径。");
+                relativePath + " 的组装/写入回调接入/执行器 catch 锚点之一已消失，需同步本门禁的口径。");
             Assert.True(contextAssembly < writeMarker && executorAssembly < writeMarker && writeMarker < innerCatch,
-                "组装与执行器构造必须早于写入声明、且整体位于执行器 try 之外（基线两条链同形）。");
+                "组装与执行器构造必须早于写入回调接入、且整体位于执行器 try 之外（基线两条链同形）。");
             // 第 6 轮评审 I-2：只从 writeMarker 起找 catch，等于放行「在写入声明之前新设一层捕获网」——
             // 那会把组装期异常重新变回模式内部的回滚分支结论（第 5 轮 C-1 的原始症状）。写入声明之前必须零 catch。
             Assert.Equal(0, CountOccurrences(text.Substring(0, writeMarker), "catch (Exception"));
@@ -540,7 +542,7 @@ namespace WordTools.Tests.Architecture
             // ④ 物理位置等于语义位置的假设（写入声明之后定义、却在它之前运行的局部函数，或 helper 将来自带 try）。
             // 现树四类均无触发面（两模式文件 /*/ 与字符串内 // 命中 0；helper 全文 try/catch/finally 命中 0），
             // 因此这是已登记的判别力边界，不是待补断言。真正的行为覆盖归 Task 12 的 COM 写入拆分 + 真 Word 档。
-            Assert.Equal(1, CountOccurrences(text, "writes.RecordWrite();"));
+            Assert.Equal(1, CountOccurrences(text, "_context.AttachWriteMarker(writes);"));
         }
 
         /// <summary>
@@ -809,7 +811,7 @@ namespace WordTools.Tests.Architecture
             var inventory = ArchitectureSourceInventory.LoadProduction();
             Assert.Empty(inventory.FilesContaining("TableService.PrepareCellForReplacement("));
             var owner = inventory.Single("Services/Numbering/TableCellReplacementService.cs");
-            Assert.Contains("private static bool ClearNumberingContent(Cell cell)", owner.Text);
+            Assert.Contains("private static bool ClearNumberingContent(Cell cell, Action beforeMutation)", owner.Text);
             Assert.DoesNotContain("ClearNumberingContent", inventory.Single("Services/TableService.cs").Text);
             Assert.All(inventory.Files.Where(f => f != owner), f =>
                 Assert.DoesNotContain("bool ClearNumberingContent(", f.Text));

@@ -12,19 +12,25 @@ namespace WordTools.Services.Numbering
         private readonly NumberingSequenceCursor _cursor;
         private bool _hasApplied;
 
-        public NativeNumberingWriteSession(Document document, int startNumber)
+        public NativeNumberingWriteSession(Document document, int startNumber, Action beforeMutation = null)
         {
             _document = document ?? throw new ArgumentNullException(nameof(document));
             _cursor = new NumberingSequenceCursor(startNumber);
 
             object outlineNumbered = false;
             object templateName = "WordToolsNative_" + Guid.NewGuid().ToString("N");
-            _template = document.ListTemplates.Add(ref outlineNumbered, ref templateName);
+            var templates = document.ListTemplates;
+            beforeMutation?.Invoke();
+            _template = templates.Add(ref outlineNumbered, ref templateName);
 
             ListLevel level = _template.ListLevels[1];
+            beforeMutation?.Invoke();
             level.NumberStyle = WdListNumberStyle.wdListNumberStyleArabic;
+            beforeMutation?.Invoke();
             level.NumberFormat = "%1.";
+            beforeMutation?.Invoke();
             level.StartAt = startNumber;
+            beforeMutation?.Invoke();
             level.TrailingCharacter = WdTrailingCharacter.wdTrailingSpace;
         }
 
@@ -32,7 +38,9 @@ namespace WordTools.Services.Numbering
             Cell cell,
             WdParagraphAlignment alignment,
             out int expected,
-            out string error)
+            out string error,
+            bool preservePlannedText = false,
+            Action beforeMutation = null)
         {
             expected = 0;
             error = null;
@@ -44,7 +52,7 @@ namespace WordTools.Services.Numbering
 
             try
             {
-                WordRange range = cell.Range;
+                WordRange range = cell.Range.Duplicate;
                 if (!IsSameComObject(range.Document, _document))
                 {
                     error = "编号会话不能跨文档";
@@ -52,20 +60,23 @@ namespace WordTools.Services.Numbering
                 }
 
                 range.SetRange(range.Start, range.End - 1);
-                string text = NumberingTextParser.PrepareCellTextForNativeNumbering(
-                    range.Text ?? string.Empty);
+                string text = preservePlannedText ? (range.Text ?? string.Empty)
+                    : NumberingTextParser.PrepareCellTextForNativeNumbering(range.Text ?? string.Empty);
 
-                range.ListFormat.RemoveNumbers();
-                for (int i = range.Fields.Count; i >= 1; i--)
+                if (!NumberingClearService.TryRemoveListNumberingFromCell(cell, out error, beforeMutation)) return false;
+                for (int i = preservePlannedText ? 0 : range.Fields.Count; i >= 1; i--)
                 {
-                    if (range.Fields[i].Type == WdFieldType.wdFieldSequence)
+                    var field = range.Fields[i];
+                    if (field.Type == WdFieldType.wdFieldSequence)
                     {
-                        range.Fields[i].Delete();
+                        beforeMutation?.Invoke();
+                        field.Delete();
                     }
                 }
 
                 range = cell.Range;
                 range.SetRange(range.Start, range.End - 1);
+                beforeMutation?.Invoke();
                 range.Text = text;
                 range = cell.Range;
                 range.SetRange(range.Start, range.End - 1);
@@ -75,13 +86,17 @@ namespace WordTools.Services.Numbering
                 object applyTo = WdListApplyTo.wdListApplyToSelection;
                 object defaultListBehavior = WdDefaultListBehavior.wdWord10ListBehavior;
                 object applyLevel = 1;
-                range.ListFormat.ApplyListTemplateWithLevel(
+                var list = range.ListFormat;
+                beforeMutation?.Invoke();
+                list.ApplyListTemplateWithLevel(
                     _template,
                     ref continuePrevious,
                     ref applyTo,
                     ref defaultListBehavior,
                     ref applyLevel);
-                range.ParagraphFormat.Alignment = alignment;
+                var paragraphFormat = range.ParagraphFormat;
+                beforeMutation?.Invoke();
+                paragraphFormat.Alignment = alignment;
 
                 int observed = range.ListFormat.ListValue;
                 if (observed != expected)

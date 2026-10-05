@@ -142,7 +142,7 @@ namespace WordTools.Services.Images
         /// 带重试机制的 AddPicture 调用
         /// 处理 Word COM 繁忙时的 RPC_E_SERVERCALL_RETRYLATER 错误
         /// </summary>
-        internal InlineShape TryAddPictureWithRetry(Range targetRange, string imagePath, out string errorMessage)
+        internal InlineShape TryAddPictureWithRetry(Range targetRange, string imagePath, out string errorMessage, Action beforeMutation = null)
         {
             errorMessage = null;
             InlineShape shape = null;
@@ -151,13 +151,15 @@ namespace WordTools.Services.Images
             {
                 try
                 {
+                    if (beforeMutation != null) _ = targetRange.InlineShapes;
+                    beforeMutation?.Invoke();
                     shape = _pictureHost.AddPicture(targetRange, imagePath);
 
                     // 验证插入后的尺寸是否有效
                     if (shape.Width <= 0 || shape.Height <= 0)
                     {
                         errorMessage = "图片尺寸异常（Width=" + shape.Width + ", Height=" + shape.Height + "）";
-                        try { shape.Delete(); } catch (Exception deleteEx) { System.Diagnostics.Debug.WriteLine("删除异常尺寸图片失败: " + deleteEx.Message); }
+                        try { beforeMutation?.Invoke(); shape.Delete(); } catch (Exception deleteEx) { System.Diagnostics.Debug.WriteLine("删除异常尺寸图片失败: " + deleteEx.Message); }
                         return null;
                     }
 
@@ -279,7 +281,9 @@ namespace WordTools.Services.Images
                 {
                     try
                     {
-                        cellRange.InlineShapes[i].Delete();
+                        var picture = cellRange.InlineShapes[i];
+                        context.BeforeMutation?.Invoke();
+                        picture.Delete();
                     }
                     catch (Exception ex)
                     {
@@ -313,6 +317,7 @@ namespace WordTools.Services.Images
                                 if (shape != null && shape.Anchor != null &&
                                     ImageDimensionPolicy.IsShapeAnchorWithinCell(shape.Anchor.Start, shape.Anchor.End, cellRange.Start, cellRange.End))
                                 {
+                                    context.BeforeMutation?.Invoke();
                                     shape.Delete();
                                 }
                             }
@@ -328,7 +333,13 @@ namespace WordTools.Services.Images
                     }
                 }
 
-                targetCell.Range.Text = "";
+                var textRange = targetCell.Range;
+                // An empty existing cell is a read-only no-op, not an undoable write.
+                if (context.BeforeMutation == null || (textRange.Text ?? string.Empty).Trim('\r', '\n', '\a').Length != 0)
+                {
+                    context.BeforeMutation?.Invoke();
+                    textRange.Text = "";
+                }
             }
             finally
             {
@@ -481,7 +492,7 @@ namespace WordTools.Services.Images
 
                 // 插入图片（带重试）
                 var addPictureWatch = System.Diagnostics.Stopwatch.StartNew();
-                var p = TryAddPictureWithRetry(targetCell.Range, imagePath, out errorMessage);
+                var p = TryAddPictureWithRetry(targetCell.Range, imagePath, out errorMessage, context?.BeforeMutation);
                 addPictureWatch.Stop();
                 if (context != null)
                 {
@@ -498,6 +509,7 @@ namespace WordTools.Services.Images
                 try
                 {
                     // 设置锁定宽高比（msoTrue = -1）
+                    context?.BeforeMutation?.Invoke();
                     _pictureHost.SetAspectRatio(p, -1);
 
                     // 一次性计算并应用缩放（减少 COM 交互次数）
@@ -506,17 +518,26 @@ namespace WordTools.Services.Images
                     // 保留历史写入顺序：锁定时 Width 写入可能联动 Height，下一次读取必须取联动后的值。
                     if (scaleRatio < 1.0f)
                     {
-                        p.Width = ImageDimensionPolicy.ScaleDimension(p.Width, scaleRatio);
-                        p.Height = ImageDimensionPolicy.ScaleDimension(p.Height, scaleRatio);
+                        float width = ImageDimensionPolicy.ScaleDimension(p.Width, scaleRatio);
+                        context?.BeforeMutation?.Invoke();
+                        p.Width = width;
+                        float height = ImageDimensionPolicy.ScaleDimension(p.Height, scaleRatio);
+                        context?.BeforeMutation?.Invoke();
+                        p.Height = height;
                     }
 
                     // 最小高度限制（安全处理：临时解除锁定，按比例调整宽高）
                     var minimum = ImageDimensionPolicy.GetMinimumHeightAdjustment(minHeightPoints > 0 ? p.Height : 0, minHeightPoints);
                     if (minimum.ShouldApply)
                     {
+                        context?.BeforeMutation?.Invoke();
                         _pictureHost.SetAspectRatio(p, 0);
+                        context?.BeforeMutation?.Invoke();
                         p.Height = minimum.TargetDimension;
-                        p.Width = ImageDimensionPolicy.ScaleDimension(p.Width, minimum.Scale);
+                        float width = ImageDimensionPolicy.ScaleDimension(p.Width, minimum.Scale);
+                        context?.BeforeMutation?.Invoke();
+                        p.Width = width;
+                        context?.BeforeMutation?.Invoke();
                         _pictureHost.SetAspectRatio(p, -1);
                     }
 
@@ -524,9 +545,14 @@ namespace WordTools.Services.Images
                     var widthLimit = ImageDimensionPolicy.GetWidthLimitAdjustment(p.Width, cellWidth);
                     if (widthLimit.ShouldApply)
                     {
+                        context?.BeforeMutation?.Invoke();
                         _pictureHost.SetAspectRatio(p, 0);
+                        context?.BeforeMutation?.Invoke();
                         p.Width = widthLimit.TargetDimension;
-                        p.Height = ImageDimensionPolicy.ScaleDimension(p.Height, widthLimit.Scale);
+                        float height = ImageDimensionPolicy.ScaleDimension(p.Height, widthLimit.Scale);
+                        context?.BeforeMutation?.Invoke();
+                        p.Height = height;
+                        context?.BeforeMutation?.Invoke();
                         _pictureHost.SetAspectRatio(p, -1);
                     }
                 }

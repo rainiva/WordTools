@@ -149,7 +149,7 @@ namespace WordTools.Services
             string sourceLabel,
             NumberingUndoSession numberingUndoSession,
             NumberingOperationResult numberingResult,
-            int currentNumber)
+            int currentNumber, string initialNumberSource = null)
         {
             var context = new BatchInsertContext(
                 request,
@@ -165,14 +165,13 @@ namespace WordTools.Services
                 telemetry.Diagnostics,
                 appContext,
                 progressReporter,
-                escapeMonitor)
+                escapeMonitor, currentNumber, initialNumberSource)
             {
                 Target = target,
                 RecoverySession = recoverySession,
                 // 两条链的新行都只允许以写前捕获的可信普通行列形为恢复模板。
                 ColumnShape = prepared.ColumnShape,
                 RowIndex = target.RowIndex,
-                CurrentNumber = currentNumber,
                 NumberAlignment = ResolveNumberAlignment(request.Options.NumberAlignment),
                 FailCount = prepared.InvalidFiles.Count,
             };

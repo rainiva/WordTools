@@ -3,12 +3,15 @@ using System;
 namespace WordTools.Services.Settings
 {
     /// <summary>
-    /// Word 会话级每行图片数唯一持有者。仅存内存（随 Word 进程生命周期），
+    /// Word 会话级每行图片数唯一持有者。仅存内存，打开/新建文档时重置，
     /// 默认 2、接受 1..4，绝不写注册表（INV-WRITER）。
     /// </summary>
     public sealed class InsertPhotosSessionSettingsStore : IInsertPhotosSessionSettingsStore
     {
         private int _imagesPerRow = InsertPhotosLayoutUiState.DefaultImagesPerRow;
+
+        /// <summary>开始新的文档使用会话；不依赖 WINWORD 是否真正退出。</summary>
+        public void Reset() => _imagesPerRow = InsertPhotosLayoutUiState.DefaultImagesPerRow;
 
         public InsertPhotosSessionSettings Load()
         {

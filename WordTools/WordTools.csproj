@@ -24,7 +24,7 @@
     <UpdateRequired>false</UpdateRequired>
     <MapFileExtensions>true</MapFileExtensions>
     <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>1.4.0.0</ApplicationVersion>
+    <ApplicationVersion>1.4.6.0</ApplicationVersion>
     <UseApplicationTrust>false</UseApplicationTrust>
     <BootstrapperEnabled>true</BootstrapperEnabled>
     <SignManifests>false</SignManifests>
@@ -138,6 +138,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertTargetResolver.cs" />
     <Compile Include="Services\BatchInsert\Planning\PlannedKinds.cs" />
     <Compile Include="Services\BatchInsert\Planning\PlannedCellWrite.cs" />
+    <Compile Include="Services\BatchInsert\Planning\PlannedNumberingCleanup.cs" />
     <Compile Include="Services\BatchInsert\Planning\PlannedImagePlacement.cs" />
     <Compile Include="Services\BatchInsert\Planning\PlannedRowInsertion.cs" />
     <Compile Include="Services\BatchInsert\Planning\PlannedTableMutation.cs" />
@@ -148,6 +149,10 @@
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertNumberingStart.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertImageExecution.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertNumberingBoundary.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertPlannedNumbering.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContinuationExecutor.cs" />
     <Compile Include="Services\BatchInsert\IBatchInsertNormalPlanActions.cs" />
@@ -172,8 +177,10 @@
     <Compile Include="Services\Adapters\WordApplicationContext.cs" />
     <Compile Include="Services\Adapters\WordUndoRecordContext.cs" />
     <Compile Include="Services\Adapters\WordOperationRecoveryContext.cs" />
+    <Compile Include="Services\Adapters\OwnedUndoRecordPolicy.cs" />
     <Compile Include="Services\WordUndoScope.cs" />
     <Compile Include="Services\Numbering\NumberingTextParser.cs" />
+    <Compile Include="Services\Numbering\TemplateNumberingPolicy.cs" />
     <Compile Include="Services\Numbering\NumberingSequenceCursor.cs" />
     <Compile Include="Services\Numbering\NativeNumberingWriteSession.cs" />
     <Compile Include="Services\Numbering\NumberingOperationResult.cs" />
@@ -239,6 +246,7 @@
     <Compile Include="Services\Tables\TableStructureChangeResult.cs" />
     <Compile Include="Services\Tables\TableStructureService.cs" />
     <Compile Include="Services\Tables\TableStructureService.Legacy.cs" />
+    <Compile Include="Services\Tables\TableStructureService.PlannedTitle.cs" />
     <Compile Include="Services\Tables\TableStructureService.LegacySearch.cs" />
     <Compile Include="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="Services\Tables\TableColumnShapeStatus.cs" />

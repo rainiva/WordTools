@@ -24,7 +24,9 @@ namespace WordTools.Services
             InsertionPerformanceDiagnostics diagnostics,
             IWordApplicationContext appContext,
             IProgressReporter progressReporter,
-            EscapeKeyMonitor escapeMonitor)
+            EscapeKeyMonitor escapeMonitor,
+            int initialNumber = 1,
+            string initialNumberSource = null)
         {
             Request = request ?? throw new ArgumentNullException(nameof(request));
             Table = table ?? throw new ArgumentNullException(nameof(table));
@@ -43,6 +45,9 @@ namespace WordTools.Services
             FailedFiles = new List<(string fileName, string errorReason)>();
             MergedCellRows = new List<int>();
             OverwriteWarnings = new List<string>();
+            InitialNumber = initialNumber;
+            InitialNumberSource = initialNumberSource ?? string.Empty;
+            CurrentNumber = initialNumber;
         }
 
         public BatchInsertRequest Request { get; }
@@ -82,6 +87,21 @@ namespace WordTools.Services
         /// </summary>
         public int InsertedOwnedRowCount { get; set; }
 
+        public HashSet<int> OwnedRowIndices { get; } = new HashSet<int>();
+        public BatchInsertImageExecution ImageExecution { get; } = new BatchInsertImageExecution();
+        public BatchInsertNumberingBoundary NumberingBoundary { get; set; }
+        public BatchInsertContinuationExecutor.Preparation ContinuationPreparation { get; set; }
+        internal IBatchInsertWriteMarker WriteMarker { get; set; }
+
+        /// <summary>Called only at an impending Word mutation after its fallible ownership/receiver reads.</summary>
+        internal void RecordWrite() => WriteMarker?.RecordWrite();
+
+        internal void AttachWriteMarker(IBatchInsertWriteMarker marker)
+        {
+            WriteMarker = marker;
+            BatchContext.BeforeMutation = RecordWrite;
+        }
+
         /// <summary>其中处置为 <c>NormalizedOwnedRow</c>（Split 恢复）的行数。</summary>
         public int NormalizedOwnedRowCount { get; set; }
         public string RunMode { get; }
@@ -100,6 +120,8 @@ namespace WordTools.Services
         public List<string> OverwriteWarnings { get; }
         public WdParagraphAlignment NumberAlignment { get; set; }
         public int RowIndex { get; set; }
+        public int InitialNumber { get; }
+        public string InitialNumberSource { get; }
         public int CurrentNumber { get; set; }
         public bool IsFirstSeqField { get; set; }
         public int ProcessedCount { get; set; }

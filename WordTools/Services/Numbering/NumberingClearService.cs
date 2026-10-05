@@ -10,6 +10,26 @@ namespace WordTools.Services.Numbering
 {
     internal static class NumberingClearService
     {
+        /// <summary>Removes list formatting only; the caller must establish ownership and protect objects.</summary>
+        internal static bool TryRemoveListNumberingFromCell(Cell cell, out string error, Action beforeMutation = null)
+        {
+            error = null;
+            if (cell == null) { error = "编号清理目标为空"; return false; }
+            try
+            {
+                Range range = cell.Range.Duplicate;
+                range.SetRange(range.Start, range.End - 1);
+                var list = range.ListFormat;
+                if (list.ListType == WdListType.wdListNoNumbering) return true;
+                beforeMutation?.Invoke();
+                list.RemoveNumbers();
+                if (range.ListFormat.ListType == WdListType.wdListNoNumbering) return true;
+                error = "清理后目标仍带有 Word 列表编号";
+                return false;
+            }
+            catch (Exception ex) { error = ex.Message; return false; }
+        }
+
         private static void SafeIgnore(Exception ex, string context)
         {
             Debug.WriteLine($"{context}: {ex.Message}");

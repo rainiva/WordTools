@@ -11,6 +11,8 @@ namespace WordTools.Tests
         [InlineData("描述", 0, false)]
         [InlineData("", 0, false)]
         [InlineData("abc", 0, false)]
+        [InlineData("1.2 型号", 0, false)]
+        [InlineData("1.model", 0, false)]
         public void TryParseLeadingNumber_parses_plain_text_prefix(string text, int expected, bool shouldParse)
         {
             bool parsed = NumberingTextParser.TryParseLeadingNumber(text, out int number);
@@ -27,6 +29,7 @@ namespace WordTools.Tests
         [InlineData("1. ", "")]
         [InlineData("abc", "abc")]
         [InlineData("", "")]
+        [InlineData("1.2 型号", "1.2 型号")]
         public void StripPlainTextNumberPrefix_removes_leading_number_dot(string input, string expected)
         {
             Assert.Equal(expected, NumberingTextParser.StripPlainTextNumberPrefix(input));
@@ -44,6 +47,7 @@ namespace WordTools.Tests
         [InlineData("1.", "")]
         [InlineData("12. 描述", "描述")]
         [InlineData("描述", "描述")]
+        [InlineData("1.2 型号", "1.2 型号")]
         public void PrepareCellTextForPlainNumbering_removes_existing_number_only(
             string input,
             string expected)

@@ -41,6 +41,7 @@
     <Compile Include="..\WordTools\Services\Abstractions\IBatchInsertRiskConfirmationService.cs" Link="Services\Abstractions\IBatchInsertRiskConfirmationService.cs" />
     <Compile Include="..\WordTools\Services\WordUndoScope.cs" Link="Services\WordUndoScope.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingTextParser.cs" Link="Services\Numbering\NumberingTextParser.cs" />
+    <Compile Include="..\WordTools\Services\Numbering\TemplateNumberingPolicy.cs" Link="Services\Numbering\TemplateNumberingPolicy.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingSequenceCursor.cs" Link="Services\Numbering\NumberingSequenceCursor.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormat.cs" Link="Services\Numbering\NumberingFormat.cs" />
     <Compile Include="..\WordTools\Services\Numbering\NumberingFormatSignals.cs" Link="Services\Numbering\NumberingFormatSignals.cs" />
@@ -63,6 +64,7 @@
     <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyText.cs" Link="Services\Tables\TableCellInspector.LegacyText.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyAvailability.cs" Link="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableStructureService.Legacy.cs" Link="Services\Tables\TableStructureService.Legacy.cs" />
+    <Compile Include="..\WordTools\Services\Tables\TableStructureService.PlannedTitle.cs" Link="Services\Tables\TableStructureService.PlannedTitle.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableStructureService.LegacySearch.cs" Link="Services\Tables\TableStructureService.LegacySearch.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableDescriptionWriter.cs" Link="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="..\WordTools\Services\Numbering\TableCellReplacementService.cs" Link="Services\Numbering\TableCellReplacementService.cs" />
@@ -136,6 +138,7 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTarget.cs" Link="Services\BatchInsert\BatchInsertTarget.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedKinds.cs" Link="Services\BatchInsert\Planning\PlannedKinds.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedCellWrite.cs" Link="Services\BatchInsert\Planning\PlannedCellWrite.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedNumberingCleanup.cs" Link="Services\BatchInsert\Planning\PlannedNumberingCleanup.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedImagePlacement.cs" Link="Services\BatchInsert\Planning\PlannedImagePlacement.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedRowInsertion.cs" Link="Services\BatchInsert\Planning\PlannedRowInsertion.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\PlannedTableMutation.cs" Link="Services\BatchInsert\Planning\PlannedTableMutation.cs" />
@@ -144,6 +147,10 @@
     <Compile Include="..\WordTools\Services\BatchInsert\Planning\BatchInsertPlanner.cs" Link="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPreflight.cs" Link="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContext.cs" Link="Services\BatchInsert\BatchInsertContext.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNumberingStart.cs" Link="Services\BatchInsert\BatchInsertNumberingStart.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertImageExecution.cs" Link="Services\BatchInsert\BatchInsertImageExecution.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNumberingBoundary.cs" Link="Services\BatchInsert\BatchInsertNumberingBoundary.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertPlannedNumbering.cs" Link="Services\BatchInsert\BatchInsertPlannedNumbering.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRecoverySession.cs" Link="Services\BatchInsert\BatchInsertRecoverySession.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRiskSummary.cs" Link="Services\BatchInsert\BatchInsertRiskSummary.cs" />
     <!-- Task 12：真实运行端口、两个模式、协调器及 COM 辅助依赖一并链接。
@@ -162,6 +169,7 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertTargetResolver.cs" Link="Services\BatchInsert\BatchInsertTargetResolver.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" Link="Services\BatchInsert\WordBatchInsertPlanPreparationSource.cs" />
     <Compile Include="..\WordTools\Services\Adapters\WordOperationRecoveryContext.cs" Link="Services\Adapters\WordOperationRecoveryContext.cs" />
+    <Compile Include="..\WordTools\Services\Adapters\OwnedUndoRecordPolicy.cs" Link="Services\Adapters\OwnedUndoRecordPolicy.cs" />
     <Compile Include="..\WordTools\Services\Adapters\WordUndoRecordContext.cs" Link="Services\Adapters\WordUndoRecordContext.cs" />
     <Compile Include="..\WordTools\Services\InsertionResultPresenter.cs" Link="Services\InsertionResultPresenter.cs" />
     <Compile Include="..\WordTools\Services\TableNumberingService.cs" Link="Services\TableNumberingService.cs" />

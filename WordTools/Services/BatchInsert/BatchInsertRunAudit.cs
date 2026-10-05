@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
@@ -19,7 +21,8 @@ namespace WordTools.Services.BatchInsert
             bool rollbackAttempted,
             bool? rollbackSucceeded,
             bool writeStarted,
-            string newRowShape = null)
+            string newRowShape = null,
+            IEnumerable<string> observedPassiveNumberingChanges = null)
         {
             ColumnPolicy = columnPolicy ?? BatchInsertColumnPolicy.ExactMatch;
             ColumnsBefore = columnsBefore;
@@ -32,6 +35,7 @@ namespace WordTools.Services.BatchInsert
             RollbackSucceeded = rollbackSucceeded;
             WriteStarted = writeStarted;
             NewRowShape = newRowShape ?? BatchInsertNewRowShape.NotNeeded;
+            ObservedPassiveNumberingChanges = SnapshotObservedChanges(observedPassiveNumberingChanges);
         }
 
         /// <summary>
@@ -71,6 +75,15 @@ namespace WordTools.Services.BatchInsert
         /// 而这里描述的是唯一允许的结构例外「本次新增行的列形是怎么来的」。
         /// </summary>
         public string NewRowShape { get; }
+
+        /// <summary>Passive template-list changes observed during the attempt, including attempts later rolled back.
+        /// These observations describe execution evidence, not the document's final retained state.</summary>
+        public IReadOnlyList<string> ObservedPassiveNumberingChanges { get; }
+
+        internal static IReadOnlyList<string> SnapshotObservedChanges(IEnumerable<string> changes)
+        {
+            return new List<string>(changes ?? new string[0]).AsReadOnly();
+        }
     }
 
     /// <summary>新增行列形处置取值的唯一来源（发布阻断修复计划 Task 8.1 Step 1）。</summary>

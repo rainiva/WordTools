@@ -102,6 +102,9 @@ namespace WordTools.Services
 
         public InsertionPerformanceDiagnostics Diagnostics { get; }
 
+        /// <summary>Operation-owned write marker; invoked only after required reads, immediately before a Word mutation.</summary>
+        internal Action BeforeMutation { get; set; }
+
         public bool TryGetCachedRowAvailability(int rowIndex, out ImageRowAvailability rowAvailability)
         {
             return _rowAvailabilityCache.TryGetValue(rowIndex, out rowAvailability);
