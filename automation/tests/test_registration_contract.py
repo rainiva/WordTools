@@ -69,6 +69,10 @@ SCAN_SKIP_DIR_PARTS = {
     ".pytest_cache",
     "graphify-out",
     "node_modules",
+    # 验收证据与安装包产物：reports/ 下有解压出的旧版安装脚本副本，不是源码。
+    "reports",
+    "dist",
+    "Output",
 }
 
 # 写原语 = 会把 COM 注册或 Addins 键值落到磁盘/注册表的调用形式（与 C# 架构测试镜像同一合同）。

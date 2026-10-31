@@ -2100,7 +2100,7 @@ namespace BatchInsertE2E
                     var template = CaptureTrustedRowTemplate(wordToolsAssembly, table, 1, 2, payload);
                     if (template != null)
                     {
-                        var rowArgs = new object[] { table, 3, 2, template, null };
+                        var rowArgs = new object[] { table, 3, 2, template, null, null };
                         payload["struct_call_returned"] = InvokeStatic(
                             wordToolsAssembly, structureService, "TryInsertRowsWithShape", rowArgs);
                         RecordStructureResult(payload, "struct_rows", rowArgs[4]);
@@ -2172,7 +2172,7 @@ namespace BatchInsertE2E
             var writeTemplate = CaptureTrustedRowTemplate(wordToolsAssembly, table, 1, 2, payload);
             if (writeTemplate != null)
             {
-                var writeArgs = new object[] { table, 2, 1, writeTemplate, null };
+                var writeArgs = new object[] { table, 2, 1, writeTemplate, null, null };
                 payload["struct_call_returned"] = InvokeStatic(
                     wordToolsAssembly, "WordTools.Services.Tables.TableStructureService", "TryInsertRowsWithShape", writeArgs);
             }
@@ -2450,6 +2450,7 @@ namespace BatchInsertE2E
                 doc,
                 2,
                 (Action<string>)(message => progressMessages.Add(message ?? string.Empty)),
+                null,
             };
             return refreshMethod.Invoke(null, refreshArgs);
         }
@@ -2659,10 +2660,12 @@ namespace BatchInsertE2E
             var inspectCell = inspectorType.GetMethod(
                 "InspectCell", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             var snapshot = inspectCell.Invoke(null, new object[] { table, 1, 1 });
-            var prepare = tableServiceType.GetMethod(
+            var replacementType = wordToolsAssembly.GetType(
+                "WordTools.Services.Numbering.TableCellReplacementService", throwOnError: true);
+            var prepare = replacementType.GetMethod(
                 "PrepareCellForReplacement", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             var negativeControlPrepared = prepare != null
-                && (bool)prepare.Invoke(null, new object[] { table.Cell(1, 1), snapshot, false, true });
+                && (bool)prepare.Invoke(null, new object[] { table.Cell(1, 1), snapshot, false, true, null });
             var negativeControlAfter = DescribeScanRow(table, 1);
             payload["scan_negative_control_prepared"] = negativeControlPrepared;
             payload["scan_negative_control_text_after"] = negativeControlAfter;

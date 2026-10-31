@@ -129,13 +129,21 @@ function Get-MatrixGitEvidence {
         }
     }
 
-    $commitOutput = @(& $git.Source -c core.excludesFile=NUL -C $RepoRoot rev-parse HEAD 2>$null)
-    $commitExitCode = $LASTEXITCODE
-    $commit = if ($commitExitCode -eq 0) { (($commitOutput | ForEach-Object { [string]$_ }) -join "").Trim() } else { $null }
+    # Ignore the user's global excludes. Git for Windows resolves "NUL" and "/dev/null" as
+    # paths and fails on them, so point it at a real empty file instead.
+    $emptyExcludes = [System.IO.Path]::GetTempFileName()
+    try {
+        $commitOutput = @(& $git.Source -c "core.excludesFile=$emptyExcludes" -C $RepoRoot rev-parse HEAD 2>$null)
+        $commitExitCode = $LASTEXITCODE
+        $commit = if ($commitExitCode -eq 0) { (($commitOutput | ForEach-Object { [string]$_ }) -join "").Trim() } else { $null }
 
-    $statusOutput = @(& $git.Source -c core.excludesFile=NUL -C $RepoRoot status --porcelain --untracked-files=all 2>$null)
-    $statusExitCode = $LASTEXITCODE
-    $statusText = ($statusOutput | ForEach-Object { [string]$_ }) -join "`n"
+        $statusOutput = @(& $git.Source -c "core.excludesFile=$emptyExcludes" -C $RepoRoot status --porcelain --untracked-files=all 2>$null)
+        $statusExitCode = $LASTEXITCODE
+        $statusText = ($statusOutput | ForEach-Object { [string]$_ }) -join "`n"
+    }
+    finally {
+        Remove-Item -LiteralPath $emptyExcludes -Force -ErrorAction SilentlyContinue
+    }
 
     return [ordered]@{
         git_commit = if ([string]::IsNullOrWhiteSpace($commit)) { $null } else { $commit }
