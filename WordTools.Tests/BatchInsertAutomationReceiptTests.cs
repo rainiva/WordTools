@@ -37,7 +37,7 @@ namespace WordTools.Tests
         [Fact]
         public void Internal_execution_chain_returns_the_session_result()
         {
-            foreach (var type in new[] { typeof(BatchInsertRunCoordinator), typeof(ProgressService) })
+            foreach (var type in new[] { typeof(ProgressService) })
             foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
                 if (method.Name == "Run") Assert.Equal(typeof(BatchInsertRunResult), method.ReturnType);
         }

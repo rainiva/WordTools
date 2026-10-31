@@ -107,8 +107,7 @@ namespace WordTools.Services.BatchInsert
     /// write-started → execute → exit-scope → complete → result → dispose-recovery →
     /// audit → cleanup（由 BatchInsertRunSessionTests 的冻结序列钉住）。
     /// 普通与接续模式共用本类，模式差异只能经 <see cref="IBatchInsertModeExecution"/>
-    /// 与 <see cref="IBatchInsertRunPorts"/> 表达；<c>BatchInsertRunCoordinator</c>
-    /// 从此不再拥有第二条写入路径。
+    /// 与 <see cref="IBatchInsertRunPorts"/> 表达，不允许再复制一条写入路径。
     /// </summary>
     internal sealed class BatchInsertRunSession
     {

@@ -51,10 +51,6 @@ namespace WordTools.Tests.Architecture
         // 单是 #region Layout 就 551 行，≤550 与「布局留在视图文件」互斥；验收判据改为所有权/依赖/职责达标
         // + 本地板值棘轮（见治理台账 Task 9 记录与基线 §4 修订）。
         private const int InsertPhotosFormLineCeiling = 1104;
-        // V2 Task 10（RUN-LIFECYCLE）：920 行的双生命周期降为纯装配门面 79 行（计划目标 ≤350）。
-        // 拆出的新归属点全部纳入棘轮，防止生命周期在收敛后重新膨胀。
-        // 第 8 轮评审 R8-6：上限原先是 80（比实测松 1 行），与其余七项「上限即实测」的口径不一致，下调为 79。
-        private const int BatchInsertRunCoordinatorLineCeiling = 79;
         // 第 3 轮合并评审后：模式只保留「声明写入已开始」的权限（WriteTrackingScope 的死成员删除），
         // 提示标题与编号结果呈现统一归端口，会话 510→493、端口 412→410。
         // 第 5 轮评审 C-1 后：删掉会话对 Execute 的二次捕获网与 DescribeException 槽位，
@@ -171,7 +167,7 @@ namespace WordTools.Tests.Architecture
                 {
                     "Services/BatchInsert/BatchInsertContinuationModeExecution.cs",
                     "Services/BatchInsert/BatchInsertNormalModeExecution.cs",
-                    "Services/BatchInsert/BatchInsertRunCoordinator.cs",
+                    "Services/ProgressService.cs",
                 },
                 offenders,
                 StringComparer.Ordinal);
@@ -225,7 +221,6 @@ namespace WordTools.Tests.Architecture
 
         [Theory]
         [InlineData("Forms/InsertPhotosForm.cs", InsertPhotosFormLineCeiling)]
-        [InlineData("Services/BatchInsert/BatchInsertRunCoordinator.cs", BatchInsertRunCoordinatorLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertRunSession.cs", BatchInsertRunSessionLineCeiling)]
         [InlineData("Services/BatchInsert/WordBatchInsertRunPorts.cs", BatchInsertRunPortsLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertNormalModeExecution.cs", BatchInsertNormalModeExecutionLineCeiling)]
@@ -269,7 +264,7 @@ namespace WordTools.Tests.Architecture
         [InlineData(".TryComplete(", CanonicalBatchInsertRunSession)]
         [InlineData("未确认表格结构变更，已停止且未做任何修改。", CanonicalBatchInsertRunSession)]
         [InlineData("无法开始撤销记录，已停止且未做任何修改：", CanonicalBatchInsertRunSession)]
-        [InlineData("new BatchInsertRunSession(", "Services/BatchInsert/BatchInsertRunCoordinator.cs")]
+        [InlineData("new BatchInsertRunSession(", "Services/ProgressService.cs")]
         // 第 3 轮合并评审 I-2：执行上下文组装在两模式各存一份（51/92 行逐字相同）后必须合流，
         // 模式只允许传自己的差异位，否则给 BatchInsertContext 加字段时漏改一处即静默行为差异。
         [InlineData("new BatchInsertContext(", CanonicalBatchInsertExecutorHelpers)]
@@ -285,13 +280,13 @@ namespace WordTools.Tests.Architecture
         public void Batch_insert_coordinator_no_longer_owns_a_second_write_path()
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
-            var coordinator = inventory.Single("Services/BatchInsert/BatchInsertRunCoordinator.cs");
+            var coordinator = inventory.Single("Services/ProgressService.cs");
             // 旧的第二条生命周期（接续专用执行链）与它复制的收尾代码必须物理删除。
             Assert.DoesNotContain("RunContinuation", coordinator.Text);
             Assert.DoesNotContain("BatchInsertContinuationExecutor", coordinator.Text);
             Assert.DoesNotContain("BenchmarkLogEntry", coordinator.Text);
-            // 模式分流只允许「选择实现」；提示、恢复会话与基准日志都不再归协调器所有。
-            Assert.DoesNotContain("ShowWarning", coordinator.Text);
+            // 模式分流只允许「选择实现」；恢复会话与基准日志都不归门面所有。
+            // 门面唯一的提示是「Word 操作尚未结束」的并发闸门，发生在生命周期之外。
             Assert.DoesNotContain("BatchInsertRecoverySession", coordinator.Text);
             Assert.DoesNotContain("TryWriteBenchmarkLog", coordinator.Text);
             Assert.Contains("BatchInsertNormalModeExecution", coordinator.Text);
@@ -462,7 +457,7 @@ namespace WordTools.Tests.Architecture
 
             string[] lifecycleFiles =
             {
-                "Services/BatchInsert/BatchInsertRunCoordinator.cs",
+                "Services/ProgressService.cs",
                 CanonicalBatchInsertRunSession,
             };
             foreach (string file in lifecycleFiles)

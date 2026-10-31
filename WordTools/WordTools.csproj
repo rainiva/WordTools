@@ -148,7 +148,6 @@
     <Compile Include="Services\BatchInsert\Planning\BatchInsertPlanner.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
-    <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertAutomationReceipt.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertNumberingStart.cs" />

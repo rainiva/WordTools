@@ -6,13 +6,19 @@ using WordTools.Services.BatchInsert;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 批量插图公共门面；具体运行生命周期由协调器统一编排。
+    /// 批量插图公共门面：每次运行装配一套端口与一个模式实现，交给唯一生命周期
+    /// <see cref="BatchInsertRunSession"/>。
     /// </summary>
     public sealed class ProgressService
     {
-        private readonly BatchInsertRunCoordinator _coordinator;
         private readonly IWordApplicationContext _appContext;
+        private readonly IProgressReporter _progressReporter;
+        private readonly IFailureDetailsPresenter _failureDetailsPresenter;
         private readonly INotificationService _notification;
+        private readonly IBatchInsertRiskConfirmationService _riskConfirmationService;
+        private readonly BatchInsertExecutionPolicy _executionPolicy;
+        private readonly IBatchInsertAuditSink _auditSink;
+        private readonly ICancellationSignal _cancellationSignal;
 
         public ProgressService(
             IWordApplicationContext appContext,
@@ -69,16 +75,13 @@ namespace WordTools.Services
             ICancellationSignal cancellationSignal)
         {
             _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
+            _progressReporter = progressReporter;
+            _failureDetailsPresenter = failureDetailsPresenter;
             _notification = notificationService;
-            _coordinator = new BatchInsertRunCoordinator(
-                appContext,
-                progressReporter,
-                failureDetailsPresenter,
-                notificationService,
-                cancellationSignal,
-                riskConfirmationService,
-                executionPolicy,
-                auditSink);
+            _riskConfirmationService = riskConfirmationService;
+            _executionPolicy = executionPolicy;
+            _auditSink = auditSink;
+            _cancellationSignal = cancellationSignal ?? throw new ArgumentNullException(nameof(cancellationSignal));
         }
 
         /// <summary>
@@ -117,7 +120,22 @@ namespace WordTools.Services
                         Status = BatchInsertRunStatus.Rejected, ErrorMessage = message
                     };
                 }
-                return _coordinator.Run(request, target);
+                var ports = new WordBatchInsertRunPorts(
+                    _appContext,
+                    _progressReporter,
+                    _failureDetailsPresenter,
+                    _notification,
+                    _riskConfirmationService,
+                    _executionPolicy,
+                    _auditSink,
+                    _cancellationSignal);
+
+                // 模式选择是唯一分叉点；两种模式的其余差异各自待在自己的槽位里。
+                IBatchInsertModeExecution mode = request.IsContinuation
+                    ? new BatchInsertContinuationModeExecution(ports)
+                    : (IBatchInsertModeExecution)new BatchInsertNormalModeExecution(ports);
+
+                return new BatchInsertRunSession(ports).Run(request, target, mode);
             }
         }
     }

@@ -162,7 +162,6 @@
     <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertRunPorts.cs" Link="Services\BatchInsert\WordBatchInsertRunPorts.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNormalModeExecution.cs" Link="Services\BatchInsert\BatchInsertNormalModeExecution.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContinuationModeExecution.cs" Link="Services\BatchInsert\BatchInsertContinuationModeExecution.cs" />
-    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunCoordinator.cs" Link="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
     <Compile Include="..\WordTools\Services\ProgressService.cs" Link="Services\ProgressService.cs" />
     <Compile Include="..\WordTools\Services\NumberingRefreshService.cs" Link="Services\NumberingRefreshService.cs" />
     <Compile Include="..\WordTools\Interop\WordDocumentIdentity.cs" Link="Interop\WordDocumentIdentity.cs" />
