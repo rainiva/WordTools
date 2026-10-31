@@ -27,6 +27,29 @@ namespace WordTools.Tests
     [Collection(WinFormsUiCollection.Name)]
     public sealed class InsertPhotosFormLayoutTests
     {
+        [PluginUiFact]
+        public void Folder_depth_keeps_selection_when_subfolders_are_disabled()
+        {
+            using (var form = CreateForm())
+            {
+                var depth = (ComboBox)form.Controls.Find("cmbFolderDepth", true).Single();
+                var title = (ComboBox)form.Controls.Find("cmbFolderTitleFormat", true).Single();
+                var subfolders = (CheckBox)FindByText(form, "子目录");
+                depth.SelectedIndex = 3;
+                title.SelectedIndex = 1;
+                subfolders.Checked = false;
+                Assert.False(depth.Enabled);
+                Assert.Equal(3, depth.SelectedIndex);
+                Assert.True(title.Enabled);
+                subfolders.Checked = true;
+                Assert.True(depth.Enabled);
+                Assert.Equal(3, depth.SelectedIndex);
+                var snapshot = form.CaptureAutomationPeekSnapshot();
+                Assert.Equal(0, snapshot["folder_max_depth"]);
+                Assert.Equal(1, snapshot["folder_title_format"]);
+            }
+        }
+
         /// <summary>
         /// 真实构造并显示窗体。必须真的 Show()：控件未随父窗体显示时，
         /// WinForms 的 <c>Control.Visible</c> getter 一律返回 false，断言看不出联动是否生效。

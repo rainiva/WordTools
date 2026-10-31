@@ -3,7 +3,7 @@ using System.IO;
 namespace WordTools.Services.Settings
 {
     /// <summary>
-    /// 纯 state → 保存命令的投影（Task 1 步骤 5）：把窗体控件字段映射集中到此，
+    /// 纯 state → 保存命令的投影：把窗体控件字段映射集中到此，
     /// 窗体只负责读取控件值并调用本 mapper；目录有效性（PersistLastFolderPath）也统一在此判定。
     /// </summary>
     public static class InsertPhotosSettingsCommandMapper
@@ -21,7 +21,9 @@ namespace WordTools.Services.Settings
             bool useNativeNumbering,
             bool alignCenter,
             bool numberAfterDescription,
-            int imagesPerRow)
+            int imagesPerRow,
+            int folderMaxDepth = 1,
+            FolderTitleFormat folderTitleFormat = FolderTitleFormat.CurrentFolderName)
         {
             return new InsertPhotosSettingsSaveCommand
             {
@@ -39,6 +41,8 @@ namespace WordTools.Services.Settings
                 NumberAlignment = alignCenter ? 2 : 1,
                 NumberPosition = numberAfterDescription ? 2 : 1,
                 ImagesPerRow = imagesPerRow,
+                FolderMaxDepth = folderMaxDepth,
+                FolderTitleFormat = folderTitleFormat,
             };
         }
     }

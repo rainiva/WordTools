@@ -4,6 +4,7 @@ using Word = Microsoft.Office.Interop.Word;
 using WordTools.Services;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Forms;
 
 namespace WordTools
 {
@@ -57,8 +58,16 @@ namespace WordTools
 
         public void OnRefreshNumberingClick(Word.Application application)
         {
+            OnRefreshNumberingClick(application, true);
+        }
+
+        internal void OnRefreshNumberingClick(Word.Application application, bool promptForScope)
+        {
             var appContext = new WordApplicationContext(application);
-            var numberingRefreshService = new NumberingRefreshService(appContext, _notification);
+            Func<int, int?> selectStart = promptForScope
+                ? (Func<int, int?>)(row => NumberingRefreshScopeDialog.ChooseStartRow(row, new IntPtr(application.ActiveWindow.Hwnd)))
+                : null;
+            var numberingRefreshService = new NumberingRefreshService(appContext, _notification, selectStart);
             numberingRefreshService.RefreshFromCurrentSelection();
         }
 

@@ -59,6 +59,8 @@ namespace WordTools.Services
         /// <summary>其中经过 Split 恢复（NormalizedOwnedRow）的行数；只能小于等于 <see cref="InsertedOwnedRowCount"/>。</summary>
         public int NormalizedOwnedRowCount { get; set; }
         public string ErrorMessage { get; set; }
+        /// <summary>Supplemental measurements are written separately to preserve the legacy CSV schema.</summary>
+        public InsertionPerformanceDiagnostics Diagnostics { get; set; }
     }
 
     public static class BenchmarkLogService
@@ -120,6 +122,34 @@ namespace WordTools.Services
                 }
 
                 writer.WriteLine(BuildCsvLine(entry));
+            }
+            if (entry.Diagnostics != null)
+            {
+                // Optional diagnostics must not change the success or durability of the legacy benchmark row.
+                try { AppendPerformanceCsv(Path.ChangeExtension(filePath, "performance.csv"), entry); }
+                catch (Exception ex) { Debug.WriteLine("[BenchmarkLogService] supplemental measurements: " + ex.Message); }
+            }
+        }
+
+        private static void AppendPerformanceCsv(string path, BenchmarkLogEntry entry)
+        {
+            bool header = !File.Exists(path);
+            using (var writer = new StreamWriter(path, true, new UTF8Encoding(false)))
+            {
+                if (header) writer.WriteLine("schema_version,timestamp_utc,status,metric,count,total_ticks,frequency,total_ms");
+                var names = new List<string>(entry.Diagnostics.MetricNames());
+                if (entry.Diagnostics.GetCount("execution.total") > 0) names.Add("execution.unattributed");
+                foreach (var name in names)
+                {
+                    writer.WriteLine(string.Join(",", EscapeValues(new[]
+                    {
+                        "1", entry.TimestampUtc.ToString("O", CultureInfo.InvariantCulture), entry.Status, name,
+                        entry.Diagnostics.GetCount(name).ToString(CultureInfo.InvariantCulture),
+                        entry.Diagnostics.GetTicks(name).ToString(CultureInfo.InvariantCulture),
+                        Stopwatch.Frequency.ToString(CultureInfo.InvariantCulture),
+                        entry.Diagnostics.PreciseMilliseconds(name).ToString("F6", CultureInfo.InvariantCulture)
+                    })));
+                }
             }
         }
 

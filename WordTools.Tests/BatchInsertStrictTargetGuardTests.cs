@@ -133,6 +133,26 @@ public class BatchInsertStrictTargetGuardTests
     private static BatchInsertPlan TitlePlan(int row) => new(null, null, null, null, null,
         new[] { new PlannedTableMutation(PlannedTableMutationKind.CreateTitleRow, row, 2) }, 2);
 
+    [Theory]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 0, true)]
+    [InlineData(true, 1, false)]
+    public void Shared_description_writer_requires_image_success_and_protects_fields(bool imageSuccess, int fields, bool expected)
+    {
+        var fixture = new TargetFixture(fieldCount: fields, rowIndex: 2);
+        var plan = new BatchInsertPlan(null, fixture.ImagePlan.Images,
+            new[] { new PlannedCellWrite(2, 1, "caption", PlannedCellWriteKind.Description) },
+            null, null, null, 2);
+        var execution = new BatchInsertImageExecution();
+        execution.Initialize(plan);
+        execution.Complete(plan.Images[0], imageSuccess);
+        Assert.Equal(expected, TableDescriptionWriter.TryWritePlannedDescriptions(
+            fixture.Context.Table, plan, execution, () => fixture.Mutations.Add("Mark"), out _));
+        Assert.Equal(imageSuccess && fields == 0
+            ? new[] { "Mark", "WriteText", "Mark", "Alignment", "Mark", "Vertical" }
+            : Array.Empty<string>(), fixture.Mutations);
+    }
+
     private sealed class TargetFixture
     {
         internal readonly List<string> Mutations = new();
@@ -182,12 +202,17 @@ public class BatchInsertStrictTargetGuardTests
                 "get_ContentControls" => Counts<ContentControls>("ContentControls"), "get_Bookmarks" => Counts<Bookmarks>("Bookmarks"),
                 "get_Comments" => Counts<Comments>("Comments"), "get_Revisions" => Counts<Revisions>("Revisions"),
                 "get_Fields" => fields, "get_Document" => document, "get_ListFormat" => list,
+                "get_ParagraphFormat" => Proxy<ParagraphFormat>((name, values) => name == "set_Alignment"
+                    && (WdParagraphAlignment)values[0] == WdParagraphAlignment.wdAlignParagraphCenter
+                    ? Mutate("Alignment") : throw new InvalidOperationException(name)),
                 "set_Text" => Mutate("WriteText"),
                 _ => throw new InvalidOperationException("Range." + method)
             });
             Cell = Proxy<Cell>((method, args) => method switch
             {
                 "get_Range" => range, "get_RowIndex" => rowIndex, "get_ColumnIndex" => 1, "get_Tables" => Counts<Tables>("Tables"),
+                "set_VerticalAlignment" => (WdCellVerticalAlignment)args[0] == WdCellVerticalAlignment.wdCellAlignVerticalCenter
+                    ? Mutate("Vertical") : throw new InvalidOperationException(method),
                 _ => throw new InvalidOperationException("Cell." + method)
             });
             var cells = Proxy<Cells>((method, args) => method switch

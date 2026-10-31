@@ -279,8 +279,12 @@ namespace WordTools.Services.Numbering
                 if (cells.Count == 1)
                 {
                     string title;
-                    return TryReadUnnumberedFullWidthTitle(table, candidateRow, columns, row - 1, out title)
-                        && string.Equals(text, BatchInsert.Planning.BatchInsertPlanner.CleanGroupTitle(title), StringComparison.Ordinal);
+                    if (!TryReadUnnumberedFullWidthTitle(table, candidateRow, columns, row - 1, out title)) return false;
+                    if (string.Equals(text, BatchInsert.Planning.BatchInsertPlanner.CleanGroupTitle(title), StringComparison.Ordinal)) return true;
+                    // 相对路径只改变组标题，说明仍是末级目录名；严格结构证据必须先成立。
+                    string folderName;
+                    return FolderInsertOptions.TryReadRelativeFolderName(title, out folderName)
+                        && string.Equals(text, BatchInsert.Planning.BatchInsertPlanner.CleanGroupTitle(folderName), StringComparison.Ordinal);
                 }
                 if (cells.Count != columns || candidateRow <= 1
                     || table.Rows[candidateRow - 1].Cells.Count != columns) return false;

@@ -1,10 +1,9 @@
 namespace WordTools.Services.Numbering
 {
     /// <summary>
-    /// 编号刷新的唯一操作词汇（V2 计划 Task 6 为 Task 7 预铺）。
+    /// 编号刷新的唯一操作词汇。
     ///
-    /// planner 的 <c>Operations</c> 投影只允许这五种操作；Task 7 的唯一执行器按此
-    /// 序列落笔，取代 regex 快路径 / InlineShapes 慢路径的隐式行为。
+    /// planner 的 <c>Operations</c> 投影只允许这五种操作；执行器按此序列落笔。
     /// </summary>
     internal enum NumberingOperationKind
     {

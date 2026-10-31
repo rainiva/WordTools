@@ -9,9 +9,9 @@ namespace WordTools.Tests
     public sealed class ImageBatchOwnershipTests
     {
         [Theory]
-        [InlineData(-1f, 25f, 12.5f)]
-        [InlineData(40f, 80f, 40f)]
-        public void Batch_resize_preserves_linked_dimensions_and_legacy_minimum_expansion(float minimum, float expectedWidth, float expectedHeight)
+        [InlineData(-1f, 50f, 25f)]
+        [InlineData(40f, 50f, 25f)]
+        public void Batch_resize_uses_one_proportional_write_with_width_limit_precedence(float minimum, float expectedWidth, float expectedHeight)
         {
             float width = 100, height = 50;
             int locked = 0;
@@ -37,7 +37,8 @@ namespace WordTools.Tests
             var inline = Proxy<InlineShapes>((method, args) =>
                 method == "get_Count" ? (object)1 : new[] { picture }.GetEnumerator());
             var range = Proxy<Microsoft.Office.Interop.Word.Range>((method, args) => inline);
-            var cell = Proxy<Cell>((method, args) => method == "get_Width" ? (object)56f : range);
+            var cell = Proxy<Cell>((method, args) => method == "get_Width" ? (object)56f
+                : method == "get_Height" ? (object)106f : range);
             var columns = Proxy<Columns>((method, args) => 1);
             var table = Proxy<Table>((method, args) => method == "get_Columns" ? (object)columns : cell);
             WordImageBatchOperations.BatchResizeImages(table, 1, 1, minimum, (shape, value) =>
@@ -48,7 +49,7 @@ namespace WordTools.Tests
             });
             Assert.Equal(expectedWidth, width);
             Assert.Equal(expectedHeight, height);
-            Assert.Equal(minimum > 0 ? new[] { -1, 0, -1 } : new[] { -1 }, locks);
+            Assert.Equal(new[] { -1 }, locks);
         }
 
         [Fact]

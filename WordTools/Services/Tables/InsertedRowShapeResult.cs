@@ -14,7 +14,7 @@ namespace WordTools.Services.Tables
     }
 
     /// <summary>
-    /// 「插入 + 列形恢复」的结果（发布阻断修复计划 Task 7.2）。
+    /// 「插入 + 列形恢复」的结果。
     ///
     /// 只描述本次调用自己插入的行：<see cref="OwnedRowIndices"/> 是所有权证据，
     /// 调用方可以据此断言恢复从未触及操作开始前就存在的行。

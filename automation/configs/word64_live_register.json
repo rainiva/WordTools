@@ -1,12 +1,11 @@
 {
-  "env_name": "word64_wps32_live_register",
+  "env_name": "word64_live_register",
   "plugin": {
     "configuration": "Release",
     "prog_id": "WordTools.ThisAddIn"
   },
   "hosts": {
-    "word": { "enabled": true, "expected_bitness": "64" },
-    "wps": { "enabled": true, "expected_bitness": "32" }
+    "word": { "enabled": true, "expected_bitness": "64" }
   },
   "phases": {
     "probe": true,
@@ -33,7 +32,7 @@
     "host_target": "Word"
   },
   "output": {
-    "report_dir": "reports/word64_wps32_live_register",
-    "screenshot_dir": "screenshots/word64_wps32_live_register"
+    "report_dir": "reports/word64_live_register",
+    "screenshot_dir": "screenshots/word64_live_register"
   }
 }

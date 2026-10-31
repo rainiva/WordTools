@@ -27,7 +27,7 @@ if /I "%ARCH%"=="Auto" set "ARCH=x64"
 
 if /I not "%ARCH%"=="x64" (
     echo [错误] 当前版本仅支持 64 位 Microsoft Word。
-    echo [错误] 暂不支持 32 位 Word、32 位 WPS、64 位 WPS。
+    echo [错误] 暂不支持 32 位 Word。
     echo [说明] 当前脚本不会为 x86 环境执行注册。
     pause
     exit /b 1
@@ -35,8 +35,8 @@ if /I not "%ARCH%"=="x64" (
 
 if /I not "%HOST%"=="Word" (
     echo [错误] 当前版本仅支持 64 位 Microsoft Word。
-    echo [错误] 暂不支持 32 位 Word、32 位 WPS、64 位 WPS。
-    echo [说明] 当前脚本不会为 WPS 或混合宿主执行注册。
+    echo [错误] 暂不支持 32 位 Word。
+    echo [说明] 当前脚本仅为 Microsoft Word 执行注册。
     pause
     exit /b 1
 )

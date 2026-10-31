@@ -50,6 +50,8 @@ namespace WordTools.Services.Settings
                 RemoveFilenameNumberPrefix = ReadRaw(KeyRemovePrefix, "") == "True",
                 IncludeRootImages = ReadBoolDefaultTrue(KeyIncludeRoot),
                 IncludeSubFolderImages = ReadBoolDefaultTrue(KeyIncludeSub),
+                FolderMaxDepth = ParseFolderDepth(ReadRaw("FolderMaxDepth", "1")),
+                FolderTitleFormat = ParseFolderTitleFormat(ReadRaw("FolderTitleFormat", "0")),
                 AutoNumbering = ReadRaw(KeyAutoNumbering, "") == "True",
                 UseNativeNumbering = ReadRaw(KeyUseNative, "") == "True",
                 NumberAlignment = ParseAlignment(ReadRaw(KeyAlignment, "2")),
@@ -68,6 +70,8 @@ namespace WordTools.Services.Settings
             Write(KeyRemovePrefix, value.RemoveFilenameNumberPrefix ? "True" : "False");
             Write(KeyIncludeRoot, value.IncludeRootImages ? "True" : "False");
             Write(KeyIncludeSub, value.IncludeSubFolderImages ? "True" : "False");
+            Write("FolderMaxDepth", value.FolderMaxDepth.ToString());
+            Write("FolderTitleFormat", ((int)value.FolderTitleFormat).ToString());
             Write(KeyAutoNumbering, value.AutoNumbering ? "True" : "False");
             Write(KeyUseNative, value.UseNativeNumbering ? "True" : "False");
             Write(KeyAlignment, value.NumberAlignment.ToString());
@@ -75,6 +79,12 @@ namespace WordTools.Services.Settings
         }
 
         private static string MapEmpty(string raw) => raw == EmptySentinel ? "" : raw;
+
+        internal static int ParseFolderDepth(string raw)
+            => int.TryParse(raw, out int value) && value >= 0 && value <= 3 ? value : 1;
+
+        internal static FolderTitleFormat ParseFolderTitleFormat(string raw)
+            => raw == "1" ? FolderTitleFormat.RelativePath : FolderTitleFormat.CurrentFolderName;
 
         private bool ReadBoolDefaultTrue(string key)
         {

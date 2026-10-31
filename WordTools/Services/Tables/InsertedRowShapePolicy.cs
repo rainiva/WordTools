@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace WordTools.Services.Tables
 {
-    /// <summary>新增行可以采取的处置方式（发布阻断修复计划 Task 7.2 Step 2）。</summary>
+    /// <summary>新增行可以采取的处置方式。</summary>
     internal enum InsertedRowShapeDecision
     {
         /// <summary>新行已经是 N 列：只验证，不拆分。</summary>
@@ -22,7 +22,7 @@ namespace WordTools.Services.Tables
     /// 为什么单独成文件：真正的 COM 写入在 <c>TableStructureService.TryInsertRowsWithShape</c> 里，
     /// 而「哪些形态允许恢复」是安全边界，必须能脱离 Word 穷举。
     ///
-    /// 允许恢复的形态只有两种（Task 7.2 Step 2，刻意收得很紧）：
+    /// 允许恢复的形态只有两种（刻意收得很紧）：
     /// 1. 新行已经是 N 列 —— 只验证；
     /// 2. 新行恰好 1 个空白、无保护对象的单元格，且模板是可信 N 列 —— 拆分并恢复宽度。
     ///

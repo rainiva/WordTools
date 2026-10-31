@@ -47,6 +47,16 @@ namespace WordTools.Services.Settings
             snap.IncludeSubFolderImages = ResolveBool(document?.IncludeSubFolderImages, user.IncludeSubFolderImages, hasDocument, true, out var subSource);
             snap.IncludeSubFolderImagesSource = subSource;
 
+            // Old documents retain the original scan scope even when the user default scans deeper.
+            snap.FolderMaxDepth = hasDocument ? document?.FolderMaxDepth ?? 1 : user.FolderMaxDepth;
+            snap.FolderMaxDepthSource = hasDocument
+                ? (document?.FolderMaxDepth.HasValue == true ? SettingSource.DocumentOverride : SettingSource.KeyDefault)
+                : SettingSource.UserDefault;
+            snap.FolderTitleFormat = hasDocument ? document?.FolderTitleFormat ?? FolderTitleFormat.CurrentFolderName : user.FolderTitleFormat;
+            snap.FolderTitleFormatSource = hasDocument
+                ? (document?.FolderTitleFormat.HasValue == true ? SettingSource.DocumentOverride : SettingSource.KeyDefault)
+                : SettingSource.UserDefault;
+
             // 用户级编号键：无文档维度，直接取用户记录（store 已完成解析与夹取）。
             snap.AutoNumbering = user.AutoNumbering;
             snap.UseNativeNumbering = user.UseNativeNumbering;

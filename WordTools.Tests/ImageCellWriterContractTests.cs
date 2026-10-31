@@ -83,11 +83,9 @@ namespace WordTools.Tests
         }
 
         [Theory]
-        [InlineData(false, -1f)]
-        [InlineData(true, -1f)]
-        [InlineData(false, 40f)]
-        [InlineData(true, 40f)]
-        public void Successful_insert_preserves_locked_write_order_and_fast_release(bool fast, float minimumHeight)
+        [InlineData(-1f)]
+        [InlineData(40f)]
+        public void Successful_insert_preserves_proportions_and_fast_release(float minimumHeight)
         {
             string file = System.IO.Path.GetTempFileName();
             try
@@ -124,36 +122,36 @@ namespace WordTools.Tests
                     clears++;
                     return null;
                 };
+                int widthReads = 0, heightReads = 0;
                 var cell = System.Reflection.DispatchProxy.Create<Cell, TableSelectionReaderTests.ReadOnlyWordProxy>();
                 ((TableSelectionReaderTests.ReadOnlyWordProxy)(object)cell).Handler = (method, args) =>
                 {
                     if (method.Name == "get_RowIndex" || method.Name == "get_ColumnIndex") return 1;
-                    if (method.Name == "get_Width") return 56f;
-                    if (method.Name == "get_Height") return 106f;
+                    if (method.Name == "get_Width") { widthReads++; return 56f; }
+                    if (method.Name == "get_Height") { heightReads++; return 106f; }
                     Assert.Equal("get_Range", method.Name);
                     return range;
                 };
                 var context = new ImageInsertionBatchContext();
                 context.GetOrCreateFloatingShapeIndex(() => FloatingShapeIndex.Create(new FloatingShapeAnchor[0]));
                 var writer = new WordImageCellWriter(host);
-                if (fast) Assert.True(writer.InsertImageFast(cell, file, out var error, minimumHeight, context), error);
-                else Assert.Same(host.Picture, writer.InsertImageToCell(cell, file, out _, minimumHeight));
-                var expectedWrites = new List<string> { "lock:-1", "width:50", "height:12.5" };
-                if (minimumHeight > 0)
-                    expectedWrites.AddRange(new[] { "lock:0", "height:40", "width:80", "lock:-1", "lock:0", "width:50", "height:25", "lock:-1" });
+                Assert.True(writer.InsertImageFast(cell, file, out var error, minimumHeight, context), error);
+                Assert.Equal(1, widthReads);
+                Assert.Equal(1, heightReads);
+                var expectedWrites = new List<string> { "lock:-1", "width:50" };
                 Assert.Equal(expectedWrites, host.Writes);
-                Assert.Equal(minimumHeight > 0 ? 50f : 25f, host.Width);
-                Assert.Equal(minimumHeight > 0 ? 25f : 12.5f, host.Height);
-                Assert.Equal(fast ? 1 : 0, host.Releases);
-                Assert.Equal(fast ? 1 : 0, clears);
-                Assert.Equal(fast ? new[] { 2, 1 } : new int[0], deleted);
+                Assert.Equal(50f, host.Width);
+                Assert.Equal(25f, host.Height);
+                Assert.Equal(1, host.Releases);
+                Assert.Equal(1, clears);
+                Assert.Equal(new[] { 2, 1 }, deleted);
                 bool rebuiltIndex = false;
                 context.GetOrCreateFloatingShapeIndex(() =>
                 {
                     rebuiltIndex = true;
                     return FloatingShapeIndex.Create(new FloatingShapeAnchor[0]);
                 });
-                Assert.Equal(fast, rebuiltIndex);
+                Assert.True(rebuiltIndex);
             }
             finally { System.IO.File.Delete(file); }
         }
@@ -169,6 +167,17 @@ namespace WordTools.Tests
             Assert.Equal(3, host.Attempts);
             Assert.Equal(new[] { 200, 400 }, host.Delays);
             Assert.Equal(2, host.Pumps);
+        }
+
+        [Fact]
+        public void Retry_diagnostics_separate_api_attempts_from_waits()
+        {
+            var host = new PictureHost { FailuresRemaining = 2, Failure = new COMException("busy", unchecked((int)0x8001010A)) };
+            var writer = new WordImageCellWriter(host);
+            var diagnostics = new InsertionPerformanceDiagnostics();
+            Assert.Same(host.Picture, writer.TryAddPictureWithRetry(null, "image.png", out _, diagnostics: diagnostics));
+            Assert.Equal(3, diagnostics.GetCount("detail.add_picture_api"));
+            Assert.Equal(2, diagnostics.GetCount("detail.retry_wait"));
         }
 
         [Fact]

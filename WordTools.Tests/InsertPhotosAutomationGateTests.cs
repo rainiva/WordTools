@@ -13,6 +13,20 @@ namespace WordTools.Tests
     public class InsertPhotosAutomationGateTests
     {
         [Fact]
+        public void Folder_preset_options_are_preserved_by_input_projection()
+        {
+            var input = InsertPhotosAutomationGate.CreateInputFromPreset(
+                new InsertPhotosAutomationFormPreset
+                {
+                    FolderMaxDepth = 0,
+                    FolderTitleFormat = FolderTitleFormat.RelativePath,
+                });
+
+            Assert.Equal(0, input.FolderMaxDepth);
+            Assert.Equal(FolderTitleFormat.RelativePath, input.FolderTitleFormat);
+        }
+
+        [Fact]
         public void IsEnabled_returns_true_when_env_is_one()
         {
             Environment.SetEnvironmentVariable(InsertPhotosAutomationGate.EnableEnvVar, "1");

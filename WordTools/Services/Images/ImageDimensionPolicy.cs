@@ -49,6 +49,16 @@ namespace WordTools.Services.Images
             return scale;
         }
 
+        /// <summary>Compute from the original dimensions. Column width wins when the requested minimum
+        /// height cannot fit, matching the existing no-clipping rule without repeated COM resizing.</summary>
+        internal static float GetFinalScale(float width, float height, float availableWidth,
+            float availableHeight, float minimumHeight)
+        {
+            float scale = GetInitialScale(width, height, availableWidth, availableHeight, true);
+            if (minimumHeight > 0) scale = Math.Max(scale, minimumHeight / height);
+            return Math.Min(scale, availableWidth / width);
+        }
+
         internal static float ConvertCMToPoints(float centimeters) => centimeters * CentimetersToPoints;
 
         internal static float ConvertPointsToCM(float points) => points / CentimetersToPoints;

@@ -37,6 +37,8 @@ namespace WordTools.Services
         internal bool RemoveFilenameNumberPrefix { get; set; }
         internal bool IncludeRootImages { get; set; } = true;
         internal bool IncludeSubFolderImages { get; set; } = true;
+        internal int FolderMaxDepth { get; set; } = 1;
+        internal FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
         internal bool AutoNumbering { get; set; }
         internal bool UseNativeNumbering { get; set; }
         internal int NumberPosition { get; set; } = 1;
@@ -59,6 +61,8 @@ namespace WordTools.Services
                 RemoveFilenameNumberPrefix = snapshot.RemoveFilenameNumberPrefix,
                 IncludeRootImages = snapshot.IncludeRootImages,
                 IncludeSubFolderImages = snapshot.IncludeSubFolderImages,
+                FolderMaxDepth = snapshot.FolderMaxDepth,
+                FolderTitleFormat = snapshot.FolderTitleFormat,
                 AutoNumbering = snapshot.AutoNumbering,
                 UseNativeNumbering = snapshot.UseNativeNumbering,
                 NumberPosition = snapshot.NumberPosition,
@@ -91,6 +95,8 @@ namespace WordTools.Services
                 ["use_folder_name_as_description"] = DescriptionSource == InsertPhotosDescriptionSource.FolderName,
                 ["include_root_images"] = IncludeRootImages,
                 ["include_subfolder_images"] = IncludeSubFolderImages,
+                ["folder_max_depth"] = FolderMaxDepth,
+                ["folder_title_format"] = (int)FolderTitleFormat,
                 ["auto_numbering"] = AutoNumbering,
                 ["number_alignment_center"] = NumberAlignment == 2,
                 ["number_after_description"] = NumberPosition == 2,

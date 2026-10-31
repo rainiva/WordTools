@@ -25,26 +25,8 @@ foreach ($path in (Get-WordAddInRegistryCandidates -ProgId $ProgId -ExpectedBitn
     }
 }
 
-$wpsAddinsWlRoots = @(
-    "HKCU:\Software\Kingsoft\Office\6.0\wps\AddinsWl",
-    "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl"
-)
-$wpsClean = $true
-foreach ($root in $wpsAddinsWlRoots) {
-    if (-not (Test-Path -LiteralPath $root)) {
-        continue
-    }
-
-    $entry = Get-ItemProperty -LiteralPath $root -ErrorAction SilentlyContinue
-    if ($null -ne $entry -and ($entry.PSObject.Properties.Name -contains $ProgId)) {
-        $wpsClean = $false
-        break
-    }
-}
-
 Write-MatrixJsonResult -Payload ([ordered]@{
     layer = "verify_cleanup"
     word_clean = [bool]$wordClean
-    wps_clean = [bool]$wpsClean
-    pass = [bool]($wordClean -and $wpsClean)
+    pass = [bool]$wordClean
 })

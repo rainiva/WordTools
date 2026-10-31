@@ -24,7 +24,7 @@ def test_parse_register_core_result_marks_word_success_from_live_execution():
     assert parsed["pass"] is True
 
 
-def test_parse_register_core_result_marks_wps_skipped_in_preview():
+def test_parse_register_core_result_rejects_summary_without_targets():
     core_result = {
         "RegisterPlan": {
             "RegisterPreviewSummary": {
@@ -36,6 +36,5 @@ def test_parse_register_core_result_marks_wps_skipped_in_preview():
 
     parsed = parse_register_core_result(core_result, execution_intent="PreviewOnly")
 
-    assert parsed["word_register_success"] is True
-    assert parsed["wps_register_success"] is False
-    assert parsed["pass"] is True
+    assert parsed["word_register_success"] is False
+    assert parsed["pass"] is False

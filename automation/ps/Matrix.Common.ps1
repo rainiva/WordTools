@@ -366,32 +366,6 @@ function Get-RegistryExePath {
     return $null
 }
 
-function Find-WpsExecutable {
-    $candidates = New-Object System.Collections.Generic.List[string]
-
-    $appPath = Get-RegistryExePath -AppName "wps.exe"
-    if ($null -ne $appPath) {
-        $candidates.Add([string]$appPath.path) | Out-Null
-    }
-
-    $roots = @(
-        ${env:ProgramFiles},
-        ${env:ProgramFiles(x86)},
-        (Join-Path $env:LOCALAPPDATA "Kingsoft\WPS Office")
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-
-    foreach ($root in $roots) {
-        if (-not (Test-Path -LiteralPath $root)) {
-            continue
-        }
-
-        Get-ChildItem -LiteralPath $root -Filter "wps.exe" -Recurse -ErrorAction SilentlyContinue |
-            ForEach-Object { $candidates.Add($_.FullName) | Out-Null }
-    }
-
-    return @($candidates | Select-Object -Unique)
-}
-
 function Get-OfficeVersionLine {
     param(
         [Parameter(Mandatory = $true)]
@@ -421,7 +395,8 @@ function Invoke-InstallerCoreIfAvailable {
 
         [string]$Architecture = "Auto",
         [string]$Configuration = "Release",
-        [string]$RequestedHost = "Both",
+        [ValidateSet("Word")]
+        [string]$RequestedHost = "Word",
         [string]$OutputPath,
         [ValidateSet("PreviewOnly", "Live")]
         [string]$ExecutionIntent = "PreviewOnly"

@@ -8,7 +8,7 @@ namespace WordTools.Services.BatchInsert
     /// <summary>
     /// 一次批量插图在「首次写入之前」就已经确定的全部只读结果。
     ///
-    /// 设计约束（发布阻断修复计划 Task 1.1）：
+    /// 设计约束：
     /// - 不可变：计划、分组、无效文件、原始列数与列动作在准备阶段一次性确定；
     /// - 只读来源：由 <see cref="BatchInsertPlanPreparationService"/> 产生，过程中不写 Word；
     /// - 执行器只消费它，不再自行校验文件或重新推导布局。

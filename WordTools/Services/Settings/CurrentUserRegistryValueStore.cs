@@ -8,7 +8,7 @@ namespace WordTools.Services.Settings
     /// <see cref="IRegistryValueStore"/> 的 HKCU 生产适配器。
     /// 读取保持原「宽容返回 fallback」行为（注册表损坏时窗体仍可打开，诊断走 Debug）；
     /// 写入失败一律抛给调用方，由 store 转 <see cref="SettingsWriteException"/>——
-    /// 本适配器禁止吞写异常造成伪成功（Task 1 根因修复点）。
+    /// 本适配器禁止吞写异常造成伪成功。
     /// 集成测试可注入 <c>Software\WordTools\Tests\&lt;run-id&gt;</c> 隔离路径。
     /// </summary>
     public sealed class CurrentUserRegistryValueStore : IRegistryValueStore

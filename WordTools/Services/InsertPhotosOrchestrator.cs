@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using Word = Microsoft.Office.Interop.Word;
 using WordTools.Services.Abstractions;
 using WordTools.Services.Adapters;
+using WordTools.Services.BatchInsert;
 
 namespace WordTools.Services
 {
@@ -29,6 +30,12 @@ namespace WordTools.Services
 
         public void ExecuteFromAutomationConfig()
         {
+            ExecuteFromAutomationConfigWithResult();
+        }
+
+        /// <summary>保留旧 void 入口；新自动化调用应消费本次正式结果回执。</summary>
+        public BatchInsertAutomationReceipt ExecuteFromAutomationConfigWithResult()
+        {
             InsertPhotosAutomationGate.EnsureEnabled();
             if (!InsertPhotosAutomationGate.TryBuildRequest(out var request))
             {
@@ -36,15 +43,9 @@ namespace WordTools.Services
                     "Unable to build insert request from automation config.");
             }
 
-            var totalFiles = request.Mode == InsertPhotosRequestMode.Folder
-                ? FileService.CountTotalImageFiles(
-                    request.FolderPath,
-                    request.IncludeRootImages,
-                    request.IncludeSubFolderImages)
-                : (request.SelectedFiles?.Length ?? 0);
-
-            var services = InsertPhotosExecutionServices.CreateHeadless(totalFiles);
-            Execute(request, services);
+            var batchRequest = BuildBatchInsertRequest(request);
+            var services = InsertPhotosExecutionServices.CreateHeadless(batchRequest.CountFiles());
+            return new BatchInsertAutomationReceipt(ExecutePrepared(batchRequest, services));
         }
 
         public void ShowFormAndExecuteIfConfirmed()
@@ -83,16 +84,14 @@ namespace WordTools.Services
                 return;
             }
 
+            // 扫描只做一次；进度计数和执行必须消费同一份目录分组。
+            var batchRequest = BuildBatchInsertRequest(request);
+            ExecutePrepared(batchRequest, services ?? CreateDefaultServices(batchRequest.CountFiles()));
+        }
+
+        private BatchInsertRunResult ExecutePrepared(BatchInsertRequest batchRequest, InsertPhotosExecutionServices services)
+        {
             var appContext = new WordApplicationContext(_application);
-
-            int totalFiles = request.Mode == InsertPhotosRequestMode.Folder
-                ? FileService.CountTotalImageFiles(
-                    request.FolderPath,
-                    request.IncludeRootImages,
-                    request.IncludeSubFolderImages)
-                : (request.SelectedFiles?.Length ?? 0);
-
-            services = services ?? CreateDefaultServices(totalFiles);
 
             var progressService = new ProgressService(
                 appContext,
@@ -104,7 +103,7 @@ namespace WordTools.Services
                 services.AuditSink,
                 services.CancellationSignal);
 
-            progressService.Run(BuildBatchInsertRequest(request));
+            return progressService.Run(batchRequest);
         }
 
         /// <summary>
@@ -134,7 +133,8 @@ namespace WordTools.Services
                     request.FolderPath,
                     request.IncludeRootImages,
                     request.IncludeSubFolderImages,
-                    options)
+                    options,
+                    request.FolderOptions)
                 : BatchInsertPreflight.CreateSelectedRequest(request.SelectedFiles, options);
         }
 

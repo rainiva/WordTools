@@ -19,7 +19,7 @@ namespace WordTools.Services
     {
         private readonly string[] _selectedFiles;
 
-        internal InsertPhotosRequest(InsertPhotosInput input, int numberAlignment, int numberPosition)
+        internal InsertPhotosRequest(InsertPhotosInput input, int numberAlignment, int numberPosition, FolderInsertOptions folderOptions)
         {
             Mode = input.Mode;
             FolderPath = input.FolderPath;
@@ -31,6 +31,7 @@ namespace WordTools.Services
             UseFolderNameAsDescription = input.UseFolderNameAsDescription;
             IncludeRootImages = input.IncludeRootImages;
             IncludeSubFolderImages = input.IncludeSubFolderImages;
+            FolderOptions = folderOptions;
             NeedAutoNumbering = input.NeedAutoNumbering;
             UseNativeNumbering = input.UseNativeNumbering;
             ImagesPerRow = input.ImagesPerRow;
@@ -49,6 +50,7 @@ namespace WordTools.Services
         public bool UseFolderNameAsDescription { get; }
         public bool IncludeRootImages { get; }
         public bool IncludeSubFolderImages { get; }
+        public FolderInsertOptions FolderOptions { get; }
         public bool NeedAutoNumbering { get; }
         public bool UseNativeNumbering { get; }
 

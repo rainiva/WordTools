@@ -5,8 +5,7 @@ namespace WordTools.Services.Numbering
     /// <summary>
     /// 编号刷新计划器的输入：一列在「是否参与编号」判定中需要的全部只读信息。
     ///
-    /// 这些类型刻意不携带任何 COM 依赖，便于纯函数测试与真实 Word 路径共用同一套规则
-    /// （计划 Task 2.4 Step 1/Step 3）。
+    /// 这些类型刻意不携带任何 COM 依赖，便于纯函数测试与真实 Word 路径共用同一套规则。
     /// </summary>
     internal sealed class NumberingRefreshCellSnapshot
     {
@@ -126,7 +125,7 @@ namespace WordTools.Services.Numbering
         public IReadOnlyList<NumberingRefreshTarget> Targets => _targets;
 
         /// <summary>
-        /// 逐操作投影（Task 6 等价集）：按 (行, 列) 排序的唯一操作序列，
+        /// 逐操作投影：按 (行, 列) 排序的唯一操作序列，
         /// 只含 Clear/WriteText/WriteNative/Skip/Failure。既有成员语义不变：
         /// - 目标格当前值已正确（且计划不含原生编号）→ Skip；
         /// - 计划含原生编号时正确值也强制逐格写入（避免列表值错位）→ WriteNative/WriteText；
@@ -139,8 +138,7 @@ namespace WordTools.Services.Numbering
 
         /// <summary>
         /// 存在「没有对应图片却已有编号」的描述格：属于旧结构清理场景。
-        /// 计划以 <c>Clear</c> 操作显式处理（剥离编号前缀、保留文本），
-        /// Task 7 后不存在「回退旧路径」语义。
+        /// 计划以 <c>Clear</c> 操作显式处理（剥离编号前缀、保留文本）。
         /// </summary>
         public bool HasStrayNumbering { get; }
 

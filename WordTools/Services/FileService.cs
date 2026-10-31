@@ -248,6 +248,67 @@ namespace WordTools.Services
 
         #endregion
 
+        /// <summary>
+        /// 按目录树顺序扫描；每组只包含直属图片。错误不得降级为空目录，避免部分扫描伪成功。
+        /// </summary>
+        public static IReadOnlyList<FolderImageGroup> ScanImageFolders(
+            string rootPath, bool includeRootImages, bool includeSubFolderImages, FolderInsertOptions options)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            var result = new List<FolderImageGroup>();
+            if (string.IsNullOrEmpty(rootPath) || (!includeRootImages && !includeSubFolderImages)) return result;
+            var pending = new Stack<Tuple<string, int>>();
+            pending.Push(Tuple.Create(Path.GetFullPath(rootPath), 0));
+            while (pending.Count > 0)
+            {
+                var item = pending.Pop();
+                string folder = item.Item1;
+                int depth = item.Item2;
+                try
+                {
+                    var attributes = File.GetAttributes(folder);
+                    if ((attributes & FileAttributes.Directory) == 0)
+                        throw new IOException("所选路径不是文件夹。");
+                    // 不跟随目录链接，防止循环、重复及越出用户指定的扫描范围。
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("扫描范围内包含目录链接或联接点。");
+                    if (depth > 0 || includeRootImages)
+                    {
+                        var files = new List<string>();
+                        foreach (string extension in SupportedExtensions)
+                            files.AddRange(Directory.GetFiles(folder, "*" + extension, SearchOption.TopDirectoryOnly));
+                        if (files.Count > 0)
+                            result.Add(new FolderImageGroup(folder, NaturalSortFiles(files.ToArray())));
+                    }
+                    if (!includeSubFolderImages || (options.MaxDepth != 0 && depth >= options.MaxDepth)) continue;
+                    var children = NaturalSortFolders(Directory.GetDirectories(folder));
+                    // 栈倒序压入，弹出时仍按同级自然排序；父目录先于其后代。
+                    for (int i = children.Length - 1; i >= 0; i--)
+                        pending.Push(Tuple.Create(children[i], depth + 1));
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    throw new IOException("无法读取文件夹：" + folder, ex);
+                }
+                catch (IOException ex)
+                {
+                    throw new IOException("文件夹扫描失败：" + folder + "。" + ex.Message, ex);
+                }
+            }
+            return result;
+        }
+
+        public sealed class FolderImageGroup
+        {
+            public FolderImageGroup(string folderPath, string[] files)
+            {
+                FolderPath = folderPath;
+                Files = files;
+            }
+            public string FolderPath { get; }
+            public string[] Files { get; }
+        }
+
         #region 图片文件集合
 
         /// <summary>

@@ -466,7 +466,8 @@ namespace WordTools.Tests
             Assert.Contains("\"WordToolbox_Setup_\" + MyAppVersion + \"_x86\"", source);
             Assert.Contains("\"WordToolbox_Setup_\" + MyAppVersion + \"_x64\"", source);
             Assert.Contains("仅支持 64 位 Microsoft Word", source);
-            Assert.Contains("暂不支持 32 位 Word、32 位 WPS、64 位 WPS", source);
+            Assert.Contains("暂不支持 32 位 Word", source);
+            Assert.DoesNotContain("WPS", source);
         }
 
         [Fact]
@@ -476,9 +477,11 @@ namespace WordTools.Tests
             string bat = ReadProjectSource("RegisterPlugin.bat");
 
             Assert.Contains("仅支持 64 位 Microsoft Word", ps1);
-            Assert.Contains("暂不支持 32 位 Word、32 位 WPS、64 位 WPS", ps1);
+            Assert.Contains("暂不支持 32 位 Word", ps1);
+            Assert.DoesNotContain("WPS", ps1);
             Assert.Contains("仅支持 64 位 Microsoft Word", bat);
-            Assert.Contains("暂不支持 32 位 Word、32 位 WPS、64 位 WPS", bat);
+            Assert.Contains("暂不支持 32 位 Word", bat);
+            Assert.DoesNotContain("WPS", bat);
         }
 
         [Fact]
@@ -488,8 +491,7 @@ namespace WordTools.Tests
 
             Assert.Contains("64 位 Word：支持", guide);
             Assert.Contains("32 位 Word：暂不支持", guide);
-            Assert.Contains("32 位 WPS：暂不支持", guide);
-            Assert.Contains("64 位 WPS：暂不支持", guide);
+            Assert.DoesNotContain("WPS", guide);
             Assert.Contains("x86 安装包仅用于展示当前不支持的位数提示", guide);
         }
 

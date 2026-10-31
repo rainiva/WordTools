@@ -11,14 +11,16 @@ namespace WordTools.Services.BatchInsert.Planning
     /// </summary>
     internal sealed class BatchInsertPlanningGroup
     {
-        public BatchInsertPlanningGroup(string title, IReadOnlyList<string> files, bool createTitleRow)
+        public BatchInsertPlanningGroup(string title, IReadOnlyList<string> files, bool createTitleRow, string folderName = null)
         {
             Title = title ?? string.Empty;
+            FolderName = folderName ?? Title;
             Files = files ?? new string[0];
             CreateTitleRow = createTitleRow;
         }
 
         public string Title { get; }
+        public string FolderName { get; }
 
         public IReadOnlyList<string> Files { get; }
 
@@ -100,7 +102,7 @@ namespace WordTools.Services.BatchInsert.Planning
     }
 
     /// <summary>
-    /// 目标图片行下方那一条行的处置方式（发布阻断修复计划 Task 2.2）。
+    /// 目标图片行下方那一条行的处置方式。
     /// </summary>
     internal enum ContinuationDescriptionRowDisposition
     {
@@ -177,7 +179,7 @@ namespace WordTools.Services.BatchInsert.Planning
                 if (group.CreateTitleRow)
                 {
                     mutations.Add(new PlannedTableMutation(
-                        PlannedTableMutationKind.CreateTitleRow, row, columns));
+                        PlannedTableMutationKind.CreateTitleRow, row, columns, group.Title ?? string.Empty));
                     row++;
                     estimatedRows++;
                 }
@@ -385,7 +387,7 @@ namespace WordTools.Services.BatchInsert.Planning
         }
 
         /// <summary>
-        /// 目标图片行下方的描述行处置方式（发布阻断修复计划 Task 2.2）。
+        /// 目标图片行下方的描述行处置方式。
         ///
         /// 旧实现用「没有图片或受保护对象就算描述行」的宽松判断，
         /// 结果既会误判普通下游文字为描述行（随后被覆盖），
@@ -570,7 +572,7 @@ namespace WordTools.Services.BatchInsert.Planning
                 case BatchDescriptionMode.FileName:
                     return BuildFileNameDescription(input, group, fileIndexWithinGroup);
                 case BatchDescriptionMode.FolderName:
-                    return CleanGroupTitle(group != null ? group.Title : string.Empty);
+                    return CleanGroupTitle(group != null ? group.FolderName : string.Empty);
                 default:
                     // 手动描述只创建空描述行，由用户后续填写。
                     return string.Empty;

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 一次批量插图的可审计结论（发布阻断修复计划 Task 3.1）。
+    /// 一次批量插图的可审计结论。
     ///
     /// 设计约束：所有字段都由生产执行过程产生，测试用例不得按用例名推断；
     /// 因此验收收据可以据此区分「严格列匹配」「确认后扩列」「拒绝」与「已回滚」。
@@ -86,7 +86,7 @@ namespace WordTools.Services.BatchInsert
         }
     }
 
-    /// <summary>新增行列形处置取值的唯一来源（发布阻断修复计划 Task 8.1 Step 1）。</summary>
+    /// <summary>新增行列形处置取值的唯一来源。</summary>
     public static class BatchInsertNewRowShape
     {
         /// <summary>本次计划不需要新增任何行。</summary>

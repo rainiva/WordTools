@@ -1,7 +1,7 @@
 namespace WordTools.Services
 {
     /// <summary>
-    /// 插图窗体的窄视图合同（V2 Task 9）：由应用层定义、窗体实现。
+    /// 插图窗体的窄视图合同：由应用层定义、窗体实现。
     /// 只暴露「读状态 / 写状态 / 反馈 / 弹模态选择器 / 提交并关闭」，
     /// 使 Services 不再依赖 <c>WordTools.Forms</c>，也让编排逻辑可在无界面下被测。
     ///

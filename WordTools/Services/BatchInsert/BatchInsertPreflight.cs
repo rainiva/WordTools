@@ -21,7 +21,8 @@ namespace WordTools.Services
             string folderPath,
             bool includeRootImages,
             bool includeSubFolderImages,
-            BatchInsertOptions options)
+            BatchInsertOptions options,
+            FolderInsertOptions folderOptions = null)
         {
             if (options == null)
             {
@@ -35,38 +36,18 @@ namespace WordTools.Services
                     nameof(options));
             }
 
-            var imageFiles = FileService.GetImageFiles(folderPath, includeRootImages, includeSubFolderImages);
+            folderOptions = folderOptions ?? new FolderInsertOptions();
+            var imageFolders = FileService.ScanImageFolders(folderPath, includeRootImages, includeSubFolderImages, folderOptions);
             var groups = new List<BatchInsertGroup>();
-
-            if (includeRootImages && imageFiles.RootFiles != null && imageFiles.RootFiles.Length > 0)
+            foreach (var folder in imageFolders)
             {
                 groups.Add(new BatchInsertGroup
                 {
-                    Title = FileService.GetFolderName(folderPath),
-                    Files = imageFiles.RootFiles,
+                    Title = folderOptions.BuildTitle(folderPath, folder.FolderPath),
+                    FolderName = FileService.GetFolderName(folder.FolderPath),
+                    Files = folder.Files,
                     CreateTitleRow = true
                 });
-            }
-
-            if (includeSubFolderImages && imageFiles.SubfolderFiles != null)
-            {
-                var subfolders = FileService.NaturalSortFolders(
-                    new List<string>(imageFiles.SubfolderFiles.Keys).ToArray());
-                foreach (var subfolder in subfolders)
-                {
-                    var files = imageFiles.SubfolderFiles[subfolder];
-                    if (files == null || files.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    groups.Add(new BatchInsertGroup
-                    {
-                        Title = FileService.GetFolderName(subfolder),
-                        Files = files,
-                        CreateTitleRow = true
-                    });
-                }
             }
 
             return new BatchInsertRequest(

@@ -6,11 +6,13 @@ namespace WordTools.Services.BatchInsert.Planning
     /// </summary>
     internal sealed class PlannedTableMutation
     {
-        public PlannedTableMutation(PlannedTableMutationKind kind, int rowIndex = 0, int count = 0)
+        public PlannedTableMutation(PlannedTableMutationKind kind, int rowIndex = 0, int count = 0,
+            string title = null)
         {
             Kind = kind;
             RowIndex = rowIndex;
             Count = count;
+            Title = title;
         }
 
         public PlannedTableMutationKind Kind { get; }
@@ -20,5 +22,11 @@ namespace WordTools.Services.BatchInsert.Planning
 
         /// <summary>数量（加列数、预分配行数）；不适用时为 0。</summary>
         public int Count { get; }
+
+        /// <summary>
+        /// 最终标题属于过滤后的计划，不能在执行时再按原始请求的分组顺序配对。
+        /// null 表示非标题动作或缺失标题载荷；空字符串是合法的显式标题。
+        /// </summary>
+        public string Title { get; }
     }
 }

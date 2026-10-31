@@ -5,7 +5,7 @@ namespace WordTools.Services.BatchInsert
     /// <summary>
     /// 写前必须采取的列动作。
     ///
-    /// 语义固定（发布阻断修复计划 Phase 6）：程序只读判定列数，不修改既有表格结构。
+    /// 语义固定：程序只读判定列数，不修改既有表格结构。
     /// 2026-09-16 列数边界变更后，**不存在**「扩列」这一档：
     /// 列数不一致就是不一致，两个方向都必须拒绝。
     /// </summary>
@@ -25,7 +25,7 @@ namespace WordTools.Services.BatchInsert
     /// 批量插图的列形策略：把三态判定结果映射为「继续 / 拒绝」。
     ///
     /// 这里刻意没有任何能力开关：留一个「允许自动扩列」的布尔值，就等于在产品里
-    /// 保留一条绕过列校验的入口（历史教训见计划 G2-09）。回退依赖 Git，而不是运行时开关。
+    /// 保留一条绕过列校验的入口。回退依赖 Git，而不是运行时开关。
     /// </summary>
     internal sealed class BatchInsertExecutionPolicy
     {

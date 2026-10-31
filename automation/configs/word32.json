@@ -1,0 +1,20 @@
+{
+  "env_name": "word32",
+  "hosts": {
+    "word": {
+      "enabled": true,
+      "expected_bitness": "32"
+    }
+  },
+  "phases": {
+    "probe": true,
+    "register": false,
+    "verify_registration": false,
+    "smoke": false,
+    "unregister": false,
+    "verify_cleanup": false
+  },
+  "output": {
+    "report_dir": "reports/word32"
+  }
+}

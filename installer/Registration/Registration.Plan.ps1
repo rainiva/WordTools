@@ -19,7 +19,7 @@ function New-WordToolsRegistrationPlan {
         [string] $Operation,
 
         [Alias('Host')]
-        [ValidateSet('Word', 'Wps')]
+        [ValidateSet('Word')]
         [string] $HostKind,
 
         [ValidateSet('x86', 'x64')]

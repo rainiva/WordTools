@@ -32,22 +32,10 @@ namespace WordTools.Services.Images
                             {
                                 foreach (InlineShape shape in cell.Range.InlineShapes)
                                 {
-                                    setAspectRatio(shape, -1);
-                                    float availableWidth = ImageDimensionPolicy.GetAvailableDimension(cell.Width);
-                                    var widthLimit = ImageDimensionPolicy.GetWidthLimitAdjustment(shape.Width, availableWidth);
-                                    if (widthLimit.ShouldApply)
-                                    {
-                                        shape.Width = widthLimit.TargetDimension;
-                                        shape.Height = ImageDimensionPolicy.ScaleDimension(shape.Height, widthLimit.Scale);
-                                    }
-                                    var minimum = ImageDimensionPolicy.GetMinimumHeightAdjustment(minHeightPoints > 0 ? shape.Height : 0, minHeightPoints);
-                                    if (minimum.ShouldApply)
-                                    {
-                                        setAspectRatio(shape, 0);
-                                        shape.Height = minimum.TargetDimension;
-                                        shape.Width = ImageDimensionPolicy.ScaleDimension(shape.Width, minimum.Scale);
-                                        setAspectRatio(shape, -1);
-                                    }
+                                    WordImageSizing.Apply(shape,
+                                        ImageDimensionPolicy.GetAvailableDimension(cell.Width),
+                                        ImageDimensionPolicy.GetAvailableDimension(cell.Height),
+                                        minHeightPoints, setAspectRatio);
                                 }
                             }
                         }

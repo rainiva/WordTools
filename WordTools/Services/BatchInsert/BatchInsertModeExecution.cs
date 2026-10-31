@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 一次运行「模式差异」的唯一表达点（V2 Task 10）。
+    /// 一次运行「模式差异」的唯一表达点。
     ///
     /// 普通模式与接续模式共用 <see cref="BatchInsertRunSession"/> 的时序，接口上七个成员就是
     /// 全部的差异面：取消策略、否决原因是否进基准日志、新行列形、进入/退出执行段、写入、结果呈现。

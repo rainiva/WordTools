@@ -22,7 +22,7 @@ namespace WordTools.Services.Tables
     }
 
     /// <summary>
-    /// <see cref="TableColumnShapeSnapshot"/> 的唯一 COM 读取实现（发布阻断修复计划 Task 6.2）。
+    /// <see cref="TableColumnShapeSnapshot"/> 的唯一 COM 读取实现。
     ///
     /// 硬性约束：
     /// - 只读：本类型不调用任何写入、删除或格式 API；

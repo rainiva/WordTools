@@ -30,6 +30,7 @@
   <ItemGroup>
     <Compile Include="..\WordTools\Forms\FailureDetailsForm.cs" Link="Forms\FailureDetailsForm.cs" />
     <Compile Include="..\WordTools\Forms\BatchInsertRiskConfirmationDialog.cs" Link="Forms\BatchInsertRiskConfirmationDialog.cs" />
+    <Compile Include="..\WordTools\Forms\NumberingRefreshScopeDialog.cs" Link="Forms\NumberingRefreshScopeDialog.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IDocumentContext.cs" Link="Services\Abstractions\IDocumentContext.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\IFailureDetailsPresenter.cs" Link="Services\Abstractions\IFailureDetailsPresenter.cs" />
     <Compile Include="..\WordTools\Services\Abstractions\INotificationService.cs" Link="Services\Abstractions\INotificationService.cs" />
@@ -125,6 +126,7 @@
     <Compile Include="..\WordTools\Services\Adapters\NullFailureDetailsPresenter.cs" Link="Services\Adapters\NullFailureDetailsPresenter.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosExecutionServices.cs" Link="Services\InsertPhotosExecutionServices.cs" />
     <Compile Include="..\WordTools\Services\FileService.cs" Link="Services\FileService.cs" />
+    <Compile Include="..\WordTools\Services\FolderInsertOptions.cs" Link="Services\FolderInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertGroup.cs" Link="Services\BatchInsert\BatchInsertGroup.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertOptions.cs" Link="Services\BatchInsert\BatchInsertOptions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertExecutionPolicy.cs" Link="Services\BatchInsert\BatchInsertExecutionPolicy.cs" />
@@ -163,6 +165,11 @@
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertNormalModeExecution.cs" Link="Services\BatchInsert\BatchInsertNormalModeExecution.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContinuationModeExecution.cs" Link="Services\BatchInsert\BatchInsertContinuationModeExecution.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertRunCoordinator.cs" Link="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
+    <Compile Include="..\WordTools\Services\ProgressService.cs" Link="Services\ProgressService.cs" />
+    <Compile Include="..\WordTools\Services\NumberingRefreshService.cs" Link="Services\NumberingRefreshService.cs" />
+    <Compile Include="..\WordTools\Interop\WordDocumentIdentity.cs" Link="Interop\WordDocumentIdentity.cs" />
+    <Compile Include="..\WordTools\Services\WordOperationGate.cs" Link="Services\WordOperationGate.cs" />
+    <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertAutomationReceipt.cs" Link="Services\BatchInsert\BatchInsertAutomationReceipt.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertContinuationExecutor.cs" Link="Services\BatchInsert\BatchInsertContinuationExecutor.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" Link="Services\BatchInsert\WordBatchInsertNormalPlanActions.cs" />
     <Compile Include="..\WordTools\Services\BatchInsert\BatchInsertExecutorHelpers.cs" Link="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
@@ -192,6 +199,7 @@
     <Compile Include="..\WordTools\Services\InsertPhotos\Presentation\IInsertPhotosViewPort.cs" Link="Services\InsertPhotos\Presentation\IInsertPhotosViewPort.cs" />
     <!-- 主窗体的版式回归门禁直接构造真实窗体；Theme/UiToolkit 是它的编译依赖。 -->
     <Compile Include="..\WordTools\Forms\InsertPhotosForm.cs" Link="Forms\InsertPhotosForm.cs" />
+    <Compile Include="..\WordTools\Forms\InsertPhotosForm.FolderOptions.cs" Link="Forms\InsertPhotosForm.FolderOptions.cs" />
     <Compile Include="..\WordTools\Theme.cs" Link="Theme.cs" />
     <Compile Include="..\WordTools\UiToolkit.cs" Link="UiToolkit.cs" />
     <!-- RibbonAux 快照恢复语义合同：直接链接被测 reader（其路径参数化核心可在隔离测试键下运行）。 -->
@@ -201,6 +209,7 @@
     <Compile Include="..\WordTools\Services\Images\WordImageBatchOperations.cs" Link="Services\Images\WordImageBatchOperations.cs" />
     <Compile Include="..\WordTools\Services\Images\WordImageCellWriter.cs" Link="Services\Images\WordImageCellWriter.cs" />
     <Compile Include="..\WordTools\Services\Images\WordImageCellWriter.Ports.cs" Link="Services\Images\WordImageCellWriter.Ports.cs" />
+    <Compile Include="..\WordTools\Services\Images\WordImageSizing.cs" Link="Services\Images\WordImageSizing.cs" />
     <!-- 图片 COM 写入在 ImplicitUsings 下会与 System.Range / WinForms.Application 撞名；
          显式别名等价于 WordTools.csproj（无 ImplicitUsings）下的解析结果。
          GlobalUsings.cs 由 SDK 默认包含，无需再列。 -->

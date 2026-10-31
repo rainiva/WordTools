@@ -5,7 +5,7 @@
 #
 # Contract:
 #   * Invoke-WordToolsRegistrationPlan is the only function allowed to call RegAsm or to write
-#     Office/WPS add-in registry keys.
+#     Office add-in registry keys.
 #   * PreviewOnly returns the command list and the write manifest without any side effect.
 #   * Live executes step by step and reports Succeeded / ExitCode / Rollback per step; a failed
 #     step throws instead of returning a fake success.
@@ -353,9 +353,22 @@ function Invoke-WordToolsRegistrationPlan {
         throw "Unsupported registration operation in plan: $($Plan.Operation)"
     }
 
+    # Rebuild trusted targets before admission: a caller-created object cannot substitute an
+    # arbitrary registry path or executable into the canonical executor.
+    $canonical = New-WordToolsRegistrationPlan -Operation $Plan.Operation -HostKind $Plan.Host -Bitness $Plan.Bitness -DllPath $Plan.DllPath
+    foreach ($field in @('RegAsmPath', 'RegistryPath')) {
+        if ($Plan.$field -ne $canonical.$field) { throw "Noncanonical registration plan field: $field" }
+    }
+    $Plan = $canonical
+    $admission = Get-WordToolsProductAdmission -Plan $Plan
+    if (-not $PreviewOnly -and -not $admission.Allowed) {
+        throw "Product support admission denied: $($admission.Reason)"
+    }
+
     if ($PreviewOnly) {
         return [pscustomobject] @{
             ExecutionMode = 'PreviewOnly'
+            Admission     = $admission
             Operation     = $Plan.Operation
             Plan          = $Plan
             Steps         = @(

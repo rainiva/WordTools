@@ -7,16 +7,15 @@ from lib.config import load_matrix_config, resolve_paths
 
 
 def test_load_matrix_config_reads_env_name_and_hosts(tmp_path: Path):
-    config_path = tmp_path / "word32_wps64.json"
+    config_path = tmp_path / "word32.json"
     config_path.write_text(
         json.dumps(
             {
-                "env_name": "word32_wps64",
+                "env_name": "word32",
                 "hosts": {
                     "word": {"enabled": True, "expected_bitness": "32"},
-                    "wps": {"enabled": True, "expected_bitness": "64"},
                 },
-                "output": {"report_dir": "reports/word32_wps64"},
+                "output": {"report_dir": "reports/word32"},
             }
         ),
         encoding="utf-8",
@@ -24,9 +23,8 @@ def test_load_matrix_config_reads_env_name_and_hosts(tmp_path: Path):
 
     config = load_matrix_config(config_path)
 
-    assert config["env_name"] == "word32_wps64"
+    assert config["env_name"] == "word32"
     assert config["hosts"]["word"]["expected_bitness"] == "32"
-    assert config["hosts"]["wps"]["expected_bitness"] == "64"
 
 
 def test_resolve_paths_makes_report_dir_absolute(tmp_path: Path):

@@ -23,14 +23,16 @@ namespace WordTools.Services
             Table tbl,
             Document doc,
             int alignment = 2,
-            Action<string> progressCallback = null)
+            Action<string> progressCallback = null,
+            int? scanStartRow = null)
         {
-            // V2 Task 7：唯一计划路径（Reader → Planner → Executor）。
+            // 唯一计划路径：Reader → Planner → Executor。
             // 旧三分支刷新实现（regex 快路径 / InlineShapes 慢路径）已删除。
             return new NumberingRefreshUseCase().Execute(new NumberingRefreshCommand
             {
                 Table = tbl,
                 Document = doc,
+                ScanStartRow = scanStartRow,
                 Alignment = alignment,
                 Progress = progressCallback,
             });

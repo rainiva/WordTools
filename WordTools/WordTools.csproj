@@ -24,7 +24,7 @@
     <UpdateRequired>false</UpdateRequired>
     <MapFileExtensions>true</MapFileExtensions>
     <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>1.4.6.0</ApplicationVersion>
+    <ApplicationVersion>1.5.3.0</ApplicationVersion>
     <UseApplicationTrust>false</UseApplicationTrust>
     <BootstrapperEnabled>true</BootstrapperEnabled>
     <SignManifests>false</SignManifests>
@@ -85,6 +85,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Interop\IRequestComAddInAutomationService.cs" />
+    <Compile Include="Interop\WordDocumentIdentity.cs" />
     <Compile Include="ThisAddIn.cs">
       <SubType>Code</SubType>
     </Compile>
@@ -148,6 +149,7 @@
     <Compile Include="Services\BatchInsert\BatchInsertPreflight.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertExecutorHelpers.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertRunCoordinator.cs" />
+    <Compile Include="Services\BatchInsert\BatchInsertAutomationReceipt.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertContext.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertNumberingStart.cs" />
     <Compile Include="Services\BatchInsert\BatchInsertImageExecution.cs" />
@@ -219,10 +221,12 @@
     <Compile Include="Services\Settings\LoggingSettingsService.cs" />
     <Compile Include="Services\BenchmarkLogService.cs" />
     <Compile Include="Services\FileService.cs" />
+    <Compile Include="Services\FolderInsertOptions.cs" />
     <Compile Include="Services\Images\ImageDimensionPolicy.cs" />
     <Compile Include="Services\Images\WordImageBatchOperations.cs" />
     <Compile Include="Services\Images\WordImageCellWriter.cs" />
     <Compile Include="Services\Images\WordImageCellWriter.Ports.cs" />
+    <Compile Include="Services\Images\WordImageSizing.cs" />
     <Compile Include="Services\ImageInsertionBatchContext.cs" />
     <Compile Include="Services\ImageRowPlanner.cs" />
     <Compile Include="Services\InsertionPerformanceDiagnostics.cs" />
@@ -259,7 +263,7 @@
     <Compile Include="Services\Tables\TableRowFormatService.cs" />
     <Compile Include="Services\InsertPhotosOrchestrator.cs" />
     <Compile Include="Services\NumberingRefreshService.cs" />
-    <Compile Include="Services\TableService.cs" />
+    <Compile Include="Services\WordOperationGate.cs" />
     <Compile Include="Services\TableNumberingService.cs" />
     <Compile Include="Services\ProgressService.cs" />
     <Compile Include="Services\InsertionErrorClassifier.cs" />
@@ -267,8 +271,10 @@
     <Compile Include="Services\EscapeKeyMonitor.cs" />
     <Compile Include="Services\HighPerformanceModeController.cs" />
     <Compile Include="Forms\InsertPhotosForm.cs" />
+    <Compile Include="Forms\InsertPhotosForm.FolderOptions.cs" />
     <Compile Include="Forms\ProgressForm.cs" />
     <Compile Include="Forms\BatchInsertRiskConfirmationDialog.cs" />
+    <Compile Include="Forms\NumberingRefreshScopeDialog.cs" />
     <Compile Include="Forms\FailureDetailsForm.cs" />
     <Compile Include="Theme.cs" />
     <Compile Include="UiToolkit.cs" />

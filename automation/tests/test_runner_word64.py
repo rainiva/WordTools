@@ -9,14 +9,13 @@ from lib.runner import MatrixTestRunner
 
 @pytest.fixture
 def sample_word64_config(tmp_path: Path) -> Path:
-    config_path = tmp_path / "word64_wps32.json"
+    config_path = tmp_path / "word64_only.json"
     config_path.write_text(
         json.dumps(
             {
-                "env_name": "word64_wps32",
+                "env_name": "word64_only",
                 "hosts": {
                     "word": {"enabled": True, "expected_bitness": "64"},
-                    "wps": {"enabled": True, "expected_bitness": "32"},
                 },
                 "phases": {
                     "probe": True,
@@ -26,7 +25,7 @@ def sample_word64_config(tmp_path: Path) -> Path:
                     "unregister": False,
                     "verify_cleanup": False,
                 },
-                "output": {"report_dir": "reports/word64_wps32"},
+                "output": {"report_dir": "reports/word64_only"},
             }
         ),
         encoding="utf-8",
@@ -39,7 +38,6 @@ def test_runner_accepts_word64_probe_result(sample_word64_config: Path):
     fake_probe = {
         "layer": "host_probe",
         "word": {"installed": True, "bitness": "64", "path": r"C:\...\WINWORD.EXE"},
-        "wps": {"installed": True, "bitness": "32", "path": r"C:\...\wps.exe"},
     }
 
     with patch("lib.runner.invoke_matrix_script", return_value={"exit_code": 0, "payload": fake_probe}):

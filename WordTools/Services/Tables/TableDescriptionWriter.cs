@@ -7,6 +7,42 @@ namespace WordTools.Services.Tables
 {
     internal static class TableDescriptionWriter
     {
+        /// <summary>
+        /// 普通与续插共用的计划描述写入。仅成功图片的对应格可写；保护检查失败立即返回，
+        /// 由模式的既有恢复边界处理，不在此建立另一个 Undo 会话。
+        /// </summary>
+        internal static bool TryWritePlannedDescriptions(Table table, BatchInsertPlan plan,
+            BatchInsertImageExecution images, Action beforeMutation, out string error)
+        {
+            error = null;
+            foreach (var write in plan.Descriptions)
+            {
+                if (!images.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
+                try
+                {
+                    var cell = table.Cell(write.RowIndex, write.ColumnIndex);
+                    string originalText;
+                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell,
+                        PlannedNumberingCellRole.Description, out originalText, out error)) return false;
+                    var range = cell.Range;
+                    beforeMutation?.Invoke();
+                    range.Text = write.Value;
+                    var format = cell.Range.ParagraphFormat;
+                    beforeMutation?.Invoke();
+                    format.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
+                    beforeMutation?.Invoke();
+                    cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
+                }
+                catch (Exception ex)
+                {
+                    error = string.Format("写入第 {0} 行第 {1} 列描述失败：{2}",
+                        write.RowIndex, write.ColumnIndex, ex.Message);
+                    return false;
+                }
+            }
+            return true;
+        }
+
         internal static void CreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow = 2)
         {
             if (tbl == null) return;

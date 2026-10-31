@@ -63,6 +63,23 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void Folder_options_are_validated_and_selected_files_ignore_unused_options()
+        {
+            var input = ValidInput();
+            input.FolderMaxDepth = 0;
+            input.FolderTitleFormat = FolderTitleFormat.RelativePath;
+            var request = new InsertPhotosRequestFactory().Create(input);
+            Assert.Equal(0, request.FolderOptions.MaxDepth);
+            Assert.Equal(FolderTitleFormat.RelativePath, request.FolderOptions.TitleFormat);
+            input.FolderMaxDepth = -1;
+            Assert.Throws<ArgumentOutOfRangeException>(() => new InsertPhotosRequestFactory().Create(input));
+            input.Mode = InsertPhotosRequestMode.SelectedFiles;
+            request = new InsertPhotosRequestFactory().Create(input);
+            Assert.Equal(1, request.FolderOptions.MaxDepth);
+            Assert.Equal(FolderTitleFormat.CurrentFolderName, request.FolderOptions.TitleFormat);
+        }
+
+        [Fact]
         public void Factory_keeps_native_numbering_position_after_when_not_native()
         {
             var input = ValidInput();

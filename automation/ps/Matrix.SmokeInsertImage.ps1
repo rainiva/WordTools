@@ -5,8 +5,8 @@ param(
     [string]$RepoRoot,
     [ValidateSet("discovery", "com_load", "insert_image")]
     [string]$Mode = "discovery",
-    [ValidateSet("Word", "WPS", "Both")]
-    [string]$HostTarget = "Both",
+    [ValidateSet("Word")]
+    [string]$HostTarget = "Word",
     [string]$ImagePath = "",
     [string]$ScreenshotDir = "",
     [string]$ProgId = "WordTools.ThisAddIn"
@@ -101,16 +101,7 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 }
 
 $wordResult = $null
-$wpsResult = [ordered]@{
-    host = "WPS"
-    launched = $false
-    addin_loaded = $false
-    image_inserted = $false
-    image_persisted = $false
-    error = "WPS COM smoke is not implemented in this phase."
-}
-
-if ($HostTarget -in @("Word", "Both")) {
+if ($HostTarget -eq "Word") {
     if ($Mode -eq "discovery") {
         $wordPath = Get-RegistryExePath -AppName "WINWORD.EXE"
         $wordResult = [ordered]@{
@@ -127,20 +118,8 @@ if ($HostTarget -in @("Word", "Both")) {
     }
 }
 
-if ($Mode -eq "discovery") {
-    $wpsList = @(Find-WpsExecutable)
-    $wpsResult = [ordered]@{
-        host = "WPS"
-        launched = ($wpsList.Count -gt 0)
-        addin_loaded = $false
-        image_inserted = $false
-        image_persisted = $false
-        path = if ($wpsList.Count -gt 0) { $wpsList[0] } else { $null }
-    }
-}
-
 $pass = $true
-if ($HostTarget -in @("Word", "Both") -and $null -ne $wordResult) {
+if ($HostTarget -eq "Word" -and $null -ne $wordResult) {
     if ($Mode -eq "com_load") {
         $pass = [bool]$wordResult.addin_loaded
     }
@@ -157,7 +136,6 @@ $payload = [ordered]@{
     mode = $Mode
     host_target = $HostTarget
     word = $wordResult
-    wps = $wpsResult
     image_path = $ImagePath
     screenshot_dir = $ScreenshotDir
     pass = $pass

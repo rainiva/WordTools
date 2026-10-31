@@ -12,6 +12,46 @@ namespace WordTools.Tests
     /// </summary>
     public class InsertPhotosSettingsContractTests
     {
+        [Fact]
+        public void Folder_options_save_to_user_and_document_even_without_last_folder_persistence()
+        {
+            var user = new FakeUserStore();
+            var document = new FakeDocStore();
+            var service = new InsertPhotosSettingsService(user, document, new FakeSessionStore());
+            var command = Command(persistFolder: false);
+            command.FolderMaxDepth = 3;
+            command.FolderTitleFormat = WordTools.Services.FolderTitleFormat.RelativePath;
+            Assert.True(service.SaveEffective(new object(), command).Ok);
+            Assert.Equal(3, user.Saved.FolderMaxDepth);
+            Assert.Equal(3, document.Saved.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, user.Saved.FolderTitleFormat);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, document.Saved.FolderTitleFormat);
+            Assert.Equal(@"C:\keepme", user.Saved.LastFolderPath);
+        }
+
+        [Fact]
+        public void Remembering_last_folder_preserves_user_folder_options()
+        {
+            var user = new FakeUserStore();
+            user.Value.FolderMaxDepth = 0;
+            user.Value.FolderTitleFormat = WordTools.Services.FolderTitleFormat.RelativePath;
+            var service = new InsertPhotosSettingsService(user, new FakeDocStore(), new FakeSessionStore());
+            service.SaveLastFolderUserDefault(@"C:\new");
+            Assert.Equal(0, user.Saved.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, user.Saved.FolderTitleFormat);
+        }
+
+        [Fact]
+        public void Command_mapper_preserves_folder_options_and_old_call_defaults()
+        {
+            var defaults = InsertPhotosSettingsCommandMapper.Map("", "", false, false, false, false, true, true, false, false, true, false, 2);
+            Assert.Equal(1, defaults.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.CurrentFolderName, defaults.FolderTitleFormat);
+            var explicitOptions = InsertPhotosSettingsCommandMapper.Map("", "", false, false, false, false, true, true, false, false, true, false, 2, 0, WordTools.Services.FolderTitleFormat.RelativePath);
+            Assert.Equal(0, explicitOptions.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, explicitOptions.FolderTitleFormat);
+        }
+
         private sealed class FakeUserStore : IInsertPhotosUserSettingsStore
         {
             public int SaveCount;

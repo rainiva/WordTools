@@ -26,6 +26,7 @@ namespace NumberingRefreshE2E
             payload["execution_mode"] = "ribbon_flaui";
             payload["ribbon_refresh_clicked"] = false;
             payload["refresh_success_seen"] = false;
+            payload["refresh_scope_confirmed"] = false;
             payload["informations"] = Array.Empty<string>();
 
             Application word = null;
@@ -100,6 +101,7 @@ namespace NumberingRefreshE2E
                 payload["leading_numbers_after_refresh"] = DocumentAnalyzer.CollectLeadingNumbers(doc).ToArray();
                 payload["pass"] = sequential
                     && (bool)payload["ribbon_refresh_clicked"]
+                    && (bool)payload["refresh_scope_confirmed"]
                     && (bool)payload["refresh_success_seen"];
                 return (bool)payload["pass"] ? 0 : 1;
             }
@@ -187,6 +189,7 @@ namespace NumberingRefreshE2E
                         TryClickRibbonRefreshNumbering(desktop, payload);
                     }
 
+                    TryConfirmRefreshScopeDialog(desktop, payload);
                     TryDismissRefreshSuccessDialog(desktop, payload);
 
                     if ((bool)payload["ribbon_refresh_clicked"] && (bool)payload["refresh_success_seen"])
@@ -238,6 +241,22 @@ namespace NumberingRefreshE2E
             {
                 return false;
             }
+        }
+
+        private static void TryConfirmRefreshScopeDialog(AutomationElement desktop, Dictionary<string, object> payload)
+        {
+            if ((bool)payload["refresh_scope_confirmed"]) return;
+            var dialog = desktop.FindFirstDescendant(cf =>
+                cf.ByControlType(ControlType.Window).And(cf.ByName("刷新编号范围")));
+            if (dialog == null) return;
+            var cursor = dialog.FindFirstDescendant(cf => cf.ByAutomationId("radFromCursor"));
+            var whole = dialog.FindFirstDescendant(cf => cf.ByAutomationId("radWholeTable"));
+            var start = dialog.FindFirstDescendant(cf => cf.ByAutomationId("btnStart"));
+            // The visible Ribbon path must show the conservative default on every invocation.
+            if (cursor == null || whole == null || start == null
+                || !cursor.AsRadioButton().IsChecked || whole.AsRadioButton().IsChecked) return;
+            start.AsButton().Invoke();
+            payload["refresh_scope_confirmed"] = true;
         }
 
         private static void TryDismissRefreshSuccessDialog(AutomationElement desktop, Dictionary<string, object> payload)

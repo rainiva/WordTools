@@ -10,7 +10,7 @@ using WordTools.Services.Numbering;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 唯一运行生命周期（<see cref="BatchInsertRunSession"/>）的 COM 侧适配器（V2 Task 10）。
+    /// 唯一运行生命周期（<see cref="BatchInsertRunSession"/>）的 COM 侧适配器。
     ///
     /// 所有权：目标解析与复核、写前准备、风险摘要与确认、恢复边界、进度窗、提示、
     /// 审计落盘与收尾（高性能模式退出、消息泵、域代码、基准日志）——全部只在这里接触 Word。
@@ -396,7 +396,8 @@ namespace WordTools.Services.BatchInsert
                 SkippedClearNumbering = telemetry.SkippedClearNumbering,
                 InsertedOwnedRowCount = result.InsertedOwnedRowCount,
                 NormalizedOwnedRowCount = result.NormalizedOwnedRowCount,
-                ErrorMessage = result.BenchmarkError
+                ErrorMessage = result.BenchmarkError,
+                Diagnostics = diagnostics
             });
         }
     }

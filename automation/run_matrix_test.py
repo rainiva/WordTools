@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Matrix test entry point for Word/WPS multi-host automation."""
+"""Matrix test entry point for Microsoft Word automation."""
 
 from __future__ import annotations
 
@@ -23,10 +23,10 @@ def find_repo_root() -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Word/WPS matrix automation tests.")
+    parser = argparse.ArgumentParser(description="Run Microsoft Word automation tests.")
     parser.add_argument(
         "--config",
-        help="Path to matrix config JSON, e.g. configs/word32_wps64.json",
+        help="Path to matrix config JSON, e.g. configs/word64_only.json",
     )
     parser.add_argument(
         "--env",

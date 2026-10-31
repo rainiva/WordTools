@@ -4,10 +4,10 @@
 
 ## 前置条件
 
-1. 快照环境：Word 64 + WPS 32（VM-03）
+1. 快照环境：Microsoft Word 64 位（VM-03）
 2. 已编译 `WordTools\bin\Release\WordTools.dll`
 3. **以管理员身份** 打开 PowerShell
-4. 完全关闭 Word / WPS 进程
+4. 完全关闭 Word 进程
 
 ## 编译插件（如需要）
 
@@ -22,7 +22,7 @@ msbuild WordTools.sln /p:Configuration=Release
 
 ```powershell
 cd automation
-python run_matrix_test.py --config configs/word64_wps32_live_register.json `
+python run_matrix_test.py --config configs/word64_live_register.json `
   --skip-phases unregister,verify_cleanup
 ```
 
@@ -30,7 +30,7 @@ python run_matrix_test.py --config configs/word64_wps32_live_register.json `
 
 | 阶段 | 期望 |
 |------|------|
-| host_probe | Word 64 + WPS 32 识别正确 |
+| host_probe | Word 64 位识别正确 |
 | registration | Live 注册 Word64 成功 |
 | verify_registration | `word_registry_path` 含 HKLM，`load_behavior_ok: true` |
 | smoke (com_load) | `word.addin_loaded: true` |
@@ -40,7 +40,7 @@ python run_matrix_test.py --config configs/word64_wps32_live_register.json `
 确认阶段 1 通过后，**回滚快照**，再跑完整流程：
 
 ```powershell
-python run_matrix_test.py --config configs/word64_wps32_live_register.json
+python run_matrix_test.py --config configs/word64_live_register.json
 ```
 
 期望额外通过：
@@ -61,4 +61,4 @@ python run_matrix_test.py --config configs/word64_wps32_live_register.json
 
 ## 报告位置
 
-`automation/reports/word64_wps32_live_register/matrix-report.json`
+`automation/reports/word64_live_register/matrix-report.json`

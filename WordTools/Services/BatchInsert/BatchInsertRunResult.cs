@@ -38,7 +38,7 @@ namespace WordTools.Services.BatchInsert
     /// <summary>
     /// 一次运行的生命周期结论。
     ///
-    /// 所有权划分（V2 Task 10）：
+    /// 所有权划分：
     /// - 会话写入 <see cref="Status"/> 骨架（闸门拒绝、回滚失败、取消、致命失败）
     ///   与 <see cref="BenchmarkError"/>；
     /// - 模式在结果呈现时可以把完成态细化为 <see cref="CompletedWithWarnings"/> /

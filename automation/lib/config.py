@@ -21,7 +21,11 @@ def validate_matrix_config(config: dict[str, Any]) -> list[str]:
     issues: list[str] = []
     hosts = config.get("hosts", {})
 
-    for host_name in ("word", "wps"):
+    unknown_hosts = set(hosts) - {"word"}
+    if unknown_hosts:
+        issues.append("unsupported hosts: " + ", ".join(sorted(unknown_hosts)))
+
+    for host_name in ("word",):
         host = hosts.get(host_name, {})
         if not host.get("enabled", False):
             continue
@@ -30,6 +34,11 @@ def validate_matrix_config(config: dict[str, Any]) -> list[str]:
         if bitness not in VALID_BITNESS:
             issues.append(f"{host_name}.expected_bitness must be one of {sorted(VALID_BITNESS)}")
 
+    targets = [case.get("requested_host", "Word") for case in config.get("registration_cases", [])]
+    targets.append(config.get("unregister", {}).get("requested_host", "Word"))
+    targets.append(config.get("smoke", {}).get("host_target", "Word"))
+    if any(target != "Word" for target in targets):
+        issues.append("only Word host targets are supported")
     return issues
 
 

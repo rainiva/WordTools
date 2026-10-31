@@ -85,7 +85,6 @@ namespace WordTools.Tests.Architecture
         private const string CanonicalBatchInsertRunPorts = "Services/BatchInsert/WordBatchInsertRunPorts.cs";
         // 两模式共用的执行上下文组装（第 3 轮评审 I-2）唯一的归属点。
         private const string CanonicalBatchInsertContextAssembly = "Services/BatchInsert/BatchInsertExecutorHelpers.cs";
-        private const int TableServiceLineCeiling = 242;
 
         [Fact]
         public void Production_sources_are_loaded_from_csproj_compile_items()
@@ -111,6 +110,7 @@ namespace WordTools.Tests.Architecture
                 .Select(f => Path.GetFullPath(f.AbsolutePath).Replace('\\', '/'))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             Assert.All(orphans, o => Assert.DoesNotContain(o, compiledAbsolute));
+            Assert.Empty(orphans);
         }
 
         [Fact]
@@ -233,13 +233,25 @@ namespace WordTools.Tests.Architecture
         [InlineData("Services/BatchInsert/BatchInsertModeExecution.cs", BatchInsertModeContractLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertRunResult.cs", BatchInsertRunResultLineCeiling)]
         [InlineData("Services/BatchInsert/BatchInsertExecutorHelpers.cs", BatchInsertExecutorHelpersLineCeiling)]
-        [InlineData("Services/TableService.cs", TableServiceLineCeiling)]
         public void God_module_line_count_does_not_exceed_frozen_ceiling(string relativePath, int ceiling)
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
             int lines = inventory.Single(relativePath).LineCount;
             Assert.True(lines <= ceiling,
                 $"{relativePath} 行数 {lines} 超过冻结上限 {ceiling}。LOC 只是报警器，最终验收以所有权转移与旧路径删除为准。");
+        }
+
+        [Fact]
+        public void Form_partial_files_are_measured_as_one_type()
+        {
+            var files = ArchitectureSourceInventory.LoadProduction().Files
+                .Where(f => Regex.IsMatch(f.Text, @"\bpartial\s+class\s+InsertPhotosForm\b"))
+                .ToArray();
+            Assert.NotEmpty(files);
+            Assert.Contains(files, f => f.ProjectRelativePath == "Forms/InsertPhotosForm.FolderOptions.cs");
+            // 新口径冻结已存在的目录 UI 版式；旧主文件上限仍保留，不能用 partial 转移绕过。
+            Assert.True(files.Sum(f => f.LineCount) <= 1191,
+                "InsertPhotosForm 所有 partial 的聚合行数超过 1191，需检查职责而非转移文件。");
         }
 
         /// <summary>
@@ -728,14 +740,12 @@ namespace WordTools.Tests.Architecture
         }
 
         [Fact]
-        public void Table_service_is_a_compatibility_facade_with_no_production_callers()
+        public void Legacy_table_facade_is_deleted_after_its_last_known_consumer_migrated()
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
-            var facade = inventory.Single("Services/TableService.cs");
-            Assert.True(facade.LineCount <= 250, $"TableService has {facade.LineCount} lines");
-            Assert.DoesNotMatch(@"\b(if|for|foreach|while|try|catch)\s*\(", facade.Text);
-            Assert.All(inventory.Files.Where(f => f != facade), f =>
-                Assert.DoesNotMatch(@"\bTableService\s*\.", f.Text));
+            Assert.DoesNotContain("Services/TableService.cs", ArchitectureSourceInventory.ListCsprojCompileItems());
+            Assert.False(File.Exists(Path.Combine(ArchitectureSourceInventory.ProductionProjectDir, "Services", "TableService.cs")));
+            Assert.All(inventory.Files, f => Assert.DoesNotMatch(@"\b(class\s+TableService\b|TableService\s*\.)", f.Text));
         }
 
         [Fact]
@@ -773,6 +783,7 @@ namespace WordTools.Tests.Architecture
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();
             Assert.DoesNotContain(inventory.Files, f => f.ProjectRelativePath == "Services/ImageService.cs");
+            Assert.False(File.Exists(Path.Combine(ArchitectureSourceInventory.ProductionProjectDir, "Services", "ImageService.cs")));
             Assert.DoesNotContain("Services/ImageService.cs", ArchitectureSourceInventory.ListCsprojCompileItems());
             Assert.Empty(inventory.FilesContaining("ImageService."));
             foreach (var path in new[] { "Services/BatchInsert/WordBatchInsertNormalPlanActions.cs", "Services/BatchInsert/BatchInsertContinuationExecutor.cs" })
@@ -800,8 +811,7 @@ namespace WordTools.Tests.Architecture
             Assert.Contains("EnsureRowExists(tbl, row, imagesPerRow);", structure.Text);
             Assert.Contains("TableCellInspector.GetCellAvailability", structure.Text);
             Assert.DoesNotMatch(@"\.Text\s*=", structure.Text);
-            var facade = inventory.Single("Services/TableService.cs");
-            Assert.All(inventory.Files.Where(f => f != structure && f != facade), f =>
+            Assert.All(inventory.Files.Where(f => f != structure), f =>
                 Assert.DoesNotMatch(@"\bTableStructureService\s*\.\s*(GetProvisioned\w+|FindNextSuitable\w+)\s*\(", f.Text));
         }
 
@@ -812,7 +822,6 @@ namespace WordTools.Tests.Architecture
             Assert.Empty(inventory.FilesContaining("TableService.PrepareCellForReplacement("));
             var owner = inventory.Single("Services/Numbering/TableCellReplacementService.cs");
             Assert.Contains("private static bool ClearNumberingContent(Cell cell, Action beforeMutation)", owner.Text);
-            Assert.DoesNotContain("ClearNumberingContent", inventory.Single("Services/TableService.cs").Text);
             Assert.All(inventory.Files.Where(f => f != owner), f =>
                 Assert.DoesNotContain("bool ClearNumberingContent(", f.Text));
         }
@@ -826,11 +835,6 @@ namespace WordTools.Tests.Architecture
             Assert.Empty(inventory.FilesContaining("TableService.CreateTitleRow("));
             Assert.Empty(inventory.FilesContaining("TableService.FillEmptyCellsWithNA("));
             Assert.Empty(inventory.FilesContaining("TableService.CleanCellText("));
-            var facade = inventory.Single("Services/TableService.cs");
-            Assert.DoesNotContain("tbl.Rows.Add(", facade.Text);
-            Assert.DoesNotContain(".Merge(", facade.Text);
-            Assert.DoesNotContain(".Range.Text =", facade.Text);
-            Assert.DoesNotContain(".AllowAutoFit =", facade.Text);
             var writer = inventory.Single("Services/Tables/TableDescriptionWriter.cs");
             Assert.DoesNotContain(".Merge(", writer.Text);
             Assert.DoesNotContain(".Rows.Add(", writer.Text);
@@ -849,10 +853,6 @@ namespace WordTools.Tests.Architecture
             Assert.Empty(inventory.FilesContaining("TableService.IsSelectionInTable("));
             Assert.Empty(inventory.FilesContaining("TableService.IsSelectionInFirstColumn("));
             Assert.Empty(inventory.FilesContaining("TableService.GetCurrentTable("));
-            var facade = inventory.Single("Services/TableService.cs");
-            Assert.Contains("=> TableSelectionReader.IsSelectionInTable(selection);", facade.Text);
-            Assert.Contains("=> TableSelectionReader.IsSelectionInFirstColumn(selection);", facade.Text);
-            Assert.Contains("=> TableSelectionReader.GetCurrentTable(selection);", facade.Text);
         }
 
         [Fact]
@@ -895,6 +895,8 @@ namespace WordTools.Tests.Architecture
         {
             "bin", "obj", ".git", ".superpowers", ".vs", ".vscode", ".pytest_cache",
             "__pycache__", "graphify-out", "node_modules", "docs",
+            // 验收证据与安装包产物：reports/ 下有解压出的旧版安装脚本副本，不是源码。
+            "reports", "dist", "Output",
         };
 
         private static IEnumerable<string> EnumerateRepoScriptFiles()

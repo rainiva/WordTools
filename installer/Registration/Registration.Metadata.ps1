@@ -13,6 +13,24 @@
 #     system ANSI codepage, and a non-ASCII byte sequence at the end of a line swallows the line
 #     break, which corrupts parsing. Chinese add-in values are therefore built from code points.
 
+$script:WordToolsRegistrationResourceRoot = Split-Path -Parent $PSScriptRoot
+
+function Get-WordToolsProductAdmission {
+    param($Plan)
+
+    if ($Plan.Operation -eq 'Unregister') {
+        return [pscustomobject]@{ Allowed = $true; Reason = 'Removal of a canonical legacy target remains available.' }
+    }
+
+    $matrixPath = Join-Path $script:WordToolsRegistrationResourceRoot 'Installer.SupportMatrix.json'
+    if (-not (Test-Path -LiteralPath $matrixPath)) {
+        $matrixPath = Join-Path (Split-Path -Parent $script:WordToolsRegistrationResourceRoot) 'Installer.SupportMatrix.json'
+    }
+    . (Join-Path $script:WordToolsRegistrationResourceRoot 'Decision/HostSupportDecision.ps1')
+    $matrix = [System.IO.File]::ReadAllText($matrixPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    return Get-ProductRegistrationAdmission -SupportMatrix $matrix -HostName $Plan.Host -HostBitness $Plan.Bitness
+}
+
 function Get-WordToolsUnicodeText {
     [CmdletBinding()]
     param(
@@ -40,7 +58,6 @@ function Get-WordToolsNormalizedHostName {
 
     switch ($HostKind.ToLowerInvariant()) {
         'word' { return 'Word' }
-        'wps' { return 'WPS' }
         default { throw "Unsupported registration host: $HostKind" }
     }
 }
@@ -82,9 +99,6 @@ function Get-WordToolsAddinRegistryPath {
 
             return "HKLM:\Software\Microsoft\Office\Word\Addins\$progId"
         }
-        'WPS' {
-            return "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl\$progId"
-        }
         default {
             throw "Unsupported registration host: $HostKind"
         }
@@ -97,7 +111,7 @@ function Get-WordToolsInstallerStateRecordRegistryPath {
 
     # HKLM installer bookkeeping record (host labels, DLL path, timestamps) written after a live
     # registration and read by the shared core when no host is detected during live unregistration.
-    # It is NOT an Office/WPS add-in key: the add-in registry paths live only in
+    # It is NOT an Office add-in key: the add-in registry paths live only in
     # Get-WordToolsAddinRegistryPath. The values are written exclusively through
     # Set-WordToolsInstallerStateRecord in Registration.Execution.ps1 (REG-001 single writer).
     return 'HKLM:\Software\WordTools\InstallerState'
@@ -126,7 +140,7 @@ function Get-WordToolsAddinValues {
     [CmdletBinding()]
     param()
 
-    # The four add-in values (shared by Word and WPS): FriendlyName / Description are strings,
+    # The four Word add-in values: FriendlyName / Description are strings,
     # LoadBehavior = 3 and CommandLineSafe = 0 are DWORD. Values are kept in a fixed order so the
     # plan JSON is stable. The registry value types are derived by the executor from the .NET type.
     $friendlyName = 'Word' + (Get-WordToolsUnicodeText @(0x5DE5, 0x5177, 0x7BB1))
@@ -144,13 +158,11 @@ function Get-WordToolsRegistrationCapabilities {
     [CmdletBinding()]
     param()
 
-    # Capability set of the single planner (union of what the five legacy writers declared in
-    # Task 4): Word x86 and Word x64 are used by the shared installer core and by Setup.iss,
-    # WPS is x86-only.
+    # Mechanical capability union retained for diagnostics and legacy cleanup. This is not
+    # product support: the executor independently enforces current support-matrix admission.
     return @(
         [pscustomobject] @{ Host = 'Word'; Bitness = 'x86' }
         [pscustomobject] @{ Host = 'Word'; Bitness = 'x64' }
-        [pscustomobject] @{ Host = 'WPS'; Bitness = 'x86' }
     )
 }
 

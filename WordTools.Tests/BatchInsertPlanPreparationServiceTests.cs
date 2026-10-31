@@ -43,6 +43,60 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void Prepare_preserves_raw_folder_name_for_relative_title_descriptions()
+        {
+            var source = new RecordingPreparationSource(columns: 2);
+            var request = new BatchInsertRequest(BatchInsertSourceMode.Folder, _tempDirectory,
+                new[] { new BatchInsertGroup
+                {
+                    Title = @"workshop\73-XP770-2", FolderName = "73-XP770-2",
+                    Files = new[] { CreateTempImage("a.jpg") }, CreateTitleRow = true
+                } }, BatchInsertOptions.Create(2, false, 30f, BatchDescriptionMode.FolderName));
+            var service = new BatchInsertPlanPreparationService(source);
+            Assert.True(service.TryPrepare(request, Identity(), new BatchInsertExecutionPolicy(),
+                out var prepared, out var error), error);
+            Assert.Equal("XP770-2", Assert.Single(prepared.Plan.Descriptions).Value);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Prepared_title_actions_keep_the_filtered_group_identity(int invalidGroup)
+        {
+            var groups = new List<BatchInsertGroup>();
+            for (int index = 0; index < 3; index++)
+            {
+                groups.Add(new BatchInsertGroup
+                {
+                    Title = "title-" + index,
+                    FolderName = "folder-" + index,
+                    Files = new[] { index == invalidGroup
+                        ? Path.Combine(_tempDirectory, "missing.jpg")
+                        : CreateTempImage(index + ".jpg") },
+                    CreateTitleRow = true
+                });
+            }
+            var request = new BatchInsertRequest(BatchInsertSourceMode.Folder, _tempDirectory,
+                groups, BatchInsertOptions.Create(2, false, 30f, BatchDescriptionMode.FolderName));
+            var service = new BatchInsertPlanPreparationService(new RecordingPreparationSource(2));
+            Assert.True(service.TryPrepare(request, Identity(), new BatchInsertExecutionPolicy(),
+                out var prepared, out var error), error);
+            var titles = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(
+                prepared.Plan.TableMutations, x => x.Kind == PlannedTableMutationKind.CreateTitleRow));
+            Assert.Equal(2, titles.Length);
+            int action = 0;
+            for (int index = 0; index < groups.Count; index++)
+            {
+                if (index == invalidGroup) continue;
+                Assert.Equal(groups[index].Title, titles[action++].Title);
+            }
+            // The immutable plan must not consult a later mutation of the original request.
+            groups[0].Title = "changed-after-planning";
+            Assert.DoesNotContain(titles, x => x.Title == "changed-after-planning");
+        }
+
+        [Fact]
         public void Prepare_without_valid_files_produces_no_plan()
         {
             var source = new RecordingPreparationSource(columns: 2);

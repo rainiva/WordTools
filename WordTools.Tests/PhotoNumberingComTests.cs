@@ -141,12 +141,18 @@ namespace WordTools.Tests
         [InlineData(2, true)]
         [InlineData(3, true)]
         [InlineData(4, true)]
-        public void Unnumbered_model_matching_group_heading_is_skipped_without_using_its_suffix(int width, bool repeatedPair)
+        [InlineData(2, false, true)]
+        [InlineData(3, false, true)]
+        [InlineData(4, false, true)]
+        [InlineData(2, true, true)]
+        [InlineData(3, true, true)]
+        [InlineData(4, true, true)]
+        public void Unnumbered_model_matching_group_heading_is_skipped_without_using_its_suffix(int width, bool repeatedPair, bool relativeTitle = false)
         {
             var fixture = new PhotoTable(width) { MergedRow = 3 };
             fixture.Photo(1, 1);
             fixture.Caption(2, 1, "text", 58);
-            fixture.Text(3, 1, "73-XP770-2");
+            fixture.Text(3, 1, relativeTitle ? @"workshop\73-XP770-2" : "73-XP770-2");
             fixture.Photo(4, 1);
             fixture.Text(5, 1, "XP770-2");
             if (repeatedPair)
@@ -165,10 +171,13 @@ namespace WordTools.Tests
         [InlineData(2)]
         [InlineData(3)]
         [InlineData(4)]
-        public void Group_model_without_any_prior_number_starts_at_one_not_model_suffix(int width)
+        [InlineData(2, true)]
+        [InlineData(3, true)]
+        [InlineData(4, true)]
+        public void Group_model_without_any_prior_number_starts_at_one_not_model_suffix(int width, bool relativeTitle = false)
         {
             var fixture = new PhotoTable(width) { MergedRow = 1 };
-            fixture.Text(1, 1, "73-XP770-2");
+            fixture.Text(1, 1, relativeTitle ? @"workshop\73-XP770-2" : "73-XP770-2");
             fixture.Photo(2, 1);
             fixture.Text(3, 1, "XP770-2");
             Assert.True(NumberingScanService.TryCalculateNextSequenceNumber(fixture.Table, 4, width,
@@ -188,12 +197,22 @@ namespace WordTools.Tests
         [InlineData("seq_heading")]
         [InlineData("blank_gap")]
         [InlineData("mixed_photo_other_column")]
-        public void Suffix_without_complete_matching_group_evidence_remains_ambiguous(string failure)
+        [InlineData("different_model", true)]
+        [InlineData("number_after", true)]
+        [InlineData("protected_heading", true)]
+        [InlineData("unreadable_heading", true)]
+        [InlineData("partial_heading", true)]
+        [InlineData("left_heading", true)]
+        [InlineData("native_heading", true)]
+        [InlineData("seq_heading", true)]
+        [InlineData("blank_gap", true)]
+        [InlineData("mixed_photo_other_column", true)]
+        public void Suffix_without_complete_matching_group_evidence_remains_ambiguous(string failure, bool relativeTitle = false)
         {
             var fixture = new PhotoTable(2) { MergedRow = 3 };
             fixture.Photo(1, 1);
             fixture.Caption(2, 1, "text", 58);
-            fixture.Text(3, 1, "73-XP770-2");
+            fixture.Text(3, 1, relativeTitle ? @"workshop\73-XP770-2" : "73-XP770-2");
             fixture.Photo(4, 1);
             fixture.Text(5, 1, "XP770-2");
             if (failure == "different_model") fixture.Text(5, 1, "HDS080-3");

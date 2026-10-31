@@ -59,7 +59,10 @@ namespace WordTools
 
         public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref System.Array custom)
         {
-            this.Application = (Word.Application)Application;
+            var connected = (Word.Application)Application;
+            if (connected == null) throw new ArgumentNullException(nameof(Application));
+            DetachApplication();
+            this.Application = connected;
 
             // 关闭窗口未必结束 WINWORD；打开/新建文档是用户可见的新会话边界。
             // 不订阅 DocumentChange：切换现有文档或取消关闭不应清空刚选的布局。
@@ -72,15 +75,6 @@ namespace WordTools
                 comAddIn.Object = this;
             }
 
-            if (Globals.ThisAddIn == null)
-            {
-                Globals.ThisAddIn = this;
-            }
-            if (Globals.Application == null)
-            {
-                Globals.Application = this.Application;
-            }
-
             if (ConnectMode == ext_ConnectMode.ext_cm_Startup || ConnectMode == ext_ConnectMode.ext_cm_External)
             {
                 ThisAddIn_Startup(this, EventArgs.Empty);
@@ -89,12 +83,22 @@ namespace WordTools
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref System.Array custom)
         {
-            if (this.Application != null)
-            {
-                this.Application.DocumentOpen -= OnDocumentOpened;
-                ((Word.ApplicationEvents4_Event)this.Application).NewDocument -= OnDocumentOpened;
-            }
+            DetachApplication();
+            ribbonUI = null;
+            _ribbonController.OnRibbonLoad(null);
             ThisAddIn_Shutdown(this, EventArgs.Empty);
+        }
+
+        private void DetachApplication()
+        {
+            var previous = this.Application;
+            this.Application = null;
+            if (previous == null) return;
+            // 宿主退出时 RCW 可能已经不可调用；释放本地所有权不依赖事件解绑成功。
+            try { previous.DocumentOpen -= OnDocumentOpened; }
+            catch (COMException) { }
+            try { ((Word.ApplicationEvents4_Event)previous).NewDocument -= OnDocumentOpened; }
+            catch (COMException) { }
         }
 
         private void OnDocumentOpened(Word.Document document)
@@ -165,12 +169,18 @@ namespace WordTools
         /// </summary>
         public void OnInsertPhotosClick(Office.IRibbonControl control)
         {
-            _ribbonController.OnInsertPhotosClick(Globals.Application);
+            _ribbonController.OnInsertPhotosClick(Application);
         }
 
         public void Automation_ExecuteFromConfig()
         {
-            new InsertPhotosOrchestrator(Globals.Application).ExecuteFromAutomationConfig();
+            new InsertPhotosOrchestrator(Application).ExecuteFromAutomationConfig();
+        }
+
+        /// <summary>返回当前操作的正式 JSON 回执，保留旧 COM 方法的签名与调用兼容性。</summary>
+        public string Automation_ExecuteFromConfigWithResult()
+        {
+            return new InsertPhotosOrchestrator(Application).ExecuteFromAutomationConfigWithResult().ToJson();
         }
 
         /// <summary>
@@ -179,16 +189,16 @@ namespace WordTools
         public void Automation_ShowInsertPhotosForm()
         {
             InsertPhotosAutomationGate.EnsureEnabled();
-            new InsertPhotosOrchestrator(Globals.Application).ShowFormAndExecuteIfConfirmed();
+            new InsertPhotosOrchestrator(Application).ShowFormAndExecuteIfConfirmed();
         }
 
         /// <summary>
-        /// 编号自动化入口：等价于 Ribbon「刷新编号」，需 WORDTOOLS_NUMBERING_AUTOMATION=1。
+        /// 编号自动化入口：沿用光标范围和同一执行流程，不弹交互选择框；需 WORDTOOLS_NUMBERING_AUTOMATION=1。
         /// </summary>
         public void Automation_RefreshNumbering()
         {
             NumberingAutomationGate.EnsureEnabled();
-            _ribbonController.OnRefreshNumberingClick(Globals.Application);
+            _ribbonController.OnRefreshNumberingClick(Application, false);
         }
 
         /// <summary>
@@ -226,7 +236,7 @@ namespace WordTools
         public string Automation_ReadInsertPhotosFormState()
         {
             InsertPhotosAutomationGate.EnsureEnabled();
-            using (var form = new Forms.InsertPhotosForm(Globals.Application))
+            using (var form = new Forms.InsertPhotosForm(Application))
             {
                 return form.BuildAutomationStateJson();
             }
@@ -260,7 +270,7 @@ namespace WordTools
         /// </summary>
         public void OnRefreshNumberingClick(Office.IRibbonControl control)
         {
-            _ribbonController.OnRefreshNumberingClick(Globals.Application);
+            _ribbonController.OnRefreshNumberingClick(Application);
         }
 
         #endregion

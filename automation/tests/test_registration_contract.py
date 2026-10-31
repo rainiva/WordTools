@@ -89,7 +89,6 @@ CANONICAL_DESCRIPTION = "Word工具箱插件"
 PROG_ID = "WordTools.ThisAddIn"
 WORD_ADDINS_KEY = "Software\\Microsoft\\Office\\Word\\Addins\\" + PROG_ID
 WORD_ADDINS_KEY_WOW64 = "Software\\WOW6432Node\\Microsoft\\Office\\Word\\Addins\\" + PROG_ID
-WPS_ADDINS_KEY = "Software\\Kingsoft\\Office\\WPS\\AddinsWl\\" + PROG_ID
 
 REGASM_X64 = "<windows>\\Microsoft.NET\\Framework64\\v4.0.30319\\RegAsm.exe"
 REGASM_X86 = "<windows>\\Microsoft.NET\\Framework\\v4.0.30319\\RegAsm.exe"
@@ -106,22 +105,20 @@ PLAN_FIELDS = (
     "Values",
 )
 
-# 唯一计划器的能力集合（Task 4 RED 时只有 Installer.Core.ps1 声明 Word x86 与 WPS x86；
-# 收敛后所有入口经由同一计划器获得同一能力集合）。
-REGISTER_CAPABILITIES = (("Word", "x86"), ("Word", "x64"), ("WPS", "x86"))
+# Word 计划器保留 x86 诊断与旧注册清理能力；产品注册准入仅为 Word x64。
+REGISTER_CAPABILITIES = (("Word", "x86"), ("Word", "x64"))
 ALL_CAPABILITIES = tuple(
     (operation, host, bitness)
     for operation in ("Register", "Unregister")
     for host, bitness in REGISTER_CAPABILITIES
 )
 
-# CLI 的 -Host 参数取值为 ValidateSet('Word','Wps')（计划/合同层输出统一规范为 Word/WPS）。
-CLI_HOST = {"Word": "Word", "WPS": "Wps"}
+# CLI 的 -Host 参数只接受 Word。
+CLI_HOST = {"Word": "Word"}
 
 EXPECTED_REGISTRY_PATH = {
     ("Word", "x86"): "HKLM\\" + WORD_ADDINS_KEY_WOW64,
     ("Word", "x64"): "HKLM\\" + WORD_ADDINS_KEY,
-    ("WPS", "x86"): "HKCU\\" + WPS_ADDINS_KEY,
 }
 EXPECTED_REGASM_PATH = {"x86": REGASM_X86, "x64": REGASM_X64}
 EXPECTED_REGISTER_VALUES = {
@@ -461,7 +458,7 @@ def test_word_x64_addins_metadata_is_identical_across_all_writers():
 
 
 def test_all_writers_declare_the_same_host_and_bitness_capabilities():
-    """原 xfail(RED_REASON_COVERAGE)。新真相：能力集合由唯一计划器声明，所有入口一致。"""
+    """Word 机械能力集合由唯一计划器声明；产品准入由独立合同验证。"""
     planner_capabilities = {(host, bitness) for host, bitness in REGISTER_CAPABILITIES}
     observed = {
         (plan["Host"], plan["Bitness"])
@@ -469,8 +466,7 @@ def test_all_writers_declare_the_same_host_and_bitness_capabilities():
     }
     assert observed == planner_capabilities
     for adapter in ADAPTERS:
-        # 入口不再自行声明能力：只允许经由统一参数形式请求计划器能力（Task 4 时仅 core 支持
-        # Word x86 / WPS x86 的分歧由共享计划器终结；入口级宿主限制仅是前置门禁文案）。
+        # 入口只委托 Word 计划器。预览具备机械清单并不表示允许真实注册。
         for pattern in ADAPTER_DELEGATION_PATTERNS[adapter][:5]:
             assert re.search(pattern, _read(adapter)), f"{adapter} 未委托唯一计划器：{pattern}"
 
@@ -542,15 +538,9 @@ def test_contract_ps1_plans_match_expected_matrix():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("host,bitness", [("WPS", "x64")])
+@pytest.mark.parametrize("host,bitness", [("WPS", "x86"), ("WPS", "x64"), ("Both", "x64")])
 def test_cli_rejects_unsupported_capability_combination(host, bitness):
-    """能力守卫负分支必须真实生效：不受支持的 (Host,Bitness) 组合经 CLI 以非零退出 +
-    stderr 含 "Supported capabilities:" 失败，且绝不产出任何可执行计划（零副作用）。
-
-    WPS x64 不在唯一计划器能力集合内（见 Registration.Plan.ps1 的
-    Test-WordToolsRegistrationCapability 守卫）；守卫在 New-WordToolsRegistrationPlan 内、
-    任何 IO 之前 throw，因此该负向用例本身不触碰注册表/RegAsm/宿主。
-    """
+    """已移除宿主在参数绑定时被拒绝；预览同样不能产出注册计划。"""
     if POWERSHELL is None:
         pytest.skip("powershell.exe 不可用；CLI 负向合同仅适用于 Windows 环境")
     completed = subprocess.run(
@@ -565,7 +555,7 @@ def test_cli_rejects_unsupported_capability_combination(host, bitness):
             "-Operation",
             "Register",
             "-Host",
-            CLI_HOST[host],
+            host,
             "-Bitness",
             bitness,
             "-DllPath",
@@ -581,7 +571,7 @@ def test_cli_rejects_unsupported_capability_combination(host, bitness):
     assert completed.returncode != 0, (
         f"不受支持的能力组合未被守卫拒绝（退出码 {completed.returncode}）：{completed.stdout[:400]}"
     )
-    assert "Supported capabilities:" in completed.stderr, completed.stderr[:600]
+    assert "ParameterArgumentValidationError" in completed.stderr, completed.stderr[:600]
     # 零副作用：拒绝路径不得产出任何计划 JSON。
     assert "WouldRun" not in completed.stdout, completed.stdout[:400]
 
@@ -625,4 +615,3 @@ def test_installer_state_writer_rejects_unknown_keys():
         f"未知安装状态键未被拒绝，白名单守卫缺失：stdout={completed.stdout!r} stderr={completed.stderr[:400]!r}"
     )
     assert "unknown installer-state key" in completed.stdout, completed.stdout[:600]
-

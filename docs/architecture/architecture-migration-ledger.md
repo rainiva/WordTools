@@ -4,7 +4,18 @@
 > 状态取值：`NOT_STARTED` / `FROZEN`（仅冻结恶化）/ `IN_PROGRESS` / `DELETE_DONE` / `ACCEPTED`（三层证据齐备）/ `BLOCKED`。
 > 例外租约取值：`无` 或 `EX-ARCH-00N（失效版本 / 责任人 / 删除条件）`。
 
-## 当前验收状态（2026-10-02，优先于下方历史登记）
+## 当前修复状态（2026-10-07，优先于历史登记）
+
+本次修复针对 `reports/architecture-audit-20261007/audit.md` 的 F1–F8、R1–R3；当前候选、测试及真实 Word 定向证据见同目录 `repair-results.md`。未提交、未安装、未执行当前候选的正式注册/卸载，也不据此声明可发布。
+
+- 用户追加裁决：删除探针及适配代码，项目仅支持 Microsoft Word；WPS 发现、采样、注册路径、CLI 分支和共存矩阵已删除。Word x64 是唯一注册准入；Word x86 只保留探测、拒绝验证与旧安装清理。
+- `EX-ARCH-001` **CLOSED_DELETE_DONE**：最后一个仓库反射消费者改用 `TableCellInspector.GetCellAvailability`，`TableService.cs` 及 Compile 项删除，结构门禁检查实际文件不存在。旧 public 门面不再出现在候选 DLL；仓库外消费者需要迁移，不推断其不存在。
+- `EX-ARCH-002` **CLOSED_DELETE_DONE**：补删未编译的 `ImageService.cs` 实体，并禁止生产源目录出现未登记的 C# 孤儿。尺寸规则集中到 `WordImageSizing`，旧报告的“删除”状态不作为本次实体删除的证据。
+- `EX-ARCH-003` **CLOSED_STRUCTURAL**：兼容入口仅消费唯一准入/计划/执行结果；Core 减至 1431 行、Discovery 减至 160 行。原租约因等待不受支持宿主而无限保留的条件撤销；当前候选的安装与已注册 COM/Ribbon 验收单列为未运行，不延长结构例外。
+- 窗体门禁保留主文件上限 1104，同时将所有 `InsertPhotosForm` 编译 partial 合计冻结为 1191。目录选项 partial 仅含布局与控件同步；追加 partial 不再绕开类级预算。
+- 标题携带在过滤后的不可变计划中；描述与尺寸写入共用所有者；自动化从正式会话返回回执；宿主实例解绑旧事件；编号捕获行号、文档身份并与插图共用重入保护。
+
+## 历史验收状态（2026-10-02）
 
 当前产品候选哈希 `2151178B...`；完整测试构建 `A0593780...`，二进制证据分列。
 最终权威/写入者、删除路径、入口与证据逐项汇总于 `2026-09-25-architecture-convergence-acceptance.md` 的“当前治理项、权威与证据索引”。

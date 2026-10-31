@@ -14,6 +14,38 @@ namespace WordTools.Tests
     /// </summary>
     public class RegistryInsertPhotosSettingsStoreTests
     {
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void Folder_options_round_trip_through_registry_port(int depth)
+        {
+            var store = new RegistryInsertPhotosSettingsStore(new InMemoryRegistryValueStore());
+            store.Save(new InsertPhotosUserSettings
+            {
+                FolderMaxDepth = depth,
+                FolderTitleFormat = WordTools.Services.FolderTitleFormat.RelativePath,
+            });
+            var loaded = store.Load();
+            Assert.Equal(depth, loaded.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, loaded.FolderTitleFormat);
+        }
+
+        [Theory]
+        [InlineData("-1", "9")]
+        [InlineData("4", "invalid")]
+        [InlineData("invalid", "-1")]
+        public void Invalid_persisted_folder_options_use_compatible_defaults(string depth, string title)
+        {
+            var port = new InMemoryRegistryValueStore();
+            port.Write("FolderMaxDepth", depth, RegistryValueKind.String);
+            port.Write("FolderTitleFormat", title, RegistryValueKind.String);
+            var loaded = new RegistryInsertPhotosSettingsStore(port).Load();
+            Assert.Equal(1, loaded.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.CurrentFolderName, loaded.FolderTitleFormat);
+        }
+
         [Fact]
         public void Load_returns_documented_defaults_when_port_is_empty()
         {
@@ -29,6 +61,8 @@ namespace WordTools.Tests
             Assert.False(value.RemoveFilenameNumberPrefix);
             Assert.True(value.IncludeRootImages);
             Assert.True(value.IncludeSubFolderImages);
+            Assert.Equal(1, value.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.CurrentFolderName, value.FolderTitleFormat);
             Assert.False(value.AutoNumbering);
             Assert.False(value.UseNativeNumbering);
             Assert.Equal(2, value.NumberAlignment);

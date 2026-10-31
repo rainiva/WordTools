@@ -5,7 +5,7 @@ using WordTools.Services.BatchInsert.Planning;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 普通模式计划执行器（发布阻断修复计划 Task 1.2）。
+    /// 普通模式计划执行器。
     ///
     /// 与接续执行器的共同点：只按 <see cref="BatchInsertPlan"/> 给出的坐标写入，
     /// 不搜索「下一个可覆盖行」、不自行决定列数、不重新校验文件。
@@ -46,34 +46,26 @@ namespace WordTools.Services
 
             var plan = prepared.Plan;
 
-            if (!_actions.ExecuteStructure(context, plan, out fatalError))
-            {
-                return false;
-            }
+            using (context.Diagnostics?.Measure("phase.structure"))
+                if (!_actions.ExecuteStructure(context, plan, out fatalError)) return false;
 
-            if (!_actions.PrepareTargets(context, plan, out fatalError))
-            {
-                return false;
-            }
+            using (context.Diagnostics?.Measure("phase.prepare_targets"))
+                if (!_actions.PrepareTargets(context, plan, out fatalError)) return false;
 
-            _actions.ExecuteImages(context, plan);
+            using (context.Diagnostics?.Measure("phase.images"))
+                _actions.ExecuteImages(context, plan);
 
-            if (!_actions.WriteDescriptions(context, plan, out fatalError))
-            {
-                return false;
-            }
+            using (context.Diagnostics?.Measure("phase.descriptions"))
+                if (!_actions.WriteDescriptions(context, plan, out fatalError)) return false;
 
-            if (!_actions.WriteNumbering(context, plan, out fatalError))
-            {
-                return false;
-            }
+            using (context.Diagnostics?.Measure("phase.numbering"))
+                if (!_actions.WriteNumbering(context, plan, out fatalError)) return false;
 
-            if (!_actions.WriteNaPlaceholders(context, plan, out fatalError))
-            {
-                return false;
-            }
+            using (context.Diagnostics?.Measure("phase.na_placeholders"))
+                if (!_actions.WriteNaPlaceholders(context, plan, out fatalError)) return false;
 
-            return _actions.VerifyPostconditions(context, prepared, out fatalError);
+            using (context.Diagnostics?.Measure("phase.postconditions"))
+                return _actions.VerifyPostconditions(context, prepared, out fatalError);
         }
     }
 }

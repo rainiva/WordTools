@@ -5,10 +5,9 @@ from lib.config import validate_matrix_config
 
 def test_validate_matrix_config_accepts_word64_bitness():
     config = {
-        "env_name": "word64_wps32",
+        "env_name": "word64_only",
         "hosts": {
             "word": {"enabled": True, "expected_bitness": "64"},
-            "wps": {"enabled": True, "expected_bitness": "32"},
         },
     }
 

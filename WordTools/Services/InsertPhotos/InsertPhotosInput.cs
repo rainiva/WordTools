@@ -17,6 +17,8 @@ namespace WordTools.Services
         internal bool UseFolderNameAsDescription { get; set; }
         internal bool IncludeRootImages { get; set; }
         internal bool IncludeSubFolderImages { get; set; }
+        internal int FolderMaxDepth { get; set; } = 1;
+        internal FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
         internal bool NeedAutoNumbering { get; set; }
         internal bool UseNativeNumbering { get; set; }
         internal int ImagesPerRow { get; set; }

@@ -10,7 +10,7 @@ using WordTools.Services.Images;
 namespace WordTools.Services
 {
     /// <summary>
-    /// <see cref="IBatchInsertNormalPlanActions"/> 的唯一 COM 实现（发布阻断修复计划 Task 1.2）。
+    /// <see cref="IBatchInsertNormalPlanActions"/> 的唯一 COM 实现。
     ///
     /// 约束：
     /// - 不搜索「下一个可覆盖行」：每个目标坐标都来自计划；
@@ -88,7 +88,7 @@ namespace WordTools.Services
                     case PlannedTableMutationKind.PreAllocateRows:
                     case PlannedTableMutationKind.CreateTitleRow:
                         // 行供给与标题行写在 EnsurePlannedRows / WriteTitleRows 里统一完成，
-                        // 原因：行数必须一次算清（计划最大行号），标题行还要与请求分组配对。
+                        // 行数及标题载荷均由过滤后的计划确定，执行期不重新配对原始分组。
                         break;
                 }
             }
@@ -113,7 +113,7 @@ namespace WordTools.Services
         /// 这是普通模式下唯一允许的自动加行路径，行号来自计划坐标而不是执行期搜索；
         /// 已存在的行不增不减，因此不会移动下游内容。
         ///
-        /// 新增行必须一次调用内完成「插入 + 列形恢复」（Task 7.2）：追加到已合并标题之后时
+        /// 新增行必须一次调用内完成「插入 + 列形恢复」：追加到已合并标题之后时
         /// Word 会让新行继承那个合并形状，只有把所有权收在同一次调用里才能既修好它、
         /// 又不可能碰到操作开始前就存在的行。
         /// </summary>
@@ -172,15 +172,12 @@ namespace WordTools.Services
         }
 
         /// <summary>
-        /// 标题行：计划只携带坐标，标题文本按「请求中 CreateTitleRow 的分组顺序」配对，
-        /// 与计划器的生成顺序完全一致（两边都跳过没有文件的分组）。
+        /// 标题行只消费计划中的坐标和文本；原始请求包含预检淘汰的分组，不能作为写入真源。
         /// </summary>
         private static bool WriteTitleRows(BatchInsertContext context, BatchInsertPlan plan, out string error)
         {
             error = null;
-            var groups = context.Request.Groups;
             var table = context.Table;
-            var groupCursor = 0;
 
             for (var index = 0; index < plan.TableMutations.Count; index++)
             {
@@ -190,22 +187,10 @@ namespace WordTools.Services
                     continue;
                 }
 
-                string title = null;
-                while (groupCursor < groups.Count)
-                {
-                    var group = groups[groupCursor++];
-                    if (group == null || group.Files == null || group.Files.Length == 0 || !group.CreateTitleRow)
-                    {
-                        continue;
-                    }
-
-                    title = group.Title;
-                    break;
-                }
-
+                string title = mutation.Title;
                 if (title == null)
                 {
-                    error = "计划中的标题行没有可配对的分组，已停止以避免写出错误标题。";
+                    error = "计划中的标题行缺少标题载荷，已停止以避免写出错误标题。";
                     return false;
                 }
 
@@ -357,6 +342,8 @@ namespace WordTools.Services
             var table = context.Table;
             var options = context.Request.Options;
 
+            long sampleStarted = Stopwatch.GetTimestamp();
+            int sampleFirst = context.ProcessedCount + 1;
             for (var index = 0; index < plan.Images.Count; index++)
             {
                 if (_escapeMonitor.ShouldCancel(_progressReporter))
@@ -374,19 +361,24 @@ namespace WordTools.Services
                 {
                     _statusReporter.Update(
                         context.ProcessedCount, context.TotalFiles, fileName, context.StartTime, _activeDiagnostics);
-                    _appContext.DoEvents();
+                    using (_activeDiagnostics.Measure("detail.message_pump")) _appContext.DoEvents();
                 }
 
                 var inserted = false;
                 string insertError = null;
                 string guardText, guardError;
-                if (!BatchInsertNumberingBoundary.TryValidateTargetCell(table.Cell(placement.RowIndex, placement.ColumnIndex),
-                    PlannedNumberingCellRole.Image, out guardText, out guardError))
-                    throw new InvalidOperationException(guardError);
+                Cell targetCell;
+                using (_activeDiagnostics.Measure("detail.target_cell_lookup"))
+                    targetCell = table.Cell(placement.RowIndex, placement.ColumnIndex);
+                using (_activeDiagnostics.Measure("detail.strict_target_guard"))
+                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(targetCell,
+                        PlannedNumberingCellRole.Image, out guardText, out guardError))
+                        throw new InvalidOperationException(guardError);
                 try
                 {
+                    // Reuse the just-checked COM cell; there is no message pump between the guard and write.
                     inserted = _imageWriter.InsertImageFast(
-                        table.Cell(placement.RowIndex, placement.ColumnIndex),
+                        targetCell,
                         placement.FilePath,
                         out insertError,
                         options.MinHeight,
@@ -415,9 +407,21 @@ namespace WordTools.Services
                 context.ProcessedCount++;
                 if (_memoryCleanInterval > 0 && context.ProcessedCount % _memoryCleanInterval == 0)
                 {
-                    _memoryManager.MaybeCollect(context.ProcessedCount);
+                    using (_activeDiagnostics.Measure("detail.memory_collection"))
+                        _memoryManager.MaybeCollect(context.ProcessedCount);
+                }
+                if (context.ProcessedCount % 50 == 0)
+                {
+                    _activeDiagnostics.RecordTicks("sample.images." + sampleFirst + "-" + context.ProcessedCount,
+                        Stopwatch.GetTimestamp() - sampleStarted);
+                    sampleFirst = context.ProcessedCount + 1;
+                    sampleStarted = Stopwatch.GetTimestamp();
                 }
             }
+
+            if (context.ProcessedCount >= sampleFirst)
+                _activeDiagnostics.RecordTicks("sample.images." + sampleFirst + "-" + context.ProcessedCount,
+                    Stopwatch.GetTimestamp() - sampleStarted);
 
             context.RowIndex = Math.Max(context.RowIndex, plan.MaxTargetRow);
             context.BatchContext.ClearRowAvailability();
@@ -436,31 +440,11 @@ namespace WordTools.Services
 
             var table = context.Table;
             var watch = Stopwatch.StartNew();
-            for (var index = 0; index < plan.Descriptions.Count; index++)
-            {
-                var write = plan.Descriptions[index];
-                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
-                try
-                {
-                    var cell = table.Cell(write.RowIndex, write.ColumnIndex);
-                    string originalText;
-                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Description, out originalText, out error)) return false;
-                    var range = cell.Range;
-                    context.RecordWrite();
-                    range.Text = write.Value;
-                    cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
-                    cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
-                }
-                catch (Exception ex)
-                {
-                    error = string.Format(
-                        "写入第 {0} 行第 {1} 列描述失败：{2}", write.RowIndex, write.ColumnIndex, ex.Message);
-                    return false;
-                }
-            }
+            if (!TableDescriptionWriter.TryWritePlannedDescriptions(table, plan,
+                context.ImageExecution, context.RecordWrite, out error)) return false;
 
             watch.Stop();
-            context.Diagnostics.RecordDescriptionWrite(watch.ElapsedMilliseconds);
+            context.Diagnostics.RecordTicks("detail.description_write", watch.ElapsedTicks);
             context.BatchContext.ClearRowAvailability();
             return true;
         }

@@ -25,6 +25,8 @@ namespace WordTools.Services.Settings
         public bool RemoveFilenameNumberPrefix { get; set; }
         public bool IncludeRootImages { get; set; } = true;
         public bool IncludeSubFolderImages { get; set; } = true;
+        public int FolderMaxDepth { get; set; } = 1;
+        public FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
         public bool AutoNumbering { get; set; }
         public bool UseNativeNumbering { get; set; }
         public int NumberAlignment { get; set; } = 2;
@@ -45,6 +47,8 @@ namespace WordTools.Services.Settings
         public bool? RemoveFilenameNumberPrefix { get; set; }
         public bool? IncludeRootImages { get; set; }
         public bool? IncludeSubFolderImages { get; set; }
+        public int? FolderMaxDepth { get; set; }
+        public FolderTitleFormat? FolderTitleFormat { get; set; }
     }
 
     /// <summary>Word 进程会话级布局状态。仅存内存，重启恢复默认 2。</summary>
@@ -72,6 +76,10 @@ namespace WordTools.Services.Settings
         public SettingSource IncludeRootImagesSource { get; set; }
         public bool IncludeSubFolderImages { get; set; }
         public SettingSource IncludeSubFolderImagesSource { get; set; }
+        public int FolderMaxDepth { get; set; } = 1;
+        public SettingSource FolderMaxDepthSource { get; set; }
+        public FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
+        public SettingSource FolderTitleFormatSource { get; set; }
 
         // 用户级编号键（无文档维度）。
         public bool AutoNumbering { get; set; }
@@ -89,6 +97,8 @@ namespace WordTools.Services.Settings
     /// </summary>
     public sealed class InsertPhotosSettingsSaveCommand
     {
+        public int FolderMaxDepth { get; set; } = 1;
+        public FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
         public string LastImageHeightCm { get; set; } = "";
         public bool PersistLastFolderPath { get; set; }
         public string LastFolderPath { get; set; } = "";

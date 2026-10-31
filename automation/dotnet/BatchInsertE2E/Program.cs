@@ -2602,7 +2602,7 @@ namespace BatchInsertE2E
             var secondCandidateBefore = DescribeScanRow(table, 2);
             var beforeSnapshot = DocumentAnalyzer.CaptureSemanticSnapshot(doc);
 
-            var tableServiceType = wordToolsAssembly.GetType("WordTools.Services.TableService", throwOnError: true);
+            var cellInspectorType = wordToolsAssembly.GetType("WordTools.Services.Tables.TableCellInspector", throwOnError: true);
             var batchContextType = wordToolsAssembly.GetType(
                 "WordTools.Services.ImageInsertionBatchContext", throwOnError: true);
             var diagnosticsType = wordToolsAssembly.GetType(
@@ -2612,9 +2612,9 @@ namespace BatchInsertE2E
                 Activator.CreateInstance(diagnosticsType),
             });
 
-            var getAvailability = tableServiceType.GetMethod(
+            var getAvailability = cellInspectorType.GetMethod(
                 "GetCellAvailability",
-                BindingFlags.Public | BindingFlags.Static,
+                BindingFlags.NonPublic | BindingFlags.Static,
                 null,
                 new[] { typeof(Cell), batchContextType },
                 null);

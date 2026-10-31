@@ -42,6 +42,77 @@ namespace WordTools.Tests
         private const string StubFolder = @"C:\StubImages";
 
         [Theory]
+        [InlineData(4, 0)]
+        [InlineData(-1, 0)]
+        [InlineData(1, 9)]
+        public void Invalid_preset_options_survive_ui_projection_and_match_headless_rejection(int depth, int title)
+        {
+            RecordingNotificationService notifications;
+            using (var form = CreateForm(out notifications))
+            {
+                var view = (IInsertPhotosViewPort)form;
+                var state = view.CaptureState();
+                state.FolderPath = ExistingFolder;
+                state.FolderMaxDepth = depth;
+                state.FolderTitleFormat = (FolderTitleFormat)title;
+                view.Render(state);
+                var captured = view.CaptureState();
+                Assert.Equal(depth, captured.FolderMaxDepth);
+                Assert.Equal((FolderTitleFormat)title, captured.FolderTitleFormat);
+
+                var input = InsertPhotosAutomationGate.CreateInputFromPreset(new InsertPhotosAutomationFormPreset
+                {
+                    FolderMaxDepth = depth,
+                    FolderTitleFormat = (FolderTitleFormat)title,
+                });
+                input.Mode = InsertPhotosRequestMode.Folder;
+                input.FolderPath = ExistingFolder;
+                Assert.Throws<ArgumentOutOfRangeException>(() => new InsertPhotosRequestFactory().Create(input));
+                var failure = Assert.Throws<TargetInvocationException>(() => ClickButton(form, "btnInsertFromFolder"));
+                Assert.IsType<InvalidOperationException>(failure.InnerException);
+                Assert.Contains(depth == 1 ? "titleFormat" : "maxDepth", failure.InnerException.Message);
+                Assert.Null(form.PendingRequest);
+
+                GetControl<ComboBox>(form, "cmbFolderDepth").SelectedIndex = 1;
+                GetControl<ComboBox>(form, "cmbFolderTitleFormat").SelectedIndex = 1;
+                ClickButton(form, "btnInsertFromFolder");
+                Assert.Equal(2, form.PendingRequest.FolderOptions.MaxDepth);
+                Assert.Equal(FolderTitleFormat.RelativePath, form.PendingRequest.FolderOptions.TitleFormat);
+            }
+        }
+
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(1, 2)]
+        [InlineData(2, 3)]
+        [InlineData(3, 0)]
+        public void Folder_controls_and_automation_input_preserve_the_same_options(int index, int depth)
+        {
+            RecordingNotificationService notifications;
+            using (var form = CreateForm(out notifications))
+            {
+                GetControl<ComboBox>(form, "cmbFolderDepth").SelectedIndex = index;
+                GetControl<ComboBox>(form, "cmbFolderTitleFormat").SelectedIndex = 1;
+                SetCheckBox(form, "chkIncludeSubFolder", true);
+                SetText(form, "txtFolderPath", ExistingFolder);
+                ClickButton(form, "btnInsertFromFolder");
+                var actual = AssertRequestProduced(form, notifications);
+
+                var input = InsertPhotosAutomationGate.CreateInputFromPreset(
+                    new InsertPhotosAutomationFormPreset
+                    {
+                        FolderMaxDepth = depth,
+                        FolderTitleFormat = FolderTitleFormat.RelativePath,
+                    });
+                input.Mode = InsertPhotosRequestMode.Folder;
+                input.FolderPath = ExistingFolder;
+                var expected = new InsertPhotosRequestFactory().Create(input);
+                Assert.Equal(expected.FolderOptions.MaxDepth, actual.FolderOptions.MaxDepth);
+                Assert.Equal(expected.FolderOptions.TitleFormat, actual.FolderOptions.TitleFormat);
+            }
+        }
+
+        [Theory]
         // 描述来源三选择 × 原生开关 × 对齐 × 编号位置 × 每行图片数。
         // native + after 两行是归一路径：窗体投影与工厂归一必须给出同一个 before。
         [InlineData(0, false, false, false, 2)]

@@ -4,6 +4,10 @@
 > 结构测试 `WordTools.Tests/Architecture/ArchitectureConvergenceTests.cs` 以本文件的预算为准。
 > **本文件记录的是执行 Task 0 时实测的实时状态，不是计划正文中的历史快照。**
 
+## 2026-10-07 当前口径补充
+
+以下修订优先于早期快照：生产源目录的所有 C# 文件必须被 Compile 清单登记；`ImageService.cs` 与 `TableService.cs` 必须实际不存在。`InsertPhotosForm` 所有编译 partial 合计上限 1191，主文件上限仍为 1104；布局职责保留在视图。仅 Word x64 允许产品注册，WPS 探测/适配及矩阵删除，Word x86 只保留拒绝验证和旧安装清理。到期租约的关闭依据与未运行验收见 `architecture-migration-ledger.md` 的当前修复状态。
+
 ## 1. 实时基线（Task 0 采集）
 
 | 项 | 实测值 |
@@ -72,9 +76,9 @@
 | `BatchInsertRunCoordinator.cs` | 79（Task 10 已将生命周期移入唯一会话；本行修正过期快照） | 79 | <=350 且只做请求分流与装配，无重复生命周期 | 生产编译输入行数独立棘轮 + 生命周期所有权测试 |
 | `NumberingRefreshPipeline.cs` | 已删除（V2 Task 7 移除源文件与 csproj 编译项，生产侧零引用） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在 + 生产源码零引用断言 |
 | `ConfigService.cs` | 已删除（Task 6 移除源文件与两处 csproj 编译项） | 0 | 删除（**已达成**） | 项目清单 + 文件不存在断言 |
-| `TableService.cs` | 242（2026-10-02 所有方法体迁出；保留兼容单行转发） | 242 | <= 250 临时兼容门面；新代码零调用（代码达成，宿主验收另计） | 调用图 + 行数 + 例外租约 `EX-ARCH-001` |
+| `TableService.cs` | 已删除（2026-10-07 迁移最后一个已知反射消费者） | 0 | 禁止重新引入；EX-ARCH-001 关闭 | Compile 项、物理文件及生产调用删除门禁 |
 | `ImageService.cs` | 已删除（2026-10-02 单图片写入迁入 WordImageCellWriter；生产与自动化源码无剩余消费者） | 禁止重新引入 | 门面删除已达成；尺寸计算进一步分离与行为验收另计 | 源文件/Compile 项删除门禁；EX-ARCH-002 关闭 |
-| `Installer.Core.ps1` | 1622（Task 13 从 4277 行迁出发现/决策/证据职责，历史 Markdown 投影进一步迁出） | 1622 | <=1800，保留执行与兼容编排；注册写原语仍仅归 Registration.Execution | 模块所有权/纯度检查、独立行数棘轮、只读 Probe/Plan/预览及历史 Markdown 等价证据 |
+| `Installer.Core.ps1` | 1431（2026-10-07 删除 WPS 探测/适配，统一产品准入） | 1431 | 编排无独立准入决策；注册写原语仍仅归 Registration.Execution | 模块所有权、独立行数棘轮、Word 只读 Probe/Plan/预览 |
 
 **预算执行规则：** 每个提交指标只能持平或下降；临时上升即不得合并，除非本文件已登记带到期波次的例外租约。LOC 只是报警器，最终验收以所有权、依赖方向和旧路径删除为准。
 

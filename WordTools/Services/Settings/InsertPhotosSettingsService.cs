@@ -121,6 +121,8 @@ namespace WordTools.Services.Settings
             user.RemoveFilenameNumberPrefix = command.RemoveFilenameNumberPrefix;
             user.IncludeRootImages = command.IncludeRootImages;
             user.IncludeSubFolderImages = command.IncludeSubFolderImages;
+            user.FolderMaxDepth = command.FolderMaxDepth;
+            user.FolderTitleFormat = command.FolderTitleFormat;
             user.AutoNumbering = command.AutoNumbering;
             user.UseNativeNumbering = command.UseNativeNumbering;
             user.NumberAlignment = command.NumberAlignment;
@@ -137,6 +139,8 @@ namespace WordTools.Services.Settings
             doc.RemoveFilenameNumberPrefix = command.RemoveFilenameNumberPrefix;
             doc.IncludeRootImages = command.IncludeRootImages;
             doc.IncludeSubFolderImages = command.IncludeSubFolderImages;
+            doc.FolderMaxDepth = command.FolderMaxDepth;
+            doc.FolderTitleFormat = command.FolderTitleFormat;
         }
     }
 }

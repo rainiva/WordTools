@@ -31,9 +31,9 @@ namespace WordTools.Services.Numbering
     }
 
     /// <summary>
-    /// 唯一计划执行器（V2 计划 Task 7）：逐操作消费 planner 投影，不再有任何备用语义路径。
+    /// 唯一计划执行器：逐操作消费 planner 投影，不再有任何备用语义路径。
     ///
-    /// 派发规则（Task 6 等价集锁定）：
+    /// 派发规则：
     /// - WriteText/WriteNative/Skip/Failure 属写入类操作，行号 &lt; scanStart（光标前）不执行；
     /// - Clear（孤立编号清理）不受光标位置限制——旧 regex/slow 路径的分歧点在此收编；
     /// - Skip 不记账不落笔；Failure 同样真实尝试写入（若运行期该格已可读则编号必须落笔），
@@ -105,7 +105,7 @@ namespace WordTools.Services.Numbering
                         continue;
 
                     case NumberingOperationKind.Failure:
-                        // 真 Word 取证（Task 6 AC-EQ-MERGED，执行计数 2/1/1）：不可读格旧计划
+                        // 真实 Word 实测（合并单元格场景）：不可读格旧计划
                         // 路径是真实尝试写入、由 COM 异常记账。此处同样落笔尝试——若运行期
                         // 该格已可读则编号必须写入（正确性优先），失败时以真实 COM 文案记账。
                         ExecuteWrite(

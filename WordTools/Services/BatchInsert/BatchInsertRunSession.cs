@@ -5,7 +5,7 @@ using WordTools.Services.Numbering;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 一次运行的「与 Word/用户交互」的全部出口（V2 Task 10）。
+    /// 一次运行的「与 Word/用户交互」的全部出口。
     ///
     /// 会话只能通过这些端口触达外部世界，因此会话本身可脱离 COM 穷举测试；
     /// 反过来，任何想新增「第 N 处弹提示 / 第 M 处读表格」的代码都必须先扩端口，
@@ -101,7 +101,7 @@ namespace WordTools.Services.BatchInsert
     }
 
     /// <summary>
-    /// 批量插图的唯一运行生命周期（V2 Task 10）。
+    /// 批量插图的唯一运行生命周期。
     ///
     /// 固定时序：acquire → prepare → risk → recovery → enter-scope → progress →
     /// write-started → execute → exit-scope → complete → result → dispose-recovery →
@@ -157,6 +157,8 @@ namespace WordTools.Services.BatchInsert
                     run.Status = _ports.IsCancelled
                         ? BatchInsertRunStatus.Cancelled
                         : BatchInsertRunStatus.Rejected;
+                    // 自动化需要具体拒绝原因；基准日志仍不记录可能含文档信息的目标诊断。
+                    run.ErrorMessage = rejection;
                     // 基线口径：目标失败只提示用户，原因文本从不进基准日志（两种模式一致）。
                     if (notify && !string.IsNullOrEmpty(rejection))
                     {

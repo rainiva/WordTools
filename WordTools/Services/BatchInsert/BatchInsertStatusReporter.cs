@@ -51,7 +51,7 @@ namespace WordTools.Services
                 if (uiWatch != null)
                 {
                     uiWatch.Stop();
-                    diagnostics.RecordProgressUi(uiWatch.ElapsedMilliseconds);
+                    diagnostics.RecordTicks("detail.progress_ui", uiWatch.ElapsedTicks);
                 }
             }
         }

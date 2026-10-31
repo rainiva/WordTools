@@ -303,7 +303,7 @@ namespace WordTools.Tests
         [Fact]
         public void Target_rejection_keeps_the_benchmark_reason_empty_in_both_modes()
         {
-            // 基线证据：目标解析/写前复核失败只是提示后返回，两条路径都从不写 ErrorMessage。
+            // 回执保留拒绝原因；基准日志继续遵守既有隐私口径，不记录目标诊断文本。
             var normalPorts = new RecordingRunPorts { TargetAvailable = false };
             var normal = new BatchInsertRunSession(normalPorts)
                 .Run(BuildRequest(continueFromCursor: false), null, new ScriptedMode(normalPorts.Log));
@@ -318,9 +318,11 @@ namespace WordTools.Tests
             Assert.Equal(BatchInsertRunStatus.Rejected, normal.Status);
             Assert.Null(normal.BenchmarkError);
             Assert.Single(normalPorts.Warnings);
+            Assert.Equal(normalPorts.Warnings[0], new BatchInsertAutomationReceipt(normal).Error);
             Assert.Equal(BatchInsertRunStatus.Rejected, continuation.Status);
             Assert.Null(continuation.BenchmarkError);
             Assert.Single(continuationPorts.Warnings);
+            Assert.Equal(continuationPorts.Warnings[0], new BatchInsertAutomationReceipt(continuation).Error);
         }
 
         [Fact]

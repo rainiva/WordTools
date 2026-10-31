@@ -7,8 +7,15 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repoRoot = $PSScriptRoot
-$versionMeta = & (Join-Path $repoRoot "sync-version.ps1") -Bump $Bump
-$appVersion = [string]$versionMeta.Version
+if ($Bump -ne 'None') { throw 'Bump versions explicitly with sync-version.ps1 before packaging.' }
+if ($Configuration -ne 'Release') { throw 'Installer candidates must use Release configuration.' }
+. (Join-Path $repoRoot 'installer/Packaging/CandidateGate.ps1')
+$candidateDll = Join-Path $repoRoot 'WordTools/bin/Release/WordTools.dll'
+# A version-matching old DLL is not source evidence: always rebuild the current project.
+# Input drift blocks admission; version projections are validated without rewriting sources.
+$buildInputs = Invoke-WordToolsReleaseRebuild -RepoRoot $repoRoot
+$candidate = Test-WordToolsPackageCandidate -RepoRoot $repoRoot -DllPath $candidateDll
+$appVersion = $candidate.Version
 
 function Find-IsccPath {
     $candidates = @(
@@ -32,11 +39,13 @@ function Find-IsccPath {
 }
 
 function Build-Installer([string]$IsccPath, [string]$ArchitectureSwitch) {
+    if ($buildInputs -cne (Get-WordToolsBuildInputFingerprint -RepoRoot $repoRoot)) { throw 'Build inputs changed after Release rebuild; packaging is blocked.' }
+    $null = Test-WordToolsPackageCandidate -RepoRoot $repoRoot -DllPath $candidateDll -ExpectedHash $candidate.Sha256
     $arguments = @(
         "/D$ArchitectureSwitch",
         "/DSourceConfiguration=$Configuration",
         "/DMyAppVersion=$appVersion",
-        "Setup.iss"
+        (Join-Path $repoRoot 'Setup.iss')
     )
 
     & $IsccPath @arguments

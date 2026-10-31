@@ -1,4 +1,4 @@
-# Layer 1: detect Word/WPS hosts without launching Office.
+# Layer 1: detect Word without launching Office.
 
 [CmdletBinding()]
 param(
@@ -35,7 +35,7 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
     $RepoRoot = Get-MatrixRepoRoot
 }
 
-$coreResult = Invoke-InstallerCoreIfAvailable -RepoRoot $RepoRoot -Mode Probe -ExecutionIntent PreviewOnly -OutputPath $OutputPath -RequestedHost Both
+$coreResult = Invoke-InstallerCoreIfAvailable -RepoRoot $RepoRoot -Mode Probe -ExecutionIntent PreviewOnly -OutputPath $OutputPath -RequestedHost Word
 if ($null -ne $coreResult) {
     if ($coreResult -is [System.Array] -and $coreResult.Count -eq 1) {
         $coreResult = $coreResult[0]
@@ -58,7 +58,6 @@ if ($null -ne $coreResult) {
     }
 
     $word = $hosts | Where-Object { $_.host -eq "Word" } | Select-Object -First 1
-    $wps = $hosts | Where-Object { $_.host -eq "WPS" } | Select-Object -First 1
 
     $payload = [ordered]@{
         layer = "host_probe"
@@ -66,7 +65,6 @@ if ($null -ne $coreResult) {
         probed_at_utc = (Get-Date).ToUniversalTime().ToString("o")
         evidence_label = if ([string]::IsNullOrWhiteSpace($EvidenceLabel)) { [string]$coreResult.EvidenceLabel } else { $EvidenceLabel }
         word = if ($null -eq $word) { @{ installed = $false } } else { $word }
-        wps = if ($null -eq $wps) { @{ installed = $false } } else { $wps }
         hosts = $hosts
         support_summary = $coreResult.SupportSummary
         pass = $true
@@ -116,28 +114,6 @@ function Build-FallbackHostRecord {
 }
 
 $wordRecord = Build-FallbackHostRecord -HostName "Word" -ExecutableName "WINWORD.EXE"
-$wpsCandidates = @(Find-WpsExecutable)
-$wpsRecord = if ($wpsCandidates.Count -gt 0) {
-    $path = $wpsCandidates[0]
-    [ordered]@{
-        host = "WPS"
-        installed = $true
-        bitness = Get-ExecutableBitness -Path $path
-        version = Get-OfficeVersionLine -ExecutablePath $path
-        path = $path
-        probe_source = "filesystem_scan"
-    }
-}
-else {
-    [ordered]@{
-        host = "WPS"
-        installed = $false
-        bitness = $null
-        version = $null
-        path = $null
-        probe_source = $null
-    }
-}
 
 $payload = [ordered]@{
     layer = "host_probe"
@@ -145,8 +121,7 @@ $payload = [ordered]@{
     probed_at_utc = (Get-Date).ToUniversalTime().ToString("o")
     evidence_label = $EvidenceLabel
     word = $wordRecord
-    wps = $wpsRecord
-    hosts = @($wordRecord, $wpsRecord)
+    hosts = @($wordRecord)
     pass = $true
 }
 

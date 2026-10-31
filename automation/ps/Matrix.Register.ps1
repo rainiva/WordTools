@@ -1,11 +1,11 @@
-# Layer 2: register plugin to Word/WPS (preview or live via Installer.Core.ps1).
+# Layer 2: register plugin to Word (preview or live via Installer.Core.ps1).
 
 [CmdletBinding()]
 param(
     [string]$RepoRoot,
     [string]$Configuration = "Release",
-    [ValidateSet("Word", "WPS", "Both")]
-    [string]$RequestedHost = "Both",
+    [ValidateSet("Word")]
+    [string]$RequestedHost = "Word",
     [ValidateSet("PreviewOnly", "Live")]
     [string]$ExecutionIntent = "PreviewOnly",
     [string]$CaseId = "",
@@ -43,9 +43,7 @@ function Get-RegisterOutcomeFromCore {
     )
 
     $wordRegisterSuccess = $false
-    $wpsRegisterSuccess = $false
     $wordRegistryOk = $false
-    $wpsRegistryOk = $false
 
     if ($Intent -eq "Live" -and ($CoreResult.PSObject.Properties.Name -contains "RegisterExecution") -and $null -ne $CoreResult.RegisterExecution) {
         $executionTargets = @($CoreResult.RegisterExecution.Targets)
@@ -58,18 +56,9 @@ function Get-RegisterOutcomeFromCore {
                 $wordRegisterSuccess = $regasmOk
                 $wordRegistryOk = $registryOk
             }
-            elseif ($hostName -eq "WPS") {
-                $wpsRegisterSuccess = $regasmOk
-                $wpsRegistryOk = $registryOk
-            }
         }
     }
     else {
-        $previewableCount = 0
-        if ($CoreResult.PSObject.Properties.Name -contains "RegisterPlan" -and $null -ne $CoreResult.RegisterPlan -and $null -ne $CoreResult.RegisterPlan.RegisterPreviewSummary) {
-            $previewableCount = [int]$CoreResult.RegisterPlan.RegisterPreviewSummary.PreviewableTargetCount
-        }
-
         $planTargets = @()
         if ($CoreResult.PSObject.Properties.Name -contains "RegisterPlan" -and $null -ne $CoreResult.RegisterPlan -and $null -ne $CoreResult.RegisterPlan.Targets) {
             $planTargets = @($CoreResult.RegisterPlan.Targets)
@@ -80,28 +69,18 @@ function Get-RegisterOutcomeFromCore {
             $wouldExecute = [bool]$target.WouldExecute
 
             if ($hostName -eq "Word") {
-                $wordRegisterSuccess = $wouldExecute -or ($previewableCount -gt 0)
+                $wordRegisterSuccess = $wouldExecute
                 $wordRegistryOk = $wordRegisterSuccess
-            }
-            elseif ($hostName -eq "WPS") {
-                $wpsRegisterSuccess = $wouldExecute
-                $wpsRegistryOk = $wouldExecute
             }
         }
 
-        if ($previewableCount -gt 0 -and -not $wordRegisterSuccess -and -not $wpsRegisterSuccess) {
-            $wordRegisterSuccess = $true
-            $wordRegistryOk = $true
-        }
     }
 
     return [ordered]@{
         word_register_success = [bool]$wordRegisterSuccess
-        wps_register_success = [bool]$wpsRegisterSuccess
         word_registry_ok = [bool]$wordRegistryOk
-        wps_registry_ok = [bool]$wpsRegistryOk
         dll_bitness_match = $true
-        pass = [bool]($wordRegisterSuccess -or $wpsRegisterSuccess)
+        pass = [bool]($wordRegisterSuccess -and $wordRegistryOk)
     }
 }
 
@@ -126,9 +105,7 @@ if ($null -ne $coreResult) {
         requested_host = $RequestedHost
         execution_intent = $ExecutionIntent
         word_register_success = $outcome.word_register_success
-        wps_register_success = $outcome.wps_register_success
         word_registry_ok = $outcome.word_registry_ok
-        wps_registry_ok = $outcome.wps_registry_ok
         dll_bitness_match = $outcome.dll_bitness_match
         pass = $outcome.pass
     }
@@ -146,10 +123,9 @@ if ($null -ne $coreResult) {
 }
 
 $wordSuccess = $false
-$wpsSuccess = $false
 $dllBitnessMatch = $true
 
-if ($RequestedHost -in @("Word", "Both")) {
+if ($RequestedHost -eq "Word") {
     $wordSuccess = Test-Path -LiteralPath $pluginPaths.x64
     if (-not $wordSuccess) {
         $dllBitnessMatch = $false
@@ -163,9 +139,8 @@ Write-MatrixJsonResult -Payload ([ordered]@{
     case_name = $CaseName
     requested_host = $RequestedHost
     execution_intent = $ExecutionIntent
-    word_register_success = $wordSuccess
-    wps_register_success = $false
+    word_register_success = $false
     dll_bitness_match = $dllBitnessMatch
-    pass = if ($ExecutionIntent -eq "PreviewOnly") { $wordSuccess -or $RequestedHost -eq "WPS" } else { $wordSuccess }
-    note = "Installer.Core.ps1 not found; fallback only validates Word x64 DLL presence."
+    pass = $false
+    note = "Installer.Core.ps1 not found; DLL presence alone cannot confirm registration."
 })

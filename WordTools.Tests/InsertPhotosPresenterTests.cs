@@ -62,6 +62,71 @@ namespace WordTools.Tests
         }
 
         [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void Folder_options_reach_request_and_saved_defaults(int depth)
+        {
+            var presenter = CreatePresenter();
+            presenter.Initialize();
+            UseValidFolderSelection(_view.State);
+            _view.State.FolderMaxDepth = depth;
+            _view.State.FolderTitleFormat = FolderTitleFormat.RelativePath;
+
+            presenter.InsertFromFolder();
+
+            var request = Assert.Single(_view.Requests);
+            Assert.Equal(depth, request.FolderOptions.MaxDepth);
+            Assert.Equal(FolderTitleFormat.RelativePath, request.FolderOptions.TitleFormat);
+            Assert.Equal(depth, _user.Value.FolderMaxDepth);
+            Assert.Equal(FolderTitleFormat.RelativePath, _user.Value.FolderTitleFormat);
+        }
+
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(4, 0)]
+        [InlineData(-1, 0)]
+        [InlineData(1, 9)]
+        public void Selected_files_do_not_inherit_folder_options(int depth, int title)
+        {
+            var presenter = CreatePresenter();
+            presenter.Initialize();
+            UseValidFileSelection(_view.State);
+            _view.State.FolderMaxDepth = depth;
+            _view.State.FolderTitleFormat = (FolderTitleFormat)title;
+            _view.FilesToReturn = new[] { Path.Combine(ExistingFolder, "a.jpg") };
+
+            presenter.SelectFiles();
+
+            var request = Assert.Single(_view.Requests);
+            Assert.Equal(1, request.FolderOptions.MaxDepth);
+            Assert.Equal(FolderTitleFormat.CurrentFolderName, request.FolderOptions.TitleFormat);
+        }
+
+        [Theory]
+        [InlineData(4, 0)]
+        [InlineData(-1, 0)]
+        [InlineData(1, 9)]
+        public void Invalid_folder_options_do_not_write_any_settings(int depth, int title)
+        {
+            var presenter = CreatePresenter();
+            presenter.Initialize();
+            UseValidFolderSelection(_view.State);
+            _view.State.FolderMaxDepth = depth;
+            _view.State.FolderTitleFormat = (FolderTitleFormat)title;
+
+            presenter.InsertFromFolder();
+
+            Assert.Empty(_view.Requests);
+            Assert.Single(_view.OperationFailures);
+            Assert.Equal(0, _view.AcceptCount);
+            Assert.Equal(0, _user.SaveCount);
+            Assert.Equal(0, _document.SaveCount);
+            Assert.Null(_session.LastSaved);
+        }
+
+        [Theory]
         [InlineData(false, false, false, false, false, false, 2)]
         [InlineData(false, false, true, false, false, false, 2)]
         [InlineData(false, true, false, false, false, false, 2)]
@@ -148,6 +213,8 @@ namespace WordTools.Tests
                 ["use_folder_name_as_description"] = true,
                 ["include_root_images"] = false,
                 ["include_subfolder_images"] = true,
+                ["folder_max_depth"] = 1,
+                ["folder_title_format"] = 0,
                 ["auto_numbering"] = true,
                 ["number_alignment_center"] = false,
                 ["number_after_description"] = true,

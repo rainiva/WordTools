@@ -37,6 +37,13 @@ namespace WordTools.Services.Settings
             record.RemoveFilenameNumberPrefix = ReadBoolOrNull(document, PropRemovePrefix);
             record.IncludeRootImages = ReadBoolOrNull(document, PropIncludeRoot);
             record.IncludeSubFolderImages = ReadBoolOrNull(document, PropIncludeSub);
+            string depth = ReadStringOrNull(document, "FolderMaxDepth");
+            string title = ReadStringOrNull(document, "FolderTitleFormat");
+            // Invalid document properties are absent overrides, allowing KeyDefault provenance.
+            if (int.TryParse(depth, out int parsedDepth) && parsedDepth >= 0 && parsedDepth <= 3)
+                record.FolderMaxDepth = parsedDepth;
+            if (int.TryParse(title, out int parsedTitle) && parsedTitle >= 0 && parsedTitle <= 1)
+                record.FolderTitleFormat = (WordTools.Services.FolderTitleFormat)parsedTitle;
             return record;
         }
 
@@ -67,6 +74,8 @@ namespace WordTools.Services.Settings
             WriteBool(document, PropRemovePrefix, value.RemoveFilenameNumberPrefix);
             WriteBool(document, PropIncludeRoot, value.IncludeRootImages);
             WriteBool(document, PropIncludeSub, value.IncludeSubFolderImages);
+            if (value.FolderMaxDepth.HasValue) WriteString(document, "FolderMaxDepth", value.FolderMaxDepth.Value.ToString());
+            if (value.FolderTitleFormat.HasValue) WriteString(document, "FolderTitleFormat", ((int)value.FolderTitleFormat.Value).ToString());
         }
 
         private static string ReadStringOrNull(Document doc, string name)

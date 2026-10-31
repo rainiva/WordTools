@@ -6,7 +6,7 @@ using WordTools.Services.Numbering;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 普通批量插图的模式实现（V2 Task 10）。
+    /// 普通批量插图的模式实现。
     ///
     /// 保留普通模式的高性能与编号撤销会话、行供给、呈现文案及停表时点。
     /// </summary>
@@ -25,6 +25,7 @@ namespace WordTools.Services.BatchInsert
         private int _statusBarUpdateInterval = 1;
         private int _startNumber = 1;
         private string _startNumberSource;
+        private IDisposable _executionTiming;
 
         internal BatchInsertNormalModeExecution(WordBatchInsertRunPorts ports, Func<IBatchInsertNormalPlanActions> actionsFactory = null)
         {
@@ -72,7 +73,7 @@ namespace WordTools.Services.BatchInsert
         {
             var telemetry = _ports.Telemetry;
             telemetry.T4 = telemetry.Stage.ElapsedMilliseconds;
-
+            _executionTiming?.Dispose();
             if (_numberingUndoSession != null
                 && !_numberingUndoSession.TryDispose(out var numberingEndError))
             {
@@ -93,13 +94,13 @@ namespace WordTools.Services.BatchInsert
 
             telemetry.T2 = telemetry.Stage.ElapsedMilliseconds;
             telemetry.T3 = telemetry.T2;
-
+            _executionTiming = telemetry.Diagnostics.Measure("execution.total");
             _context = BuildContext(run, prepared);
             string boundaryError;
             // An empty Word custom record may Undo a previous user edit. Refuse read-only failures before marking any write.
-            if (!BatchInsertNumberingBoundary.TryCapture(_context, prepared.Plan, out boundaryError))
-                return BuildOutcome(false, boundaryError);
-
+            using (telemetry.Diagnostics.Measure("phase.capture_numbering_boundary"))
+                if (!BatchInsertNumberingBoundary.TryCapture(_context, prepared.Plan, out boundaryError))
+                    return BuildOutcome(false, boundaryError);
             var executor = new BatchInsertNormalExecutor(
                 _actionsFactory != null ? _actionsFactory() : new WordBatchInsertNormalPlanActions(_ports.App, _ports.Progress, _ports.Escape));
 

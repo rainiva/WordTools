@@ -44,6 +44,11 @@ namespace WordTools.Forms
         private RadioButton optUseFolderName;
         private CheckBox chkIncludeRoot;
         private CheckBox chkIncludeSubFolder;
+        private ComboBox cmbFolderDepth;
+        private ComboBox cmbFolderTitleFormat;
+        // Invalid presets must survive UI projection so the request factory can reject them.
+        private int _unselectedFolderDepth = 1;
+        private FolderTitleFormat _unselectedFolderTitleFormat = FolderTitleFormat.CurrentFolderName;
         private CheckBox chkAutoNumbering;
         private CheckBox chkUseNativeNumbering;
         private RadioButton optNumberBeforeDesc;
@@ -141,6 +146,13 @@ namespace WordTools.Forms
             CreateAlignmentOptionsRow(ref currentTop);
             CreateDivider(ref currentTop);
             CreateActionButtonsRow(ref currentTop);
+
+            // Reserve two positions after the scope checkboxes without changing child-container order.
+            foreach (Control control in Controls)
+            {
+                if (control != cmbFolderDepth && control != cmbFolderTitleFormat && control.TabIndex >= 4)
+                    control.TabIndex += 2;
+            }
 
             // 按钮在选项行之后才创建，因此这里再套用一次联动状态。
             UpdateContinueFromCursorState();
@@ -338,58 +350,6 @@ namespace WordTools.Forms
             topPos += LINE_SPACING;
         }
 
-        private void CreateScopeRow(ref int topPos)
-        {
-            var lblScope = new Label
-            {
-                Text = "范围:",
-                Location = new DrawingPoint(S(15), topPos),
-                Size = new Size(S(60), CTRL_HEIGHT),
-                Font = Theme.Fonts.Bold,
-                ForeColor = Theme.Colors.Text,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            Controls.Add(lblScope);
-
-            chkIncludeRoot = new CheckBox
-            {
-                Text = "根目录",
-                Location = new DrawingPoint(S(75), topPos),
-                Size = new Size(S(75), CTRL_HEIGHT),
-                Checked = true,
-                TabIndex = 2,
-                Font = Theme.Fonts.Default,
-                ForeColor = Theme.Colors.Text,
-                BackColor = Theme.Colors.Background
-            };
-            Controls.Add(chkIncludeRoot);
-
-            chkIncludeSubFolder = new CheckBox
-            {
-                Text = "子目录",
-                Location = new DrawingPoint(S(160), topPos),
-                Size = new Size(S(75), CTRL_HEIGHT),
-                Checked = true,
-                TabIndex = 3,
-                Font = Theme.Fonts.Default,
-                ForeColor = Theme.Colors.Text,
-                BackColor = Theme.Colors.Background
-            };
-            Controls.Add(chkIncludeSubFolder);
-
-            var lblScopeNote = new Label
-            {
-                Text = "（仅「插入文件夹」时生效）",
-                Location = new DrawingPoint(S(245), topPos),
-                Size = new Size(S(200), CTRL_HEIGHT),
-                Font = Theme.Fonts.Default,
-                ForeColor = Theme.Colors.TextLight,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            Controls.Add(lblScopeNote);
-
-            topPos += LINE_SPACING;
-        }
 
         /// <summary>
         /// 每行图片数 + 接续插图的选项行。
@@ -873,6 +833,10 @@ namespace WordTools.Forms
                 RemoveFilenameNumberPrefix = chkRemoveNumberPrefix.Checked,
                 IncludeRootImages = chkIncludeRoot.Checked,
                 IncludeSubFolderImages = chkIncludeSubFolder.Checked,
+                FolderMaxDepth = cmbFolderDepth.SelectedIndex < 0 ? _unselectedFolderDepth
+                    : cmbFolderDepth.SelectedIndex == 3 ? 0 : cmbFolderDepth.SelectedIndex + 1,
+                FolderTitleFormat = cmbFolderTitleFormat.SelectedIndex < 0 ? _unselectedFolderTitleFormat
+                    : (FolderTitleFormat)cmbFolderTitleFormat.SelectedIndex,
                 AutoNumbering = chkAutoNumbering.Checked,
                 UseNativeNumbering = chkUseNativeNumbering.Checked,
                 NumberPosition = optNumberAfterDesc.Checked ? 2 : 1,
@@ -901,6 +865,13 @@ namespace WordTools.Forms
 
             chkIncludeRoot.Checked = state.IncludeRootImages;
             chkIncludeSubFolder.Checked = state.IncludeSubFolderImages;
+            _unselectedFolderDepth = state.FolderMaxDepth;
+            _unselectedFolderTitleFormat = state.FolderTitleFormat;
+            cmbFolderDepth.SelectedIndex = state.FolderMaxDepth == 0 ? 3
+                : state.FolderMaxDepth >= 1 && state.FolderMaxDepth <= 3 ? state.FolderMaxDepth - 1 : -1;
+            cmbFolderDepth.Enabled = state.IncludeSubFolderImages;
+            cmbFolderTitleFormat.SelectedIndex = state.FolderTitleFormat == FolderTitleFormat.CurrentFolderName ? 0
+                : state.FolderTitleFormat == FolderTitleFormat.RelativePath ? 1 : -1;
             chkAutoNumbering.Checked = state.AutoNumbering;
             chkUseNativeNumbering.Checked = state.UseNativeNumbering;
             optAlignLeft.Checked = state.NumberAlignment == 1;

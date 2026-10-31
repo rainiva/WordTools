@@ -4,13 +4,13 @@ from lib.report import MatrixReport, write_report_json
 
 
 def test_matrix_report_aggregates_layer_results():
-    report = MatrixReport(env_name="word32_wps64")
+    report = MatrixReport(env_name="word32")
     report.add_layer("host_probe", {"pass": True, "word_detected": True})
     report.add_layer("registration", {"pass": False, "case_id": "REG-022"})
 
     payload = report.to_dict()
 
-    assert payload["env_name"] == "word32_wps64"
+    assert payload["env_name"] == "word32"
     assert payload["pass"] is False
     assert len(payload["layers"]) == 2
     assert payload["layers"][0]["name"] == "host_probe"

@@ -11,6 +11,20 @@ namespace WordTools.Tests
     {
         private const string TargetDocumentKey = "doc-planner";
 
+        [Fact]
+        public void Relative_display_title_does_not_change_folder_name_description()
+        {
+            var group = new BatchInsertPlanningGroup(@"workshop\73-XP770-2",
+                new[] { @"C:\images\a.jpg" }, true, "73-XP770-2");
+            var input = new BatchInsertPlanningInput(
+                BatchInsertOptions.Create(2, false, 30f, BatchDescriptionMode.FolderName),
+                Target(2, 1), new[] { EmptyRow(2, 2) }, new[] { group },
+                TableColumnShapeStatus.ExactMatch, tableUsesFixedColumnWidth: true);
+            var result = BatchInsertPlanner.CreatePlan(input);
+            Assert.True(result.IsSuccess);
+            Assert.Equal("XP770-2", Assert.Single(result.Plan.Descriptions).Value);
+        }
+
         // ------------------------------------------------------------ 测试夹具
 
         private static TableRowSnapshot Row(int rowIndex, params TableCellContentKind[] kinds)

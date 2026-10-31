@@ -56,6 +56,8 @@ namespace WordTools.Services
                 RemoveFilenameNumberPrefix = preset.RemoveFilenameNumberPrefix,
                 IncludeRootImages = preset.IncludeRootImages,
                 IncludeSubFolderImages = preset.IncludeSubFolderImages,
+                FolderMaxDepth = preset.FolderMaxDepth,
+                FolderTitleFormat = preset.FolderTitleFormat,
                 NeedAutoNumbering = preset.NeedAutoNumbering,
                 UseNativeNumbering = preset.UseNativeNumbering,
                 // 与窗体一致：每行图片数与接续开关都来自本次表单预设，不再固定两列。

@@ -67,7 +67,7 @@ $invocations = [System.Collections.Generic.List[object]]::new()
 
 foreach ($operation in $operations) {
     foreach ($capability in Get-WordToolsRegistrationCapabilities) {
-        $planHost = if ($capability.Host -eq 'WPS') { 'Wps' } else { 'Word' }
+        $planHost = $capability.Host
         $plan = New-WordToolsRegistrationPlan -Operation $operation -HostKind $planHost -Bitness $capability.Bitness -DllPath $contractDllPath
 
         $normalizedValues = [ordered] @{ }

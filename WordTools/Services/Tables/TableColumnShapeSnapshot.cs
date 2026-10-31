@@ -50,7 +50,7 @@ namespace WordTools.Services.Tables
     }
 
     /// <summary>
-    /// 写前捕获的列形事实（发布阻断修复计划 Task 6.2）。
+    /// 写前捕获的列形事实。
     ///
     /// 设计约束：
     /// - 只描述「本次可信普通图片行」的列形，不描述整表；
@@ -140,7 +140,7 @@ namespace WordTools.Services.Tables
     /// <summary>
     /// 列形判定规则（纯函数）。唯一允许的输入是 <see cref="TableColumnShapeRowSignals"/>。
     ///
-    /// 可信模板行的条件（发布阻断修复计划 Task 6.2 Step 1，必须同时满足）：
+    /// 可信模板行的条件（必须同时满足）：
     /// 行可读、<c>Cells.Count</c> 为 1–4、无横向/纵向合并信号、每格宽度可读；
     /// 行只剩 1 个物理格时，还要求整表网格列数证实为 1（否则无法与整行合并格区分）。
     /// 任一条件不成立即 <see cref="TableColumnShapeStatus.Undetermined"/>，不得猜测，

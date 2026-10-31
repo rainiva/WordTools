@@ -297,34 +297,8 @@ namespace WordTools.Services
         }
 
         private static bool WriteDescriptions(Table table, BatchInsertPlan plan, BatchInsertContext context, out string error)
-        {
-            error = null;
-
-            for (int i = 0; i < plan.Descriptions.Count; i++)
-            {
-                var write = plan.Descriptions[i];
-                if (!context.ImageExecution.ShouldWriteDescription(write.RowIndex, write.ColumnIndex)) continue;
-                try
-                {
-                    var cell = table.Cell(write.RowIndex, write.ColumnIndex);
-                    string originalText;
-                    if (!BatchInsertNumberingBoundary.TryValidateTargetCell(cell, PlannedNumberingCellRole.Description, out originalText, out error)) return false;
-                    var range = cell.Range;
-                    context.RecordWrite();
-                    range.Text = write.Value;
-                    cell.Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
-                    cell.VerticalAlignment = WdCellVerticalAlignment.wdCellAlignVerticalCenter;
-                }
-                catch (Exception ex)
-                {
-                    error = string.Format(
-                        "写入第 {0} 行第 {1} 列描述失败：{2}", write.RowIndex, write.ColumnIndex, ex.Message);
-                    return false;
-                }
-            }
-
-            return true;
-        }
+            => TableDescriptionWriter.TryWritePlannedDescriptions(table, plan,
+                context.ImageExecution, context.RecordWrite, out error);
 
         private static bool WriteNumbering(
             Table table,

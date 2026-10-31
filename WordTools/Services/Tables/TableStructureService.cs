@@ -18,7 +18,7 @@ namespace WordTools.Services.Tables
     {
         /// <summary>
         /// 插入 <paramref name="count"/> 行，并在**同一次调用**内把本次新增行的列形恢复成
-        /// <paramref name="trustedTemplate"/> 的列形（发布阻断修复计划 Task 7.2）。
+        /// <paramref name="trustedTemplate"/> 的列形。
         ///
         /// 所有权约束（本方法的全部意义所在）：
         /// - 插入行的物理范围由插入前的行数推导，恢复只作用于这个范围；

@@ -13,7 +13,7 @@ namespace WordTools.Services.Adapters
     /// 只有自定义记录由本对象成功开始、结束后栈顶确属本次记录，TryRollback 才会撤销一次；
     /// 否则绝不触碰用户原有的撤销栈。所有异常都转成明确错误返回，不吞掉。
     ///
-    /// 撤销作用域（已由 Phase 0 真实 Word 闸门实测确认）：
+    /// 撤销作用域（已在真实 Word 中实测确认）：
     /// Word 15/16 的 PIA 在 <c>_Application</c> 上只暴露 <c>UndoRecord</c>，**不存在** <c>Application.Undo</c>
     /// （`InvokeMember("Undo")` 报 `DISP_E_UNKNOWNNAME 0x80020006`，`dynamic` 报 RuntimeBinderException）。
     /// 撤销是文档级操作：<c>_Document.Undo</c> 存在，实测「自定义记录 + 一次 Document.Undo()」
@@ -180,22 +180,7 @@ namespace WordTools.Services.Adapters
         }
 
         private static bool IsSameDocument(Word.Document expected, Word.Document actual)
-        {
-            if (ReferenceEquals(expected, actual)) return expected != null;
-            if (expected == null || actual == null || !Marshal.IsComObject(expected) || !Marshal.IsComObject(actual)) return false;
-            IntPtr left = IntPtr.Zero, right = IntPtr.Zero;
-            try
-            {
-                left = Marshal.GetIUnknownForObject(expected);
-                right = Marshal.GetIUnknownForObject(actual);
-                return left == right;
-            }
-            finally
-            {
-                if (left != IntPtr.Zero) Marshal.Release(left);
-                if (right != IntPtr.Zero) Marshal.Release(right);
-            }
-        }
+            => WordTools.Interop.WordDocumentIdentity.IsSame(expected, actual);
 
         private string ReadUndoTop(bool allowDisabled)
         {

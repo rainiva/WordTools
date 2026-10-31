@@ -5,7 +5,7 @@ using Microsoft.Office.Interop.Word;
 namespace WordTools.Services.Numbering
 {
     /// <summary>
-    /// 唯一编号刷新用例（V2 计划 Task 7）：Reader（只读 COM）→ Planner（纯决策）→
+    /// 唯一编号刷新用例：Reader（只读 COM）→ Planner（纯决策）→
     /// Executor（只执行计划）。全仓不存在第二条语义路径；旧 regex 快路径与
     /// InlineShapes 慢路径已随旧三分支实现一并删除。
     /// </summary>
@@ -42,11 +42,12 @@ namespace WordTools.Services.Numbering
                 return result;
             }
 
+            // 目标行必须在任何可能泵送消息的适配调用之前冻结。
+            int scanStart = Math.Max(1, command.ScanStartRow ?? _adapter.GetScanStartRow(command.Table));
             _adapter.BeginScreenUpdating(command.Table);
             try
             {
                 var startTime = DateTime.Now;
-                int scanStart = _adapter.GetScanStartRow(command.Table);
                 command.Progress?.Invoke(string.Format("从第 {0} 行开始检查编号...", scanStart));
                 _adapter.PumpUi(command.Table);
 
@@ -131,7 +132,10 @@ namespace WordTools.Services.Numbering
             try
             {
                 var tbl = (Table)table;
-                cursorRow = tbl.Range.Application.Selection.Range.Cells[1].RowIndex;
+                var range = tbl.Range;
+                var selected = range.Application.Selection.Range;
+                // 显式指定的表格不能混用另一文档/表格的实时光标行号。
+                if (selected.InRange(range)) cursorRow = selected.Cells[1].RowIndex;
             }
             catch (Exception ex)
             {
@@ -184,6 +188,9 @@ namespace WordTools.Services.Numbering
         public void PumpUi(object table)
         {
             System.Windows.Forms.Application.DoEvents();
+            var range = ((Table)table).Range;
+            if (!WordTools.Interop.WordDocumentIdentity.IsSame(range.Document, range.Application.ActiveDocument))
+                throw new InvalidOperationException("活动文档已改变，已停止编号操作");
         }
 
         public WdParagraphAlignment ToAlignment(int alignment)

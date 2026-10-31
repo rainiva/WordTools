@@ -10,16 +10,15 @@ function Get-InitialEvidenceMarkdown {
         "",
         "- Do not mark a host and bitness combination as supported without real probe evidence.",
         "- Do not change the current Word x64 live registration path during the probe phase.",
-        "- Do not route WPS detection or registration through the live Word flow before validation is complete.",
         "",
         "## Validation Stages",
         "",
         "Use the following stage labels when recording probe or acceptance evidence:",
         "",
-        "- `probe only`: host detection or reconnaissance exists, but no real UI proof exists yet",
-        "- `ui failed`: a real UI validation attempt happened and did not surface the `WordTools` entry",
-        "- `experimental ui passed`: the host surfaced a real UI entry, but `P0` is not yet a formal supported path",
-        "- `formal p0 passed`: real UI and formal `P0` acceptance both passed for the tested version line",
+        '- `probe only`: host detection or reconnaissance exists, but no real UI proof exists yet',
+        '- `ui failed`: a real UI validation attempt happened and did not surface the `WordTools` entry',
+        '- `experimental ui passed`: the host surfaced a real UI entry, but `P0` is not yet a formal supported path',
+        '- `formal p0 passed`: real UI and formal `P0` acceptance both passed for the tested version line',
         "",
         "## Pending Validation Matrix",
         "",
@@ -27,8 +26,6 @@ function Get-InitialEvidenceMarkdown {
         "| --- | --- | --- | --- | --- |",
         "| Word | x86 | Planned | probe only | Not yet collected |",
         "| Word | x64 | Supported | formal p0 passed | Current machine validated in existing evidence set |",
-        "| WPS | x86 | Experimental | experimental ui passed | Historical UI failure recorded on 2026-05-24; AddinsWl experiment confirmed a real UI entry on 2026-05-26, but P0 remains pending |",
-        "| WPS | x64 | Planned | probe only | Not yet collected |",
         "",
         "## Probe Evidence Log",
         "",
@@ -85,10 +82,10 @@ function ConvertTo-EvidenceMarkdown {
             "",
             "Use the following stage labels when recording probe or acceptance evidence:",
             "",
-            "- `probe only`: host detection or reconnaissance exists, but no real UI proof exists yet",
-            "- `ui failed`: a real UI validation attempt happened and did not surface the `WordTools` entry",
-            "- `experimental ui passed`: the host surfaced a real UI entry, but `P0` is not yet a formal supported path",
-            "- `formal p0 passed`: real UI and formal `P0` acceptance both passed for the tested version line"
+            '- `probe only`: host detection or reconnaissance exists, but no real UI proof exists yet',
+            '- `ui failed`: a real UI validation attempt happened and did not surface the `WordTools` entry',
+            '- `experimental ui passed`: the host surfaced a real UI entry, but `P0` is not yet a formal supported path',
+            '- `formal p0 passed`: real UI and formal `P0` acceptance both passed for the tested version line'
         ) -join [Environment]::NewLine
 
         if ($normalizedText.Contains("## Pending Validation Matrix")) {
@@ -114,9 +111,7 @@ function ConvertTo-EvidenceMarkdown {
                 "| Host | Bitness | Support state | Validation stage | Evidence |",
                 "| --- | --- | --- | --- | --- |",
                 "| Word | x86 | Planned | probe only | Not yet collected |",
-                "| Word | x64 | Supported | formal p0 passed | Current machine validated in existing evidence set |",
-                "| WPS | x86 | Experimental | experimental ui passed | Historical UI failure recorded on 2026-05-24; AddinsWl experiment confirmed a real UI entry on 2026-05-26, but P0 remains pending |",
-                "| WPS | x64 | Planned | probe only | Not yet collected |"
+                "| Word | x64 | Supported | formal p0 passed | Current machine validated in existing evidence set |"
             ) -join [Environment]::NewLine
 
             if ($normalizedText.Contains("## Probe Evidence Log")) {

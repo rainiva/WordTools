@@ -209,6 +209,18 @@ function Get-RegistrationView {
     }
 }
 
+function Get-ProductRegistrationAdmission {
+    param($SupportMatrix, [string]$HostName, [string]$HostBitness)
+
+    $decision = Get-SupportDecision -SupportMatrix $SupportMatrix -HostName $HostName -HostBitness $HostBitness
+    # Formal support and the activation route are independent of the mechanical capability
+    # set used by diagnostics and cleanup. Product expansion requires both policy and code.
+    return [pscustomobject]@{
+        Allowed = ($decision.SupportStatus -eq 'supported' -and $decision.ValidationStage -eq 'formal p0 passed' -and $decision.ActivationRoute -eq 'WordComAddin' -and $HostName -eq 'Word' -and $HostBitness -eq 'x64')
+        Reason = $decision.SupportReason
+    }
+}
+
 function Get-AmbiguityReason {
     param(
         [Parameter(Mandatory = $true)]
@@ -300,8 +312,8 @@ function Get-RequestedHostNames {
     )
 
     switch ($RequestedHost) {
-        "Both" { return @("Word", "WPS") }
-        default { return @($RequestedHost) }
+        "Word" { return @('Word') }
+        default { throw "Unsupported requested host: $RequestedHost" }
     }
 }
 
@@ -338,10 +350,6 @@ function Get-RequestedProbeHosts {
     }
 }
 
-function Test-WpsLiveExecutionFeatureEnabled {
-    return $false
-}
-
 function Test-LiveExecutionAllowedForHost {
     param(
         [Parameter(Mandatory = $true)]
@@ -353,14 +361,7 @@ function Test-LiveExecutionAllowedForHost {
 
     switch ($HostTarget.HostName) {
         "Word" {
-            return $HostTarget.SupportStatus -eq "supported" -and -not [string]::IsNullOrWhiteSpace($regAsmPath) -and -not [string]::IsNullOrWhiteSpace($registryPath)
-        }
-        "WPS" {
-            return $HostTarget.SupportStatus -eq "supported" `
-                -and $HostTarget.HostBitness -eq "x86" `
-                -and -not [string]::IsNullOrWhiteSpace($regAsmPath) `
-                -and -not [string]::IsNullOrWhiteSpace($registryPath) `
-                -and (Test-WpsLiveExecutionFeatureEnabled)
+            return $HostTarget.SupportStatus -eq "supported" -and $HostTarget.HostBitness -eq 'x64' -and -not [string]::IsNullOrWhiteSpace($regAsmPath) -and -not [string]::IsNullOrWhiteSpace($registryPath)
         }
         default {
             return $false
@@ -584,6 +585,9 @@ function Get-HostRuleEnablementCondition {
         [bool]$LiveExecutionAllowed
     )
 
+    if ($Operation -eq 'Unregister') {
+        return 'Legacy cleanup is allowed for canonical mechanical targets regardless of current product support; preview performs no writes.'
+    }
     $supportStatus = if ($HostTarget.PSObject.Properties.Name -contains "SupportStatus") {
         [string]$HostTarget.SupportStatus
     }
@@ -599,11 +603,7 @@ function Get-HostRuleEnablementCondition {
         return "Live $Operation for Word is only eligible when the host remains supported and both the RegAsm path and Word add-in registry target resolve successfully. This host is not currently eligible for live execution through the shared core."
     }
 
-    if ($HostTarget.HostBitness -eq "x64") {
-        return "Live $Operation for WPS x64 remains disabled until separate x64 probe and live-validation evidence is collected."
-    }
-
-    return "Live $Operation for WPS remains disabled until the real WPS add-in write contract and UI-load behavior are validated on-machine. This target is not currently eligible for live execution through the shared core."
+    return "Unsupported host cannot execute live $Operation."
 }
 
 function New-HostRuleSummary {
@@ -768,6 +768,13 @@ function Get-SupportSummary {
     }
 }
 
+function Test-LegacyCleanupAllowedForHost {
+    param($HostTarget)
+    # Removal must remain possible after support is downgraded; canonical metadata still
+    # limits targets, so cleanup never permits arbitrary paths or new activation.
+    return $HostTarget.HostName -eq 'Word' -and $HostTarget.HostBitness -in @('x86','x64')
+}
+
 function Get-LiveEligibleHosts {
     param(
         [Parameter(Mandatory = $true)]
@@ -777,7 +784,8 @@ function Get-LiveEligibleHosts {
         [string]$RequestedArchitecture,
 
         [Parameter(Mandatory = $true)]
-        [string]$RequestedHost
+        [string]$RequestedHost,
+        [ValidateSet('Register','Unregister')][string]$Operation = 'Register'
     )
 
     $resolvedArchitecture = Resolve-RequestedArchitecture -RequestedArchitecture $RequestedArchitecture
@@ -793,7 +801,8 @@ function Get-LiveEligibleHosts {
             continue
         }
 
-        if (-not (Test-LiveExecutionAllowedForHost -HostTarget $detectedHost)) {
+        $allowed = if ($Operation -eq 'Unregister') { Test-LegacyCleanupAllowedForHost -HostTarget $detectedHost } else { Test-LiveExecutionAllowedForHost -HostTarget $detectedHost }
+        if (-not $allowed) {
             continue
         }
 

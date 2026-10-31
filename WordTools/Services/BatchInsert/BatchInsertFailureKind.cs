@@ -1,7 +1,7 @@
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 普通模式一次运行的故障分类（发布阻断修复计划 Task 1.3 Step 2）。
+    /// 普通模式一次运行的故障分类。
     ///
     /// 分类决定收尾语义，因此必须是显式值而不是散落在协调器里的 if：
     /// - <see cref="RecoverableFileFailure"/>：单文件失败，记录后继续，不触发整批回滚；

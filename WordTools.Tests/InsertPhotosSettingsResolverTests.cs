@@ -14,6 +14,38 @@ namespace WordTools.Tests
     /// </summary>
     public class InsertPhotosSettingsResolverTests
     {
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Missing_document_folder_options_do_not_inherit_deeper_user_scan(bool hasDocument)
+        {
+            var user = new InsertPhotosUserSettings
+            {
+                FolderMaxDepth = 0,
+                FolderTitleFormat = WordTools.Services.FolderTitleFormat.RelativePath,
+            };
+            var snapshot = InsertPhotosSettingsResolver.Resolve(hasDocument, new InsertPhotosDocumentSettings(), user, Session());
+            Assert.Equal(hasDocument ? 1 : 0, snapshot.FolderMaxDepth);
+            Assert.Equal(hasDocument ? WordTools.Services.FolderTitleFormat.CurrentFolderName : WordTools.Services.FolderTitleFormat.RelativePath, snapshot.FolderTitleFormat);
+            Assert.Equal(hasDocument ? SettingSource.KeyDefault : SettingSource.UserDefault, snapshot.FolderMaxDepthSource);
+            Assert.Equal(hasDocument ? SettingSource.KeyDefault : SettingSource.UserDefault, snapshot.FolderTitleFormatSource);
+        }
+
+        [Fact]
+        public void Document_folder_options_override_user_values()
+        {
+            var document = new InsertPhotosDocumentSettings
+            {
+                FolderMaxDepth = 2,
+                FolderTitleFormat = WordTools.Services.FolderTitleFormat.RelativePath,
+            };
+            var snapshot = InsertPhotosSettingsResolver.Resolve(true, document, User(), Session());
+            Assert.Equal(2, snapshot.FolderMaxDepth);
+            Assert.Equal(WordTools.Services.FolderTitleFormat.RelativePath, snapshot.FolderTitleFormat);
+            Assert.Equal(SettingSource.DocumentOverride, snapshot.FolderMaxDepthSource);
+            Assert.Equal(SettingSource.DocumentOverride, snapshot.FolderTitleFormatSource);
+        }
+
         private static InsertPhotosUserSettings User() => new InsertPhotosUserSettings();
         private static InsertPhotosSessionSettings Session(int perRow = 2) => new InsertPhotosSessionSettings { ImagesPerRow = perRow };
 

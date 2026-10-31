@@ -9,18 +9,17 @@ from lib.runner import MatrixTestRunner
 
 @pytest.fixture
 def sample_config(tmp_path: Path) -> Path:
-    config_path = tmp_path / "word32_wps64.json"
+    config_path = tmp_path / "word32.json"
     config_path.write_text(
         json.dumps(
             {
-                "env_name": "word32_wps64",
+                "env_name": "word32",
                 "plugin": {
                     "configuration": "Release",
                     "prog_id": "WordTools.ThisAddIn",
                 },
                 "hosts": {
                     "word": {"enabled": True, "expected_bitness": "32"},
-                    "wps": {"enabled": True, "expected_bitness": "64"},
                 },
                 "phases": {
                     "probe": True,
@@ -30,7 +29,7 @@ def sample_config(tmp_path: Path) -> Path:
                     "unregister": False,
                     "verify_cleanup": False,
                 },
-                "output": {"report_dir": "reports/word32_wps64"},
+                "output": {"report_dir": "reports/word32"},
             }
         ),
         encoding="utf-8",
@@ -43,7 +42,6 @@ def test_runner_probe_phase_marks_report_pass_when_expectations_match(sample_con
     fake_probe = {
         "layer": "host_probe",
         "word": {"installed": True, "bitness": "32"},
-        "wps": {"installed": True, "bitness": "64"},
     }
 
     with patch("lib.runner.invoke_matrix_script", return_value={"exit_code": 0, "payload": fake_probe}):
@@ -59,8 +57,7 @@ def test_runner_probe_phase_fails_when_expected_host_missing(sample_config: Path
     repo_root = Path(__file__).resolve().parents[2]
     fake_probe = {
         "layer": "host_probe",
-        "word": {"installed": True, "bitness": "32"},
-        "wps": {"installed": False, "bitness": None},
+        "word": {"installed": False, "bitness": None},
     }
 
     with patch("lib.runner.invoke_matrix_script", return_value={"exit_code": 0, "payload": fake_probe}):

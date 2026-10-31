@@ -4,7 +4,7 @@ using WordTools.Services.BatchInsert.Planning;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 普通模式计划执行的动作边界（发布阻断修复计划 Task 1.2）。
+    /// 普通模式计划执行的动作边界。
     ///
     /// 存在的唯一理由是让「编排顺序」可以被真实测试：动作顺序不正确、
     /// 或某个 fatal 动作失败后仍继续写文档，都能被记录型替身直接观测到。

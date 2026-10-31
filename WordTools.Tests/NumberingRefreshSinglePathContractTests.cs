@@ -363,6 +363,22 @@ namespace WordTools.Tests
         }
 
         [Fact]
+        public void UseCase_keeps_captured_scan_start_when_the_live_selection_has_moved()
+        {
+            var adapter = new FakeExecutionAdapter(scanStartRow: 1);
+            var writer = new FakeCellWriter();
+            var result = new NumberingRefreshUseCase(adapter,
+                new FakeSnapshotReader(AllWrongTwoGroupCase()), writer, null).Execute(
+                new NumberingRefreshCommand
+                {
+                    Table = new object(), Document = new object(), Alignment = 2,
+                    ScanStartRow = 4
+                });
+            Assert.Equal(2, result.Attempted);
+            Assert.All(writer.Writes, write => Assert.Equal(4, write.Row));
+        }
+
+        [Fact]
         public void Production_adapter_maps_alignment_codes_without_casting()
         {
             // 对齐映射 owner 在生产 adapter：入参 1/2/3 与 WdParagraphAlignment 底值不对应，

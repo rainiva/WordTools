@@ -7,7 +7,7 @@ using Microsoft.Office.Interop.Word;
 namespace WordTools.Services.Numbering
 {
     /// <summary>
-    /// 唯一快照读取器（V2 计划 Task 7）：把 COM 表格读成 planner 的纯输入，只读、不落笔。
+    /// 唯一快照读取器：把 COM 表格读成 planner 的纯输入，只读、不落笔。
     ///
     /// 读不到的格子（合并单元格等）不放入快照，因此不参与编号——绝不猜测。
     /// 整表读取失败直接上抛，由 <see cref="NumberingRefreshUseCase"/> 记为失败，
@@ -59,7 +59,7 @@ namespace WordTools.Services.Numbering
 
     /// <summary>
     /// 生产写入器：把 executor 的 (row, col, number, alignment, session) 落到真实 COM 单元格。
-    /// 语义与 Task 6 取证的计划路径逐格一致（UpdateCellNumber 内部分流文本/原生）。
+    /// 语义与计划路径逐格一致（UpdateCellNumber 内部分流文本/原生）。
     /// 对齐（台账 D4 裁决，2026-09-25）：调用方 alignment 透传给写入端，不再由刷新路径自行
     /// 硬编码居中；生产唯一调用方（Ribbon `NumberingRefreshService`）传 2 = 居中，故行为不变。
     /// 原生列表分支仍沿用单元格自身的段落对齐（改动会影响既有列表外观，不在本次收敛范围）。

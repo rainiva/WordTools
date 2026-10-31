@@ -13,7 +13,7 @@ param(
     [string]$Configuration = "Debug",
 
     [Alias("Host")]
-    [ValidateSet("Word", "WPS", "Both")]
+    [ValidateSet("Word")]
     [string]$RequestedHost = "Word",
 
     [string]$OutputPath,
@@ -34,9 +34,6 @@ param(
 
     [string]$EvidenceMarkdownPath
 
-    # REG-001 收敛：原 -Mode WpsAddinsWlExperiment 专用的
-    # $Action/$ProgId/$ValuePayload/$ExperimentId/$EvidenceDir 参数已随该实验模式一并删除；
-    # WPS AddinsWl 写入旁路不得在本文件重现。
 )
 
 # Usage example for the probe gate:
@@ -46,7 +43,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 # REG-001 收敛：注册元数据、计划与唯一执行器一律来自 installer/Registration。
-# 本文件不再自带任何 RegAsm 调用或 Office/WPS Addins 注册表写入实现；
+# 本文件不再自带任何 RegAsm 调用或 Office Addins 注册表写入实现；
 # 真正的写盘动作只发生在 installer/Registration/Registration.Execution.ps1。
 $script:RegistrationExecutorDirectory = Join-Path (Split-Path -Parent $PSCommandPath) "installer\Registration"
 . (Join-Path $script:RegistrationExecutorDirectory "Registration.Metadata.ps1")
@@ -257,7 +254,7 @@ function Get-AddInRegistryPath {
     )
 
     # REG-001: Addins 键路径只在 Registration.Metadata.ps1 定义一次；未知宿主/位宽仍返回 $null。
-    if ($HostName -notin @("Word", "WPS")) {
+    if ($HostName -ne "Word") {
         return $null
     }
 
@@ -630,8 +627,7 @@ function Get-RegisterPreviewTarget {
 
     switch ($DryRunTarget.HostName) {
         "Word" { return Get-RegisterPreviewTargetForWordHost -DryRunTarget $DryRunTarget }
-        "WPS" { return Get-RegisterPreviewTargetForWpsHost -DryRunTarget $DryRunTarget }
-        default { return Get-RegisterPreviewTargetForWpsHost -DryRunTarget $DryRunTarget }
+        default { throw "Unsupported registration host: $($DryRunTarget.HostName)" }
     }
 }
 
@@ -665,28 +661,6 @@ function Get-RegisterPreviewTargetForWordHost {
     }
 }
 
-function Get-RegisterPreviewTargetForWpsHost {
-    param(
-        [Parameter(Mandatory = $true)]
-        [object]$DryRunTarget
-    )
-
-    return [pscustomobject]@{
-        HostName        = $DryRunTarget.HostName
-        HostBitness     = $DryRunTarget.HostBitness
-        SupportStatus   = $DryRunTarget.SupportStatus
-        Operation       = "Register"
-        ExecutionMode   = "PreviewOnly"
-        DispatchHandler = "Register-WpsHost"
-        HandlerPreview  = Register-WpsHost -HostTarget $DryRunTarget -PreviewOnly
-        WouldExecute    = $false
-        ProgId          = $DryRunTarget.ProgId
-        RegAsmPath      = $DryRunTarget.RegAsmPath
-        RegistryPath    = $DryRunTarget.RegistryPath
-        PlannedActions  = @("SkipRegistration")
-        DecisionReason  = "Preview-only register mode would route WPS through a dedicated WPS handler in the future, but live WPS registration is not enabled yet."
-    }
-}
 
 function Get-UnregisterPreviewTarget {
     param(
@@ -696,8 +670,7 @@ function Get-UnregisterPreviewTarget {
 
     switch ($DetectedHost.HostName) {
         "Word" { return Get-UnregisterPreviewTargetForWordHost -DetectedHost $DetectedHost }
-        "WPS" { return Get-UnregisterPreviewTargetForWpsHost -DetectedHost $DetectedHost }
-        default { return Get-UnregisterPreviewTargetForWpsHost -DetectedHost $DetectedHost }
+        default { throw "Unsupported unregistration host: $($DetectedHost.HostName)" }
     }
 }
 
@@ -711,7 +684,7 @@ function Get-UnregisterPreviewTargetForWordHost {
     $progId = Get-WordToolsAddinProgId
     $regAsmPath = Get-RegAsmPath -HostBitness $DetectedHost.HostBitness
     $registryPath = Get-AddInRegistryPath -HostName $DetectedHost.HostName -HostBitness $DetectedHost.HostBitness
-    $wouldExecute = $DetectedHost.SupportStatus -eq "supported" -and -not [string]::IsNullOrWhiteSpace($regAsmPath) -and -not [string]::IsNullOrWhiteSpace($registryPath)
+    $wouldExecute = Test-LegacyCleanupAllowedForHost -HostTarget $DetectedHost
 
     return [pscustomobject]@{
         HostName        = $DetectedHost.HostName
@@ -732,7 +705,7 @@ function Get-UnregisterPreviewTargetForWordHost {
             @("SkipUnregister")
         }
         DecisionReason  = if ($wouldExecute) {
-            "Preview-only unregister mode would remove the supported Word x64 registration path, but live unregistration remains disabled in the shared core."
+            "Preview-only unregister mode would remove this canonical legacy Word registration target without executing it."
         }
         else {
             "Preview-only unregister mode would skip this Word target because it is not live-unregistration-eligible yet."
@@ -740,31 +713,6 @@ function Get-UnregisterPreviewTargetForWordHost {
     }
 }
 
-function Get-UnregisterPreviewTargetForWpsHost {
-    param(
-        [Parameter(Mandatory = $true)]
-        [object]$DetectedHost
-    )
-
-    return [pscustomobject]@{
-        HostName        = $DetectedHost.HostName
-        HostBitness     = $DetectedHost.HostBitness
-        SupportStatus   = $DetectedHost.SupportStatus
-        Operation       = "Unregister"
-        ExecutionMode   = "PreviewOnly"
-        DispatchHandler = "Unregister-WpsHost"
-        HandlerPreview  = Unregister-WpsHost -HostTarget $DetectedHost -PreviewOnly
-        WouldExecute    = $false
-        ProgId          = Get-WordToolsAddinProgId
-        RegAsmPath      = Get-RegAsmPath -HostBitness $DetectedHost.HostBitness
-        RegistryPath    = Get-AddInRegistryPath -HostName $DetectedHost.HostName -HostBitness $DetectedHost.HostBitness
-        PlannedActions  = @("SkipUnregister")
-        DecisionReason  = "Preview-only unregister mode would route WPS through a dedicated WPS handler in the future, but live WPS unregistration is not enabled yet."
-    }
-}
-
-# REG-001 收敛：Invoke-RegAsm32 / Invoke-RegAsm64 与 Set-/Remove-*AddInRegistry 四个写入函数已删除；
-# RegAsm 调用与 Office/WPS Addins 键写入统一由 installer/Registration/Registration.Execution.ps1 承担。
 
 function Invoke-NgenForHost {
     param(
@@ -842,7 +790,7 @@ function Get-WordToolsHostRegistrationPlan {
         [string]$DllPath
     )
 
-    # REG-001: 注册计划只由唯一计划器产出；不在能力集合内的组合（如 WPS x64）返回 $null，
+    # REG-001: 注册计划只由唯一计划器产出；不在能力集合内的宿主或位数组合返回 $null，
     # 由预览层给出等价描述，实执行一律被拒绝。
     if (-not (Test-WordToolsRegistrationCapability -HostKind $HostName -Bitness $HostBitness)) {
         return $null
@@ -993,69 +941,6 @@ function Register-WordHost {
     }
 }
 
-function Register-WpsHost {
-    param(
-        [Parameter(Mandatory = $true)]
-        [object]$HostTarget,
-
-        [string]$DllPath = "<WordTools.dll>",
-
-        [switch]$RunNgen,
-
-        [switch]$PreviewOnly
-    )
-
-    $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    # REG-001: 计划与执行都来自唯一注册模块；本处只做参数适配与结果形状映射。
-    $registrationPlan = Get-WordToolsHostRegistrationPlan -HostName "WPS" -HostBitness $HostTarget.HostBitness -DllPath $DllPath
-    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Register" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
-    $registryTarget = Get-AddInRegistryPath -HostName "WPS"
-
-    if ($PreviewOnly) {
-        return [pscustomobject]@{
-            HandlerName     = "Register-WpsHost"
-            ExecutionMode   = "PreviewOnly"
-            RegAsmInvoker   = $regAsmPreview.InvokerName
-            RegAsmPreview   = $regAsmPreview
-            RegistryTarget  = $registryTarget
-            HostRuleSummary = New-HostRuleSummary -HostTarget $HostTarget -Operation "Register" -HandlerName "Register-WpsHost" -PreferredRegAsmInvoker $regAsmPreview.InvokerName -RegistryTargets @($registryTarget) -LiveExecutionAllowed $liveExecutionAllowed
-            WouldRun        = $false
-        }
-    }
-
-    if (-not $liveExecutionAllowed) {
-        throw "Live WPS registration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
-    }
-
-    if ($null -eq $registrationPlan) {
-        throw "Live WPS registration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
-    }
-
-    Write-LiveProgress ("Registering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
-    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
-    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
-    $ngenResult = if ($RunNgen) {
-        Write-LiveProgress ("Registering {0} {1}: running NGen precompilation..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-        Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness
-    }
-    else {
-        Write-LiveProgress ("Registering {0} {1}: skipping NGen for faster completion." -f $HostTarget.HostName, $HostTarget.HostBitness)
-        New-SkippedNgenResult -HostBitness $HostTarget.HostBitness -Reason "NGen was skipped by default for faster registration. Re-run with -RunNgen to enable precompilation."
-    }
-
-    return [pscustomobject]@{
-        HandlerName     = "Register-WpsHost"
-        ExecutionMode   = "Live"
-        RegAsmInvoker   = $regAsmResult.InvokerName
-        RegAsmResult    = $regAsmResult
-        RegistryTarget  = $registryTarget
-        RegistryResult  = $registryResult
-        NgenResult      = $ngenResult
-        HostRuleSummary = New-HostRuleSummary -HostTarget $HostTarget -Operation "Register" -HandlerName "Register-WpsHost" -PreferredRegAsmInvoker $regAsmResult.InvokerName -RegistryTargets @($registryTarget) -LiveExecutionAllowed $liveExecutionAllowed
-        WouldRun        = $true
-    }
-}
 
 function Unregister-WordHost {
     param(
@@ -1067,7 +952,7 @@ function Unregister-WordHost {
         [switch]$PreviewOnly
     )
 
-    $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
+    $liveExecutionAllowed = Test-LegacyCleanupAllowedForHost -HostTarget $HostTarget
     # REG-001: 卸载同样只经唯一计划器与唯一执行器；此处只做形状映射。
     $registrationPlan = Get-WordToolsHostUnregistrationPlan -HostName $HostTarget.HostName -HostBitness $HostTarget.HostBitness -DllPath $DllPath
     $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Unregister" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
@@ -1112,83 +997,14 @@ function Unregister-WordHost {
     }
 }
 
-function Unregister-WpsHost {
-    param(
-        [Parameter(Mandatory = $true)]
-        [object]$HostTarget,
-
-        [string]$DllPath = "<WordTools.dll>",
-
-        [switch]$PreviewOnly
-    )
-
-    $liveExecutionAllowed = Test-LiveExecutionAllowedForHost -HostTarget $HostTarget
-    # REG-001: 卸载同样只经唯一计划器与唯一执行器；此处只做形状映射。
-    $registrationPlan = Get-WordToolsHostUnregistrationPlan -HostName "WPS" -HostBitness $HostTarget.HostBitness -DllPath $DllPath
-    $regAsmPreview = Get-WordToolsHostRegAsmStep -Operation "Unregister" -Plan $registrationPlan -HostBitness $HostTarget.HostBitness -DllPath $DllPath -PreviewOnly
-    $registryTarget = Get-AddInRegistryPath -HostName "WPS"
-
-    if ($PreviewOnly) {
-        return [pscustomobject]@{
-            HandlerName     = "Unregister-WpsHost"
-            ExecutionMode   = "PreviewOnly"
-            RegAsmInvoker   = $regAsmPreview.InvokerName
-            RegAsmPreview   = $regAsmPreview
-            RegistryTarget  = $registryTarget
-            HostRuleSummary = New-HostRuleSummary -HostTarget $HostTarget -Operation "Unregister" -HandlerName "Unregister-WpsHost" -PreferredRegAsmInvoker $regAsmPreview.InvokerName -RegistryTargets @($registryTarget) -LiveExecutionAllowed $liveExecutionAllowed
-            WouldRun        = $false
-        }
-    }
-
-    if (-not $liveExecutionAllowed) {
-        throw "Live WPS unregistration is not allowed for $($HostTarget.HostName) $($HostTarget.HostBitness)."
-    }
-
-    if ($null -eq $registrationPlan) {
-        throw "Live WPS unregistration for $($HostTarget.HostName) $($HostTarget.HostBitness) has no canonical registration plan; REG-001 forbids bypass writers."
-    }
-
-    Write-LiveProgress ("Unregistering {0} {1}: running the canonical registration writer (RegAsm + COM add-in registry)..." -f $HostTarget.HostName, $HostTarget.HostBitness)
-    $registrationExecution = Invoke-WordToolsRegistrationPlan -Plan $registrationPlan
-    $regAsmResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "RegAsm"
-    $registryResult = Get-WordToolsHostRegistrationStep -Execution $registrationExecution -StepKind "Registry"
-    $ngenResult = Invoke-NgenForHost -DllPath $DllPath -HostBitness $HostTarget.HostBitness -Uninstall
-
-    return [pscustomobject]@{
-        HandlerName     = "Unregister-WpsHost"
-        ExecutionMode   = "Live"
-        RegAsmInvoker   = $regAsmResult.InvokerName
-        RegAsmResult    = $regAsmResult
-        RegistryTarget  = $registryTarget
-        RegistryResult  = $registryResult
-        NgenResult      = $ngenResult
-        HostRuleSummary = New-HostRuleSummary -HostTarget $HostTarget -Operation "Unregister" -HandlerName "Unregister-WpsHost" -PreferredRegAsmInvoker $regAsmResult.InvokerName -RegistryTargets @($registryTarget) -LiveExecutionAllowed $liveExecutionAllowed
-        WouldRun        = $true
-    }
-}
 
 
 
 function Get-HostInventory {
     $supportMatrix = Get-SupportMatrix
     $inventory = [System.Collections.Generic.List[object]]::new()
-    $allCandidates = @()
-    $probeHosts = if ($Mode -in @("Plan", "Register", "Unregister")) {
-        Get-RequestedHostNames -RequestedHost $RequestedHost
-    }
-    else {
-        @("Word", "WPS")
-    }
-
-    if ($probeHosts -contains "Word") {
-        Write-LiveProgress "Inspecting installed Word hosts..."
-        $allCandidates += Get-InstalledWordCandidates
-    }
-
-    if ($probeHosts -contains "WPS") {
-        Write-LiveProgress "Inspecting installed WPS hosts..."
-        $allCandidates += Get-InstalledWpsCandidates
-    }
+    Write-LiveProgress "Inspecting installed Word hosts..."
+    $allCandidates = @(Get-InstalledWordCandidates)
 
     foreach ($candidate in $allCandidates) {
         $bitness = Get-ExecutableBitness -ExecutablePath $candidate.ExecutablePath
@@ -1212,7 +1028,6 @@ function Get-HostInventory {
                 DiagnosticsBundleId = Get-DiagnosticsBundleId -HostName $candidate.HostName -HostBitness $bitness -EvidenceLabel $EvidenceLabel
                 SupportReason    = $supportDecision.SupportReason
                 AmbiguityReason  = $supportDecision.AmbiguityReason
-                WpsRecon         = if ($candidate.HostName -eq "WPS") { Get-WpsReconData -ExecutablePath $candidate.ExecutablePath -HostBitness $bitness } else { $null }
             })
     }
 
@@ -1360,7 +1175,7 @@ function Get-LiveEligibleHostsFromInstallerState {
             continue
         }
 
-        if (-not (Test-LiveExecutionAllowedForHost -HostTarget $hostTarget)) {
+        if (-not (Test-LegacyCleanupAllowedForHost -HostTarget $hostTarget)) {
             continue
         }
 
@@ -1388,7 +1203,7 @@ function Invoke-LiveRegisterExecution {
         [object]$ProbeResult
     )
 
-    $selection = Get-LiveEligibleHosts -ProbeResult $ProbeResult -RequestedArchitecture $Architecture -RequestedHost $RequestedHost
+    $selection = Get-LiveEligibleHosts -ProbeResult $ProbeResult -RequestedArchitecture $Architecture -RequestedHost $RequestedHost -Operation Register
     $dllPath = Get-EffectiveDllPath -RequestedConfiguration $Configuration -RequestedOverride $DllPathOverride
 
     Write-LiveProgress "Resolving live registration inputs..."
@@ -1409,9 +1224,6 @@ function Invoke-LiveRegisterExecution {
         switch ($eligibleHost.HostName) {
             "Word" {
                 $targetResults.Add((Register-WordHost -HostTarget $eligibleHost -DllPath $dllPath -RunNgen:$RunNgen))
-            }
-            "WPS" {
-                $targetResults.Add((Register-WpsHost -HostTarget $eligibleHost -DllPath $dllPath -RunNgen:$RunNgen))
             }
             default {
                 throw "Unsupported live register host: $($eligibleHost.HostName)"
@@ -1441,7 +1253,7 @@ function Invoke-LiveUnregisterExecution {
         [object]$ProbeResult
     )
 
-    $selection = Get-LiveEligibleHosts -ProbeResult $ProbeResult -RequestedArchitecture $Architecture -RequestedHost $RequestedHost
+    $selection = Get-LiveEligibleHosts -ProbeResult $ProbeResult -RequestedArchitecture $Architecture -RequestedHost $RequestedHost -Operation Unregister
     $dllPath = Get-EffectiveDllPath -RequestedConfiguration $Configuration -RequestedOverride $DllPathOverride
 
     if (-not (Test-Path -LiteralPath $dllPath)) {
@@ -1453,7 +1265,7 @@ function Invoke-LiveUnregisterExecution {
     }
 
     if ($selection.EligibleHosts.Count -eq 0) {
-        throw "No live-unregistration-eligible host matched the current request. Only hosts that are currently live-enabled by the support matrix and host rule gate are allowed."
+        throw "No live-unregistration-eligible host matched the current request. Only canonical mechanical targets are eligible for legacy cleanup."
     }
 
     Assert-LiveExecutionAdministrator -Operation "Unregister"
@@ -1463,9 +1275,6 @@ function Invoke-LiveUnregisterExecution {
         switch ($eligibleHost.HostName) {
             "Word" {
                 $targetResults.Add((Unregister-WordHost -HostTarget $eligibleHost -DllPath $dllPath))
-            }
-            "WPS" {
-                $targetResults.Add((Unregister-WpsHost -HostTarget $eligibleHost -DllPath $dllPath))
             }
             default {
                 throw "Unsupported live unregister host: $($eligibleHost.HostName)"

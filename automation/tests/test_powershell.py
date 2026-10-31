@@ -36,7 +36,7 @@ def test_invoke_matrix_script_runs_host_probe(tmp_path: Path):
     assert result["exit_code"] == 0
     assert result["payload"]["layer"] == "host_probe"
     assert "word" in result["payload"]
-    assert "wps" in result["payload"]
+    assert "wps" not in result["payload"]
 
 
 def test_invoke_matrix_script_survives_non_json_stdout(monkeypatch):

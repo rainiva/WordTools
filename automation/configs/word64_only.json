@@ -6,8 +6,7 @@
     "word_architecture": "x64"
   },
   "hosts": {
-    "word": { "enabled": true, "expected_bitness": "64" },
-    "wps": { "enabled": false, "expected_bitness": "32" }
+    "word": { "enabled": true, "expected_bitness": "64" }
   },
   "phases": {
     "probe": true,

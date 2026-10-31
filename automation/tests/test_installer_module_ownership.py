@@ -11,7 +11,7 @@ DECISION = ROOT / "installer/Decision/HostSupportDecision.ps1"
 EVIDENCE = ROOT / "installer/Evidence/EvidenceReport.ps1"
 DISCOVERY_FUNCTIONS = (
     "Get-RegistryStringValue", "Add-HostCandidate", "Get-InstalledWordCandidates",
-    "Get-InstalledWpsCandidates", "Get-WpsReconData", "Get-ExecutableBitness",
+    "Get-ExecutableBitness",
     "Get-ExecutableVersionLine",
 )
 
@@ -76,14 +76,15 @@ def test_evidence_projects_decisions_without_classifying_support():
 
 def test_core_budget_and_canonical_module_loading():
     core = (ROOT / "Installer.Core.ps1").read_text(encoding="utf-8-sig")
-    assert len(core.splitlines()) <= 1622
+    assert len(core.splitlines()) <= 1431
+    assert len(DISCOVERY.read_text(encoding="utf-8-sig").splitlines()) <= 160
     assert '"installer\\Decision\\HostSupportDecision.ps1"' in core
     assert '"installer\\Evidence\\EvidenceReport.ps1"' in core
     assert not (ROOT / "Installer.Utils.ps1").exists()
     assert not (ROOT / "Installer.Helpers.ps1").exists()
 
 
-def test_support_matrix_decision_behavior_for_both_hosts_and_unknown_bitness():
+def test_support_matrix_decision_behavior_for_word_and_unknown_bitness():
     powershell = shutil.which("powershell.exe")
     assert powershell, "This repository's installer contracts require Windows PowerShell"
     policy_path = str(DECISION).replace("'", "''")
@@ -93,7 +94,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 . '{policy_path}'
 $matrix = Get-Content -LiteralPath '{matrix_path}' -Encoding UTF8 -Raw | ConvertFrom-Json
-$results = @(foreach ($name in @('Word', 'WPS')) {{
+$results = @(foreach ($name in @('Word')) {{
     foreach ($bits in @('x86', 'x64', 'unknown')) {{
         $decision = Get-SupportDecision -SupportMatrix $matrix -HostName $name -HostBitness $bits
         [pscustomobject]@{{ Host=$name; Bitness=$bits; Decision=$decision }}
@@ -107,7 +108,7 @@ $results | ConvertTo-Json -Depth 6
     results = json.loads(completed.stdout)
     matrix = json.loads((ROOT / "Installer.SupportMatrix.json").read_text(encoding="utf-8-sig"))
     targets = {(target["host"], target["bitness"]): target for target in matrix["targets"]}
-    assert len(results) == 6
+    assert len(results) == 3
     for result in results:
         decision = result["Decision"]
         bits = result["Bitness"]

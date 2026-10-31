@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace WordTools.Services.Tables
 {
     /// <summary>
-    /// 多行插入的所有权范围推导（发布阻断修复 Task 3）。
+    /// 多行插入的所有权范围推导。
     ///
     /// 为什么单独成文件：所有权范围是安全边界，必须能脱离 Word 穷举。范围只允许由
     /// 「插入前确认的起点 + 行数增量核对后的数量」推导——插入循环里读到的新行

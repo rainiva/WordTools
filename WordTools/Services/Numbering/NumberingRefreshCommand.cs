@@ -8,14 +8,16 @@ namespace WordTools.Services.Numbering
     /// 编号刷新命令：全仓唯一刷新入口（Ribbon 与自动化 E2E 皆经此形状）。
     ///
     /// <see cref="IsCancellationRequested"/> 可为 null（不取消）；取消只在操作边界生效，
-    /// 剩余操作不再执行——这是旧三路径（regex 快路径 / InlineShapes 慢路径）从未有过的
-    /// 能力，Task 6 台账登记的「旧路径无取消」分歧由唯一计划路径统一收编。
+    /// 剩余操作不再执行。
     /// </summary>
     internal sealed class NumberingRefreshCommand
     {
         internal object Table { get; set; }
 
         internal object Document { get; set; }
+
+        /// <summary>消息泵之前捕获的起始行；省略时由显式表格上下文在执行前捕获。</summary>
+        internal int? ScanStartRow { get; set; }
 
         /// <summary>1=左对齐，2=居中，3=右对齐（与既有 Ribbon 入口约定一致）。</summary>
         internal int Alignment { get; set; }

@@ -6,7 +6,7 @@ using WordTools.Services.Tables;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 批量插图的「写前准备」边界（发布阻断修复计划 Task 1.1）。
+    /// 批量插图的「写前准备」边界。
     ///
     /// 固定顺序（任何一步失败都返回 false 且不产生任何写入）：
     /// 1. 校验全部图片文件；
@@ -83,7 +83,7 @@ namespace WordTools.Services.BatchInsert
 
                 var validFiles = FileService.BatchValidateImageFiles(group.Files, invalidFiles);
                 validFileCount += validFiles.Count;
-                groups.Add(new BatchInsertPlanningGroup(group.Title, validFiles, group.CreateTitleRow));
+                groups.Add(new BatchInsertPlanningGroup(group.Title, validFiles, group.CreateTitleRow, group.FolderName));
             }
 
             if (validFileCount == 0)
@@ -105,7 +105,7 @@ namespace WordTools.Services.BatchInsert
                 return false;
             }
 
-            // 3) 列形判定：普通与接续都在 Planner 之前完成（Task 6.2 Step 3）。
+            // 3) 列形判定：普通与接续都在 Planner 之前完成。
             //    不匹配与无法判定都在这里终止，执行器与接续执行器都不会被调用。
             var columnShape = snapshot.ColumnShape;
             columnAction = policy.ResolveColumnAction(columnShape.Status);

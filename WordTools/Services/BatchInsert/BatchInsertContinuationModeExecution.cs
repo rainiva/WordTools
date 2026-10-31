@@ -4,7 +4,7 @@ using WordTools.Services.Numbering;
 namespace WordTools.Services.BatchInsert
 {
     /// <summary>
-    /// 接续批量插图的模式实现（V2 Task 10）。
+    /// 接续批量插图的模式实现。
     ///
     /// 接续取消与失败均整次回滚，按计划坐标写入并保留接续呈现顺序。
     /// 接续不进入高性能模式、不建编号撤销会话、也从不填充分段耗时（计时字段保持历史口径）。

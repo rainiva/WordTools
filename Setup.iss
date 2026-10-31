@@ -2,8 +2,15 @@
 ; 当前版本仅正式支持 64 位 Microsoft Word。
 
 ; MyAppVersion is synced from version.json via sync-version.ps1.
-#ifndef MyAppVersion
-  #define MyAppVersion "1.4.6"
+#ifdef MyAppVersion
+  #define RequestedMyAppVersion MyAppVersion
+  #undef MyAppVersion
+#endif
+#define MyAppVersion "1.5.3"
+#ifdef RequestedMyAppVersion
+  #if RequestedMyAppVersion != MyAppVersion
+    #error External MyAppVersion disagrees with the repository version projection.
+  #endif
 #endif
 #define MyAppName "Word工具箱"
 #define MyAppPublisher "WordTools"
@@ -11,6 +18,15 @@
 
 #if !Defined(SourceConfiguration)
   #define SourceConfiguration "Release"
+#endif
+#if SourceConfiguration != "Release"
+  #error Installer candidates must use Release configuration.
+#endif
+#define CandidateDll AddBackslash(SourcePath) + "WordTools\bin\" + SourceConfiguration + "\WordTools.dll"
+#if !FileExists(CandidateDll)
+  #error Release candidate DLL is missing.
+#elif GetVersionNumbersString(CandidateDll) != MyAppVersion + ".0"
+  #error Release candidate DLL version disagrees with MyAppVersion.
 #endif
 
 #if Defined(ARCH_X86) && Defined(ARCH_X64)
@@ -66,6 +82,8 @@ Source: "WordTools\bin\{#SourceConfiguration}\Extensibility.dll"; DestDir: "{app
 Source: "WordTools\bin\{#SourceConfiguration}\stdole.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; REG-001: the single registration executor ships as an install resource; the installer itself never writes the registry.
 Source: "installer\Registration\*"; DestDir: "{app}\Registration"; Flags: ignoreversion
+Source: "Installer.SupportMatrix.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "installer\Decision\HostSupportDecision.ps1"; DestDir: "{app}\Decision"; Flags: ignoreversion
 Source: "INSTALLATION.md"; DestDir: "{app}"; DestName: "安装说明.txt"; Flags: ignoreversion
 #endif
 
@@ -85,7 +103,7 @@ begin
 #if Defined(ARCH_X86)
   MsgBox(
     '当前版本仅支持 64 位 Microsoft Word。' + #13#10 + #13#10 +
-    '暂不支持 32 位 Word、32 位 WPS、64 位 WPS。' + #13#10 +
+    '暂不支持 32 位 Word。' + #13#10 +
     '请勿继续安装当前 x86 安装包。',
     mbCriticalError,
     MB_OK);
@@ -93,7 +111,7 @@ begin
 #else
   MsgBox(
     '当前安装包仅支持 64 位 Microsoft Word。' + #13#10 + #13#10 +
-    '暂不支持 32 位 Word、32 位 WPS、64 位 WPS。' + #13#10 +
+    '暂不支持 32 位 Word。' + #13#10 +
     '如果你的宿主不是 64 位 Microsoft Word，请取消安装。',
     mbInformation,
     MB_OK);
@@ -109,7 +127,7 @@ begin
     MsgBox(
       '安装完成！' + #13#10 + #13#10 +
       '当前版本仅支持 64 位 Microsoft Word。' + #13#10 +
-      '暂不支持 32 位 Word、32 位 WPS、64 位 WPS。' + #13#10 + #13#10 +
+      '暂不支持 32 位 Word。' + #13#10 + #13#10 +
       '请完全关闭 Word（包括后台进程）后重新打开。',
       mbInformation,
       MB_OK);

@@ -32,6 +32,10 @@ namespace WordTools.Services
 
         public bool IncludeSubFolderImages { get; set; } = true;
 
+        public int FolderMaxDepth { get; set; } = 1;
+
+        public FolderTitleFormat FolderTitleFormat { get; set; } = FolderTitleFormat.CurrentFolderName;
+
         public int NumberAlignment { get; set; } = 2;
 
         public int NumberPosition { get; set; } = 1;
@@ -169,8 +173,8 @@ namespace WordTools.Services
 
                 case "AC-UI-COLUMN-EXPAND":
 
-                    // 2 列表格 + 每行 4 张（Task 3.2 Step 5）：真实 FlaUI 路径下必须先弹出
-                    // 扩列确认，确认后从 2 列扩到 4 列并完成插入。
+                    // 2 列表格 + 每行 4 张。扩列能力已删除，此预设现在与
+                    // AC-UI-COLUMN-MISMATCH 一样应在写前被列数校验拒绝。
                     return new InsertPhotosAutomationFormPreset
                     {
                         UseFileNameAsDescription = false,
@@ -185,7 +189,7 @@ namespace WordTools.Services
 
                 case "AC-UI-NEW-ROW-AFTER-MERGED":
 
-                    // 普通 4 列模板行 + 合并尾行（发布阻断修复计划 Task 6 Step 2）：
+                    // 普通 4 列模板行 + 合并尾行：
                     // 接续从第 2 列放 5 张，必然新增图片行与描述行，
                     // 用于真实 FlaUI 验证新行风险确认与最终行列形。
                     return new InsertPhotosAutomationFormPreset
@@ -202,7 +206,7 @@ namespace WordTools.Services
 
                 case "AC-UI-COLUMN-MISMATCH":
 
-                    // 2 列目标行 + 每行 4 张（发布阻断修复计划 Task 6 Step 1）：
+                    // 2 列目标行 + 每行 4 张：
                     // 列数校验必须在写前终止，只弹不可继续的人话提示。
                     return new InsertPhotosAutomationFormPreset
                     {

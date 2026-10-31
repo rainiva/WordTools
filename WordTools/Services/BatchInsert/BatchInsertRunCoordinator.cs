@@ -5,7 +5,7 @@ using WordTools.Services.BatchInsert;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 批量插图运行入口（V2 Task 10 之后只剩装配职责）。
+    /// 批量插图运行入口，只负责装配。
     /// 本类持有构造参数，每次运行装配一套端口与一个模式实现，然后交给唯一生命周期
     /// <see cref="BatchInsertRunSession"/>。时序、闸门语义、审计构造都不在这里，
     /// 因此这里不可能再长出第二条写入路径。
@@ -42,16 +42,16 @@ namespace WordTools.Services
         /// <summary>
         /// 唯一的批量插图执行入口；模式、来源路径和选项全部来自请求对象本身。
         /// </summary>
-        internal void Run(BatchInsertRequest request)
+        internal BatchInsertRunResult Run(BatchInsertRequest request)
         {
-            Run(request, null);
+            return Run(request, null);
         }
 
         /// <summary>
         /// 使用调用方已解析的目标执行。
         /// 用于「目标已捕获、全局 Selection 之后可能漂移」的场景；目标仍会在首次写入前复核。
         /// </summary>
-        internal void Run(BatchInsertRequest request, BatchInsertTarget preResolvedTarget)
+        internal BatchInsertRunResult Run(BatchInsertRequest request, BatchInsertTarget preResolvedTarget)
         {
             if (request == null)
             {
@@ -73,7 +73,7 @@ namespace WordTools.Services
                 ? new BatchInsertContinuationModeExecution(ports)
                 : (IBatchInsertModeExecution)new BatchInsertNormalModeExecution(ports);
 
-            new BatchInsertRunSession(ports).Run(request, preResolvedTarget, mode);
+            return new BatchInsertRunSession(ports).Run(request, preResolvedTarget, mode);
         }
     }
 }

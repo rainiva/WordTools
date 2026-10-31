@@ -9,8 +9,9 @@ param(
     [ValidateSet("Debug", "Release", "Debug_verify")]
     [string]$Configuration = "Debug",
 
-    [ValidateSet("Word", "WPS", "Both")]
-    [string]$Host = "Word"
+    [ValidateSet("Word")]
+    [Alias('Host')]
+    [string]$HostKind = "Word"
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,7 +23,7 @@ function Test-Administrator {
 
 function Show-UnsupportedMessage([string]$Reason) {
     Write-Host "[错误] 当前版本仅支持 64 位 Microsoft Word。" -ForegroundColor Red
-    Write-Host "[错误] 暂不支持 32 位 Word、32 位 WPS、64 位 WPS。" -ForegroundColor Red
+    Write-Host "[错误] 暂不支持 32 位 Word。" -ForegroundColor Red
     Write-Host "[说明] $Reason" -ForegroundColor Yellow
     Read-Host "按回车退出"
     exit 1
@@ -49,8 +50,8 @@ if ($resolvedArchitecture -ne "x64") {
     Show-UnsupportedMessage "当前脚本不会为 x86 环境执行注册。"
 }
 
-if ($Host -ne "Word") {
-    Show-UnsupportedMessage "当前脚本不会为 WPS 或混合宿主执行注册。"
+if ($HostKind -ne "Word") {
+    Show-UnsupportedMessage "当前脚本仅为 Microsoft Word 执行注册。"
 }
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

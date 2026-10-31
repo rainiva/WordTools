@@ -79,7 +79,7 @@ class MatrixTestRunner:
                 {
                     "RepoRoot": str(self.repo_root),
                     "Configuration": plugin.get("configuration", "Release"),
-                    "RequestedHost": case.get("requested_host", "Both"),
+                    "RequestedHost": case.get("requested_host", "Word"),
                     "ExecutionIntent": case.get("execution_intent", "PreviewOnly"),
                     "CaseId": case.get("case_id", ""),
                     "CaseName": case.get("case_name", ""),
@@ -119,7 +119,7 @@ class MatrixTestRunner:
             {
                 "RepoRoot": str(self.repo_root),
                 "Mode": smoke.get("mode", "discovery"),
-                "HostTarget": smoke.get("host_target", "Both"),
+                "HostTarget": smoke.get("host_target", "Word"),
                 "ImagePath": assets.get("image", ""),
                 "ScreenshotDir": str(self.paths["screenshot_dir"]),
                 "ProgId": self.config.get("plugin", {}).get("prog_id", "WordTools.ThisAddIn"),
@@ -131,10 +131,9 @@ class MatrixTestRunner:
         payload = result["payload"]
         evaluation = evaluate_smoke_case(
             word=payload.get("word") or {},
-            wps=payload.get("wps") or {},
             hosts=self.config.get("hosts", {}),
             mode=smoke.get("mode", "discovery"),
-            host_target=smoke.get("host_target", "Both"),
+            host_target=smoke.get("host_target", "Word"),
         )
         return {**payload, **evaluation}
 
@@ -211,6 +210,5 @@ class MatrixTestRunner:
             case_id="REG-032",
             case_name="全部卸载",
             word_clean=bool(payload.get("word_clean")),
-            wps_clean=bool(payload.get("wps_clean")),
         )
         return {**payload, **evaluation}

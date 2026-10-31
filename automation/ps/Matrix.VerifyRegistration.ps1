@@ -24,23 +24,6 @@ $wordRegistryOk = [bool]$wordRegistry.present
 $wordLoadBehavior = $wordRegistry.load_behavior
 $wordRegistryPath = $wordRegistry.registry_path
 
-$wpsAddinsWlRoots = @(
-    "HKCU:\Software\Kingsoft\Office\6.0\wps\AddinsWl",
-    "HKCU:\Software\Kingsoft\Office\WPS\AddinsWl"
-)
-$wpsRegistryOk = $false
-foreach ($root in $wpsAddinsWlRoots) {
-    if (-not (Test-Path -LiteralPath $root)) {
-        continue
-    }
-
-    $entry = Get-ItemProperty -LiteralPath $root -ErrorAction SilentlyContinue
-    if ($null -ne $entry -and ($entry.PSObject.Properties.Name -contains $ProgId)) {
-        $wpsRegistryOk = $true
-        break
-    }
-}
-
 $dllExists = Test-Path -LiteralPath $pluginPaths.x64
 $loadBehaviorOk = ($null -eq $wordLoadBehavior) -or ([int]$wordLoadBehavior -eq 3)
 $pass = $wordRegistryOk -and $dllExists -and $loadBehaviorOk
@@ -48,7 +31,6 @@ $pass = $wordRegistryOk -and $dllExists -and $loadBehaviorOk
 Write-MatrixJsonResult -Payload ([ordered]@{
     layer = "verify_registration"
     word_registry_ok = [bool]$wordRegistryOk
-    wps_registry_ok = [bool]$wpsRegistryOk
     word_registry_path = $wordRegistryPath
     word_load_behavior = $wordLoadBehavior
     load_behavior_ok = [bool]$loadBehaviorOk

@@ -1,11 +1,11 @@
-# Layer 2: unregister plugin from Word/WPS.
+# Layer 2: unregister plugin from Word.
 
 [CmdletBinding()]
 param(
     [string]$RepoRoot,
     [string]$Configuration = "Release",
-    [ValidateSet("Word", "WPS", "Both")]
-    [string]$RequestedHost = "Both",
+    [ValidateSet("Word")]
+    [string]$RequestedHost = "Word",
     [ValidateSet("PreviewOnly", "Live")]
     [string]$ExecutionIntent = "PreviewOnly"
 )
@@ -24,16 +24,16 @@ function Get-UnregisterOutcomeFromCore {
     )
 
     if ($Intent -ne "Live") {
-        return [ordered]@{ pass = $true; note = "preview_only" }
+        return [ordered]@{ pass = $true; note = "preview_only"; applied_target_count = 0; error = $null }
     }
 
     if ($CoreResult.PSObject.Properties.Name -notcontains "UnregisterExecution" -or $null -eq $CoreResult.UnregisterExecution) {
-        return [ordered]@{ pass = $false; error = "missing_unregister_execution" }
+        return [ordered]@{ pass = $false; error = "missing_unregister_execution"; applied_target_count = 0 }
     }
 
     $targets = @($CoreResult.UnregisterExecution.Targets)
     if ($targets.Count -eq 0) {
-        return [ordered]@{ pass = $false; error = "no_unregister_targets" }
+        return [ordered]@{ pass = $false; error = "no_unregister_targets"; applied_target_count = 0 }
     }
 
     $allOk = $true
@@ -47,6 +47,7 @@ function Get-UnregisterOutcomeFromCore {
     return [ordered]@{
         pass = [bool]$allOk
         applied_target_count = [int]$CoreResult.UnregisterExecution.AppliedTargetCount
+        error = $null
     }
 }
 

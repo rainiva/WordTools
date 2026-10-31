@@ -9,7 +9,7 @@ using WordApplication = Microsoft.Office.Interop.Word.Application;
 namespace WordTools.Services
 {
     /// <summary>
-    /// 插图窗体的唯一编排入口（V2 Task 9）：设置读取、提交前校验、文件选择结果解释、
+    /// 插图窗体的唯一编排入口：设置读取、提交前校验、文件选择结果解释、
     /// 自动化预设投影与请求构造都在这里，窗体只剩布局、控件同步与事件转发。
     ///
     /// 本类不引用任何 WinForms 类型：与界面的全部耦合都经 <see cref="IInsertPhotosViewPort"/>，
@@ -161,11 +161,9 @@ namespace WordTools.Services
                     return;
                 }
 
-                SaveSettings(state, folderPath);
-
                 // 文件夹入口按定义不能接续：恒传 false，而不是信任界面上的勾选。
                 // 目录范围两个标志只属于本入口，取自界面勾选。
-                _view.SetPendingRequest(_requestFactory.Create(
+                var request = _requestFactory.Create(
                     BuildInput(
                         state,
                         InsertPhotosRequestMode.Folder,
@@ -174,7 +172,10 @@ namespace WordTools.Services
                         minHeight,
                         false,
                         state.IncludeRootImages,
-                        state.IncludeSubFolderImages)));
+                        state.IncludeSubFolderImages));
+                // Validate the complete request before persisting any folder options.
+                SaveSettings(state, folderPath);
+                _view.SetPendingRequest(request);
                 _view.AcceptAndClose();
             }
             catch (Exception ex)
@@ -298,6 +299,8 @@ namespace WordTools.Services
 
             state.IncludeRootImages = preset.IncludeRootImages;
             state.IncludeSubFolderImages = preset.IncludeSubFolderImages;
+            state.FolderMaxDepth = preset.FolderMaxDepth;
+            state.FolderTitleFormat = preset.FolderTitleFormat;
             state.AutoNumbering = preset.NeedAutoNumbering;
             state.UseNativeNumbering = preset.UseNativeNumbering;
             state.NumberAlignment = preset.NumberAlignment == 1 ? 1 : 2;
@@ -326,6 +329,9 @@ namespace WordTools.Services
                 RemoveFilenameNumberPrefix = state.RemoveFilenameNumberPrefix,
                 IncludeRootImages = includeRootImages,
                 IncludeSubFolderImages = includeSubFolderImages,
+                FolderMaxDepth = mode == InsertPhotosRequestMode.Folder ? state.FolderMaxDepth : 1,
+                FolderTitleFormat = mode == InsertPhotosRequestMode.Folder
+                    ? state.FolderTitleFormat : FolderTitleFormat.CurrentFolderName,
                 NeedAutoNumbering = state.AutoNumbering,
                 UseNativeNumbering = state.UseNativeNumbering,
                 NumberAlignment = state.NumberAlignment,
@@ -352,7 +358,9 @@ namespace WordTools.Services
                     state.UseNativeNumbering,
                     state.NumberAlignment == 2,
                     state.NumberPosition == 2,
-                    state.ImagesPerRow);
+                    state.ImagesPerRow,
+                    state.FolderMaxDepth,
+                    state.FolderTitleFormat);
 
                 var result = _settings.SaveEffective(CurrentDocument, command);
                 if (!result.Ok)

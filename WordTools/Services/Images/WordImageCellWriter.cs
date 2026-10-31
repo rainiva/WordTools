@@ -23,7 +23,7 @@ namespace WordTools.Services.Images
             _pictureHost = pictureHost ?? new WordImagePictureInsertionHost();
         }
 
-        // 最小可接受行高（磅），低于此值视为异常单行
+        // 无法自动增高的行使用此保护下限（磅）。
         private const float MIN_ACCEPTABLE_ROW_HEIGHT = 10f;
 
         // COM 调用重试次数
@@ -35,17 +35,20 @@ namespace WordTools.Services.Images
         #region 单元格验证
 
         /// <summary>
-        /// 验证单元格是否适合插入图片（增强版）
-        /// 检查：合并单元格、行高异常、浮动图片、文件有效性
+        /// 验证单元格是否适合插入图片。
+        /// 检查：文件有效性、合并单元格、行高异常、列宽异常
         /// </summary>
         public bool ValidateCellForImage(Cell targetCell, string imagePath, out string errorMessage)
         {
-            return ValidateCellForImage(targetCell, imagePath, out errorMessage, null);
+            return ValidateCellForImage(targetCell, imagePath, out errorMessage, null, out _, out _);
         }
 
-        public bool ValidateCellForImage(Cell targetCell, string imagePath, out string errorMessage, ImageInsertionBatchContext context)
+        private bool ValidateCellForImage(Cell targetCell, string imagePath, out string errorMessage,
+            ImageInsertionBatchContext context, out float validatedWidth, out float validatedHeight)
         {
             errorMessage = null;
+            validatedWidth = float.NaN;
+            validatedHeight = float.NaN;
             var validationWatch = context != null
                 ? System.Diagnostics.Stopwatch.StartNew()
                 : null;
@@ -82,14 +85,29 @@ namespace WordTools.Services.Images
                     return false;
                 }
 
-                // 3. 检查行高是否异常（单行压缩）
+                // 3. Cell.Height 在最小值模式下返回下限，不能把它当作图片可用高度。
                 try
                 {
                     float rowHeight = targetCell.Height;
+                    validatedHeight = rowHeight;
                     if (rowHeight > 0 && rowHeight < MIN_ACCEPTABLE_ROW_HEIGHT)
                     {
-                        errorMessage = string.Format("表格行高异常（{0:F1}磅），请调整行高后再插入", rowHeight);
-                        return false;
+                        bool canGrow = false;
+                        try
+                        {
+                            var rule = targetCell.HeightRule;
+                            canGrow = rule == WdRowHeightRule.wdRowHeightAuto || rule == WdRowHeightRule.wdRowHeightAtLeast;
+                        }
+                        catch (Exception ex)
+                        {
+                            // 无法确认可增高时保留原有拦截，避免放行被固定高度裁切的图片。
+                            System.Diagnostics.Debug.WriteLine("行高规则读取失败，保留行高检查: " + ex.Message);
+                        }
+                        if (!canGrow)
+                        {
+                            errorMessage = string.Format("表格行高异常（{0:F1}磅），请调整行高后再插入", rowHeight);
+                            return false;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -101,6 +119,7 @@ namespace WordTools.Services.Images
                 try
                 {
                     float cellWidth = targetCell.Width;
+                    validatedWidth = cellWidth;
                     if (cellWidth > 0 && cellWidth < 5)
                     {
                         errorMessage = string.Format("单元格宽度异常（{0:F1}磅），请调整列宽后再插入", cellWidth);
@@ -129,7 +148,7 @@ namespace WordTools.Services.Images
                 if (validationWatch != null)
                 {
                     validationWatch.Stop();
-                    context.Diagnostics.RecordCellValidation(validationWatch.ElapsedMilliseconds);
+                    context.Diagnostics.RecordTicks("detail.cell_validation", validationWatch.ElapsedTicks);
                 }
             }
         }
@@ -142,7 +161,8 @@ namespace WordTools.Services.Images
         /// 带重试机制的 AddPicture 调用
         /// 处理 Word COM 繁忙时的 RPC_E_SERVERCALL_RETRYLATER 错误
         /// </summary>
-        internal InlineShape TryAddPictureWithRetry(Range targetRange, string imagePath, out string errorMessage, Action beforeMutation = null)
+        internal InlineShape TryAddPictureWithRetry(Range targetRange, string imagePath, out string errorMessage,
+            Action beforeMutation = null, InsertionPerformanceDiagnostics diagnostics = null)
         {
             errorMessage = null;
             InlineShape shape = null;
@@ -153,7 +173,8 @@ namespace WordTools.Services.Images
                 {
                     if (beforeMutation != null) _ = targetRange.InlineShapes;
                     beforeMutation?.Invoke();
-                    shape = _pictureHost.AddPicture(targetRange, imagePath);
+                    using (diagnostics?.Measure("detail.add_picture_api"))
+                        shape = _pictureHost.AddPicture(targetRange, imagePath);
 
                     // 验证插入后的尺寸是否有效
                     if (shape.Width <= 0 || shape.Height <= 0)
@@ -175,8 +196,9 @@ namespace WordTools.Services.Images
                     errorMessage = "Word 正忙，无法插入图片";
                     if (attempt < COM_RETRY_COUNT)
                     {
-                        _pictureHost.Delay(COM_RETRY_DELAY_MS * attempt);
-                        _pictureHost.PumpMessages();
+                        using (diagnostics?.Measure("detail.retry_wait"))
+                            _pictureHost.Delay(COM_RETRY_DELAY_MS * attempt);
+                        using (diagnostics?.Measure("detail.message_pump")) _pictureHost.PumpMessages();
                     }
                 }
                 catch (COMException ex)
@@ -204,69 +226,8 @@ namespace WordTools.Services.Images
             return null;
         }
 
-        private void ClearCellContentForOverwrite(Cell targetCell)
-        {
-            if (targetCell == null)
-            {
-                return;
-            }
-
-            try
-            {
-                Range cellRange = targetCell.Range;
-                for (int i = cellRange.InlineShapes.Count; i >= 1; i--)
-                {
-                    try
-                    {
-                        cellRange.InlineShapes[i].Delete();
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine("删除单元格内嵌图片失败: " + ex.Message);
-                    }
-                }
-
-                try
-                {
-                    var shapes = _pictureHost.GetFloatingShapes(cellRange);
-                    for (int i = shapes.Count; i >= 1; i--)
-                    {
-                        try
-                        {
-                            var shape = shapes[i];
-                            if (shape != null && shape.Anchor != null &&
-                                ImageDimensionPolicy.IsShapeAnchorWithinCell(shape.Anchor.Start, shape.Anchor.End, cellRange.Start, cellRange.End))
-                            {
-                                shape.Delete();
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Debug.WriteLine("删除单元格浮动图片失败: " + ex.Message);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine("扫描单元格浮动图片失败: " + ex.Message);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("清空单元格内容失败: " + ex.Message);
-            }
-
-            targetCell.Range.Text = "";
-        }
-
         private void ClearCellContentForOverwrite(Cell targetCell, ImageInsertionBatchContext context)
         {
-            if (context == null)
-            {
-                ClearCellContentForOverwrite(targetCell);
-                return;
-            }
-
             var clearWatch = System.Diagnostics.Stopwatch.StartNew();
 
             try
@@ -282,7 +243,7 @@ namespace WordTools.Services.Images
                     try
                     {
                         var picture = cellRange.InlineShapes[i];
-                        context.BeforeMutation?.Invoke();
+                        context?.BeforeMutation?.Invoke();
                         picture.Delete();
                     }
                     catch (Exception ex)
@@ -292,16 +253,19 @@ namespace WordTools.Services.Images
                 }
 
                 bool shouldScanFloatingShapes = true;
-                try
+                if (context != null)
                 {
-                    FloatingShapeIndex index = context.GetOrCreateFloatingShapeIndex(
-                        () => FloatingShapeIndex.Create(CollectFloatingShapeAnchors(_pictureHost.GetFloatingShapes(cellRange))));
-                    shouldScanFloatingShapes = index.HasShapeInRange(cellRange.Start, cellRange.End);
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine("浮动图片索引构建失败，回退到全量扫描: " + ex.Message);
-                    shouldScanFloatingShapes = true;
+                    try
+                    {
+                        FloatingShapeIndex index = context.GetOrCreateFloatingShapeIndex(
+                            () => FloatingShapeIndex.Create(CollectFloatingShapeAnchors(_pictureHost.GetFloatingShapes(cellRange))));
+                        shouldScanFloatingShapes = index.HasShapeInRange(cellRange.Start, cellRange.End);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine("浮动图片索引构建失败，回退到全量扫描: " + ex.Message);
+                        shouldScanFloatingShapes = true;
+                    }
                 }
 
                 if (shouldScanFloatingShapes)
@@ -317,7 +281,7 @@ namespace WordTools.Services.Images
                                 if (shape != null && shape.Anchor != null &&
                                     ImageDimensionPolicy.IsShapeAnchorWithinCell(shape.Anchor.Start, shape.Anchor.End, cellRange.Start, cellRange.End))
                                 {
-                                    context.BeforeMutation?.Invoke();
+                                    context?.BeforeMutation?.Invoke();
                                     shape.Delete();
                                 }
                             }
@@ -335,17 +299,17 @@ namespace WordTools.Services.Images
 
                 var textRange = targetCell.Range;
                 // An empty existing cell is a read-only no-op, not an undoable write.
-                if (context.BeforeMutation == null || (textRange.Text ?? string.Empty).Trim('\r', '\n', '\a').Length != 0)
+                if (context?.BeforeMutation == null || (textRange.Text ?? string.Empty).Trim('\r', '\n', '\a').Length != 0)
                 {
-                    context.BeforeMutation?.Invoke();
+                    context?.BeforeMutation?.Invoke();
                     textRange.Text = "";
                 }
             }
             finally
             {
                 clearWatch.Stop();
-                context.Diagnostics.RecordOverwriteClear(clearWatch.ElapsedMilliseconds);
-                context.InvalidateFloatingShapeIndex();
+                context?.Diagnostics.RecordTicks("detail.overwrite_clear", clearWatch.ElapsedTicks);
+                context?.InvalidateFloatingShapeIndex();
             }
         }
 
@@ -382,121 +346,40 @@ namespace WordTools.Services.Images
         #region 图片插入
 
         /// <summary>
-        /// 插入图片到单元格并调整尺寸
+        /// 插入图片到单元格：覆盖原内容，按单元格尺寸等比缩放。
         /// </summary>
-        /// <param name="targetCell">目标单元格</param>
-        /// <param name="imagePath">图片文件路径</param>
-        /// <param name="errorMessage">错误信息输出</param>
         /// <param name="minHeightPoints">最小高度（磅），-1 表示不限制</param>
-        /// <returns>插入的图片对象</returns>
-        public InlineShape InsertImageToCell(Cell targetCell, string imagePath, out string errorMessage, float minHeightPoints = -1)
-        {
-            errorMessage = null;
-
-            // 增强验证
-            if (!ValidateCellForImage(targetCell, imagePath, out errorMessage))
-            {
-                return null;
-            }
-
-            try
-            {
-                // 获取单元格的宽度和高度
-                float cellWidth = targetCell.Width;
-                float cellHeight = targetCell.Height;
-
-                // 计算目标尺寸（考虑边距）
-                float targetWidth = ImageDimensionPolicy.GetAvailableDimension(cellWidth);
-                float targetHeight = ImageDimensionPolicy.GetAvailableDimension(cellHeight);
-
-                // 插入图片（带重试）
-                var p = TryAddPictureWithRetry(targetCell.Range, imagePath, out errorMessage);
-                if (p == null)
-                {
-                    return null;
-                }
-
-                // msoTrue = -1
-                _pictureHost.SetAspectRatio(p, -1);
-
-                // 计算缩放比例，保持宽高比
-                float scaleRatio = ImageDimensionPolicy.GetInitialScale(p.Width, p.Height, targetWidth, targetHeight, false);
-
-                // 保留历史写入顺序：锁定时 Width 写入可能联动 Height，下一次读取必须取联动后的值。
-                if (scaleRatio < 1)
-                {
-                    p.Width = ImageDimensionPolicy.ScaleDimension(p.Width, scaleRatio);
-                    p.Height = ImageDimensionPolicy.ScaleDimension(p.Height, scaleRatio);
-                }
-
-                // 如果设置了最小高度且当前高度小于最小高度，安全调整
-                var minimum = ImageDimensionPolicy.GetMinimumHeightAdjustment(minHeightPoints > 0 ? p.Height : 0, minHeightPoints);
-                if (minimum.ShouldApply)
-                {
-                    _pictureHost.SetAspectRatio(p, 0);
-                    p.Height = minimum.TargetDimension;
-                    p.Width = ImageDimensionPolicy.ScaleDimension(p.Width, minimum.Scale);
-                    _pictureHost.SetAspectRatio(p, -1);
-                }
-
-                var widthLimit = ImageDimensionPolicy.GetWidthLimitAdjustment(p.Width, targetWidth);
-                if (widthLimit.ShouldApply)
-                {
-                    _pictureHost.SetAspectRatio(p, 0);
-                    p.Width = widthLimit.TargetDimension;
-                    p.Height = ImageDimensionPolicy.ScaleDimension(p.Height, widthLimit.Scale);
-                    _pictureHost.SetAspectRatio(p, -1);
-                }
-
-                return p;
-            }
-            catch (Exception ex)
-            {
-                errorMessage = "插图失败: " + ex.Message;
-                System.Diagnostics.Debug.WriteLine($"InsertImageToCell error: {ex.Message}");
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// 快速插入图片（最小化内存使用，优化性能）
-        /// </summary>
-        /// <param name="targetCell">目标单元格</param>
-        /// <param name="imagePath">图片文件路径</param>
-        /// <param name="errorMessage">错误信息输出</param>
-        /// <param name="minHeightPoints">最小高度（磅），-1 表示不限制</param>
-        /// <returns>是否插入成功</returns>
-        public bool InsertImageFast(Cell targetCell, string imagePath, out string errorMessage, float minHeightPoints = -1)
-        {
-            return InsertImageFast(targetCell, imagePath, out errorMessage, minHeightPoints, null);
-        }
-
         public bool InsertImageFast(Cell targetCell, string imagePath, out string errorMessage, float minHeightPoints, ImageInsertionBatchContext context)
         {
             errorMessage = null;
 
             // 增强验证
-            if (!ValidateCellForImage(targetCell, imagePath, out errorMessage, context))
+            if (!ValidateCellForImage(targetCell, imagePath, out errorMessage, context, out var validatedWidth, out var validatedHeight))
             {
                 return false;
             }
 
             try
             {
-                // 缓存单元格尺寸，避免重复 COM 调用
-                float cellWidth = ImageDimensionPolicy.GetAvailableDimension(targetCell.Width);
-                float cellHeight = ImageDimensionPolicy.GetAvailableDimension(targetCell.Height);
+                float cellWidth, cellHeight;
+                using (context?.Diagnostics.Measure("detail.cell_dimensions"))
+                {
+                    // These reads belong to this insertion only: no message pumping or mutation has occurred
+                    // since validation. Failed best-effort reads retain the historical strict retry here.
+                    cellWidth = ImageDimensionPolicy.GetAvailableDimension(float.IsNaN(validatedWidth) ? targetCell.Width : validatedWidth);
+                    cellHeight = ImageDimensionPolicy.GetAvailableDimension(float.IsNaN(validatedHeight) ? targetCell.Height : validatedHeight);
+                }
 
                 // 清空单元格现有内容，覆盖旧文本/旧图片
                 ClearCellContentForOverwrite(targetCell, context);
 
                 // 插入图片（带重试）
                 var addPictureWatch = System.Diagnostics.Stopwatch.StartNew();
-                var p = TryAddPictureWithRetry(targetCell.Range, imagePath, out errorMessage, context?.BeforeMutation);
+                var p = TryAddPictureWithRetry(targetCell.Range, imagePath, out errorMessage, context?.BeforeMutation, context?.Diagnostics);
                 addPictureWatch.Stop();
                 if (context != null)
                 {
-                    context.Diagnostics.RecordAddPicture(addPictureWatch.ElapsedMilliseconds);
+                    context.Diagnostics.RecordTicks("detail.add_picture", addPictureWatch.ElapsedTicks);
                 }
                 if (p == null)
                 {
@@ -508,60 +391,15 @@ namespace WordTools.Services.Images
                     : null;
                 try
                 {
-                    // 设置锁定宽高比（msoTrue = -1）
-                    context?.BeforeMutation?.Invoke();
-                    _pictureHost.SetAspectRatio(p, -1);
-
-                    // 一次性计算并应用缩放（减少 COM 交互次数）
-                    float scaleRatio = ImageDimensionPolicy.GetInitialScale(p.Width, p.Height, cellWidth, cellHeight, true);
-
-                    // 保留历史写入顺序：锁定时 Width 写入可能联动 Height，下一次读取必须取联动后的值。
-                    if (scaleRatio < 1.0f)
-                    {
-                        float width = ImageDimensionPolicy.ScaleDimension(p.Width, scaleRatio);
-                        context?.BeforeMutation?.Invoke();
-                        p.Width = width;
-                        float height = ImageDimensionPolicy.ScaleDimension(p.Height, scaleRatio);
-                        context?.BeforeMutation?.Invoke();
-                        p.Height = height;
-                    }
-
-                    // 最小高度限制（安全处理：临时解除锁定，按比例调整宽高）
-                    var minimum = ImageDimensionPolicy.GetMinimumHeightAdjustment(minHeightPoints > 0 ? p.Height : 0, minHeightPoints);
-                    if (minimum.ShouldApply)
-                    {
-                        context?.BeforeMutation?.Invoke();
-                        _pictureHost.SetAspectRatio(p, 0);
-                        context?.BeforeMutation?.Invoke();
-                        p.Height = minimum.TargetDimension;
-                        float width = ImageDimensionPolicy.ScaleDimension(p.Width, minimum.Scale);
-                        context?.BeforeMutation?.Invoke();
-                        p.Width = width;
-                        context?.BeforeMutation?.Invoke();
-                        _pictureHost.SetAspectRatio(p, -1);
-                    }
-
-                    // 最小高度放大后若宽于单元格，回缩至列宽内，避免窄列裁切
-                    var widthLimit = ImageDimensionPolicy.GetWidthLimitAdjustment(p.Width, cellWidth);
-                    if (widthLimit.ShouldApply)
-                    {
-                        context?.BeforeMutation?.Invoke();
-                        _pictureHost.SetAspectRatio(p, 0);
-                        context?.BeforeMutation?.Invoke();
-                        p.Width = widthLimit.TargetDimension;
-                        float height = ImageDimensionPolicy.ScaleDimension(p.Height, widthLimit.Scale);
-                        context?.BeforeMutation?.Invoke();
-                        p.Height = height;
-                        context?.BeforeMutation?.Invoke();
-                        _pictureHost.SetAspectRatio(p, -1);
-                    }
+                    WordImageSizing.Apply(p, cellWidth, cellHeight, minHeightPoints,
+                        _pictureHost.SetAspectRatio, context?.BeforeMutation);
                 }
                 finally
                 {
                     if (sizingWatch != null)
                     {
                         sizingWatch.Stop();
-                        context.Diagnostics.RecordPictureSizing(sizingWatch.ElapsedMilliseconds);
+                        context.Diagnostics.RecordTicks("detail.picture_sizing", sizingWatch.ElapsedTicks);
                     }
                 }
 
