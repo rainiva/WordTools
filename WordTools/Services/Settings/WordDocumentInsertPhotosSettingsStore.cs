@@ -94,7 +94,7 @@ namespace WordTools.Services.Settings
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[WordDocumentInsertPhotosSettingsStore] Read {name} error: {ex.Message}");
+                WordToolsLog.Warn($"[WordDocumentInsertPhotosSettingsStore] Read {name} error: {ex.Message}");
                 return null;
             }
         }

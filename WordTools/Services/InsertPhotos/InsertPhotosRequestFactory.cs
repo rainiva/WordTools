@@ -23,7 +23,7 @@ namespace WordTools.Services
                 input.UseNativeNumbering, input.NumberAlignment, input.NumberPosition);
             if (numbering.WasNormalized)
             {
-                Debug.WriteLine(
+                WordToolsLog.Warn(
                     "[InsertPhotosRequest] 原生编号不支持编号在描述后，已归一为在描述前。");
             }
 

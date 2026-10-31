@@ -58,7 +58,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[InsertPhotosPresenter] Initialize error: {ex.Message}");
+                WordToolsLog.Warn($"[InsertPhotosPresenter] Initialize error: {ex.Message}");
             }
         }
 
@@ -258,7 +258,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[InsertPhotosPresenter] ApplyExistingNativeNumberingDefaults error: {ex.Message}");
+                WordToolsLog.Warn($"[InsertPhotosPresenter] ApplyExistingNativeNumberingDefaults error: {ex.Message}");
             }
         }
 
@@ -371,7 +371,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[InsertPhotosPresenter] SaveSettings error: {ex.Message}");
+                WordToolsLog.Warn($"[InsertPhotosPresenter] SaveSettings error: {ex.Message}");
             }
         }
 

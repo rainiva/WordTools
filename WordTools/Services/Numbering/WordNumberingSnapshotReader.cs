@@ -53,7 +53,7 @@ namespace WordTools.Services.Numbering
 
         private static void SafeIgnore(Exception ex, string context)
         {
-            System.Diagnostics.Debug.WriteLine($"{context}: {ex.Message}");
+            WordToolsLog.Warn($"{context}: {ex.Message}");
         }
     }
 
@@ -117,7 +117,7 @@ namespace WordTools.Services.Numbering
             catch (Exception ex)
             {
                 error = ex.Message;
-                System.Diagnostics.Debug.WriteLine($"清理孤立编号失败: {ex.Message}");
+                WordToolsLog.Warn($"清理孤立编号失败: {ex.Message}");
                 return false;
             }
         }

@@ -27,7 +27,7 @@ namespace WordTools.Services
                     SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                 }
             }
-            catch (Exception ex) { Debug.WriteLine($"设置窗口置顶失败: {ex.Message}"); }
+            catch (Exception ex) { WordToolsLog.Warn($"设置窗口置顶失败: {ex.Message}"); }
         }
 
         public static void EnsureWordWindowActive(IntPtr wordHandle)
@@ -39,7 +39,7 @@ namespace WordTools.Services
                     SetWindowPos(wordHandle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                 }
             }
-            catch (Exception ex) { Debug.WriteLine($"激活 Word 窗口失败: {ex.Message}"); }
+            catch (Exception ex) { WordToolsLog.Warn($"激活 Word 窗口失败: {ex.Message}"); }
         }
     }
 }

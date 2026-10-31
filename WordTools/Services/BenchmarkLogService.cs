@@ -84,7 +84,7 @@ namespace WordTools.Services
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"[BenchmarkLogService] GetDefaultLogPath error: {ex.Message}");
+                    WordToolsLog.Warn($"[BenchmarkLogService] GetDefaultLogPath error: {ex.Message}");
                     baseDirectory = null;
                 }
             }
@@ -127,7 +127,7 @@ namespace WordTools.Services
             {
                 // Optional diagnostics must not change the success or durability of the legacy benchmark row.
                 try { AppendPerformanceCsv(Path.ChangeExtension(filePath, "performance.csv"), entry); }
-                catch (Exception ex) { Debug.WriteLine("[BenchmarkLogService] supplemental measurements: " + ex.Message); }
+                catch (Exception ex) { WordToolsLog.Warn("[BenchmarkLogService] supplemental measurements: " + ex.Message); }
             }
         }
 

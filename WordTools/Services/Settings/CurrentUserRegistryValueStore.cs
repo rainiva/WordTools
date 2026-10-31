@@ -35,7 +35,7 @@ namespace WordTools.Services.Settings
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[CurrentUserRegistryValueStore] Read {name} error: {ex.Message}");
+                WordToolsLog.Warn($"[CurrentUserRegistryValueStore] Read {name} error: {ex.Message}");
                 return fallback;
             }
         }

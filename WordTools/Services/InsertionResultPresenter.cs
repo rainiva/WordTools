@@ -318,7 +318,7 @@ namespace WordTools.Services
 
         private static void SafeIgnore(Exception ex, string context)
         {
-            Debug.WriteLine($"{context}: {ex.Message}");
+            WordToolsLog.Warn($"{context}: {ex.Message}");
         }
     }
 }
