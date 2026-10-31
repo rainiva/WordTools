@@ -34,10 +34,10 @@ Word工具箱是一个 Word COM 加载项，安装后在 Word 功能区新增"Wo
 
 ### 方式一：安装包（推荐）
 
-本地构建的当前版本为 **v1.5.3**，安装包位于 `dist/` 目录；已发布版本可从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载。
+本地构建的当前版本为 **v1.6.0**，安装包位于 `dist/` 目录；已发布版本可从 [GitHub Releases](https://github.com/rainiva/WordTools/releases/latest) 下载。
 
 1. 完全关闭 Microsoft Word（包括后台进程）
-2. 运行 `WordToolbox_Setup_1.5.3_x64.exe`
+2. 运行 `WordToolbox_Setup_1.6.0_x64.exe`
 3. 按安装向导完成安装
 4. 重新打开 Word，确认功能区出现"Word工具箱"选项卡
 
@@ -111,7 +111,7 @@ WordTools/
 
 ## 版本号
 
-单一来源：`version.json`（格式 **x.x.x**，当前 **1.5.2**）。
+单一来源：`version.json`（格式 **x.x.x**，当前 **1.6.0**）。
 
 | 命令 | 说明 |
 |------|------|
@@ -124,6 +124,12 @@ WordTools/
 程序集 `AssemblyVersion` / `AssemblyFileVersion` 自动写为四段 `x.x.x.0`；Ribbon「关于」对话框与安装包显示 `AssemblyInformationalVersion`（三段 semver）。
 
 ## 更新日志
+
+### v1.6.0
+
+- 批量插图不再把“最小值”规则的低行高（如 1 磅）误判为异常；固定高度过小的行仍会拦截
+- 插件内部的告警（原先只在调试版可见）写入 `%LOCALAPPDATA%\WordTools\logs\wordtools.log`，超过 1MB 轮换一次，便于排查问题
+- 详细耗时日志去掉两项恒为 0 的统计；删除已不再使用的旧版行搜索代码，插图行为不变
 
 ### v1.5.2
 

@@ -6,7 +6,7 @@
   #define RequestedMyAppVersion MyAppVersion
   #undef MyAppVersion
 #endif
-#define MyAppVersion "1.5.3"
+#define MyAppVersion "1.6.0"
 #ifdef RequestedMyAppVersion
   #if RequestedMyAppVersion != MyAppVersion
     #error External MyAppVersion disagrees with the repository version projection.
