@@ -44,7 +44,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"更新进度窗口失败: {ex.Message}");
+                WordToolsLog.Warn($"更新进度窗口失败: {ex.Message}");
             }
             finally
             {

@@ -45,7 +45,7 @@ namespace WordTools.Services.Numbering
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"删除 SEQ 域失败: {ex.Message}");
+                            WordToolsLog.Warn($"删除 SEQ 域失败: {ex.Message}");
                         }
                     }
                     r = cell.Range;
@@ -57,7 +57,7 @@ namespace WordTools.Services.Numbering
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] PrepareCellForReplacement error: {ex.Message}");
+                WordToolsLog.Warn($"[TableService] PrepareCellForReplacement error: {ex.Message}");
                 return false;
             }
         }
@@ -76,7 +76,7 @@ namespace WordTools.Services.Numbering
                 text = text.Replace("\r", "").Replace("\n", "").Replace("\a", "").Trim();
                 return Regex.IsMatch(text, @"^\d+\.");
             }
-            catch (Exception ex) { Debug.WriteLine($"表格操作失败: {ex.Message}"); }
+            catch (Exception ex) { WordToolsLog.Warn($"表格操作失败: {ex.Message}"); }
             return false;
         }
     }

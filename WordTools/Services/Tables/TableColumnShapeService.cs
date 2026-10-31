@@ -89,7 +89,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("[TableColumnShapeService] 读取行单元格数失败: " + ex.Message);
+                WordToolsLog.Warn("[TableColumnShapeService] 读取行单元格数失败: " + ex.Message);
                 snapshot = TableColumnShapeSnapshot.Undetermined(TableColumnShapePolicy.ReasonRowUnreadable);
                 error = "无法读取目标行的单元格数量，已停止且未做任何修改。";
                 return TableRowShapeCapture.ReadFailed;
@@ -107,7 +107,7 @@ namespace WordTools.Services.Tables
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine("[TableColumnShapeService] 读取整表网格列数失败: " + ex.Message);
+                    WordToolsLog.Warn("[TableColumnShapeService] 读取整表网格列数失败: " + ex.Message);
                     tableGridColumnCount = null;
                 }
             }
@@ -139,7 +139,7 @@ namespace WordTools.Services.Tables
                     }
                     catch (Exception ex)
                     {
-                        Debug.WriteLine(string.Format(
+                        WordToolsLog.Warn(string.Format(
                             "[TableColumnShapeService] R{0}C{1} 宽度不可读: {2}", rowIndex, column, ex.Message));
                         widthsReadable = false;
                         break;

@@ -55,7 +55,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(string.Format(
+                WordToolsLog.Warn(string.Format(
                     "[TableCellInspector] R{0}C{1} 读取失败: {2}", rowIndex, columnIndex, ex.Message));
                 return new TableCellSnapshot(rowIndex, columnIndex, TableCellContentKind.Unreadable, string.Empty);
             }
@@ -78,7 +78,7 @@ namespace WordTools.Services.Tables
             catch (Exception ex)
             {
                 // 连行列号都读不到，无法证明它是普通单元格。
-                Debug.WriteLine(string.Format("[TableCellInspector] R{0}C{1} 行列号不可读: {2}", rowIndex, columnIndex, ex.Message));
+                WordToolsLog.Warn(string.Format("[TableCellInspector] R{0}C{1} 行列号不可读: {2}", rowIndex, columnIndex, ex.Message));
                 return new TableCellSignals(
                     string.Empty, false, false, false, false, false, false, false, false, false, true, false);
             }
@@ -95,7 +95,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(string.Format("[TableCellInspector] R{0}C{1} Range 不可读: {2}", rowIndex, columnIndex, ex.Message));
+                WordToolsLog.Warn(string.Format("[TableCellInspector] R{0}C{1} Range 不可读: {2}", rowIndex, columnIndex, ex.Message));
                 return new TableCellSignals(
                     string.Empty, false, false, false, false, false, false, false, false, false, isMerged, true);
             }
@@ -132,7 +132,7 @@ namespace WordTools.Services.Tables
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine(string.Format("[TableCellInspector] 读取第 {0} 个域失败: {1}", i, ex.Message));
+                    WordToolsLog.Warn(string.Format("[TableCellInspector] 读取第 {0} 个域失败: {1}", i, ex.Message));
                     hasOtherField = true;
                 }
             }
@@ -171,7 +171,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(string.Format("[TableCellInspector] R{0} 单元格数不可读: {1}", rowIndex, ex.Message));
+                WordToolsLog.Warn(string.Format("[TableCellInspector] R{0} 单元格数不可读: {1}", rowIndex, ex.Message));
                 return true;
             }
         }
@@ -184,7 +184,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("[TableCellInspector] 读取文本失败: " + ex.Message);
+                WordToolsLog.Warn("[TableCellInspector] 读取文本失败: " + ex.Message);
                 return string.Empty;
             }
         }
@@ -231,7 +231,7 @@ namespace WordTools.Services.Tables
             {
                 // 集合计数读取失败按 0 处理；该失败本身不改变「不可读」判定，
                 // 因为文本与行列号读取成功时仍可给出可用分类。
-                Debug.WriteLine("[TableCellInspector] 计数读取失败: " + ex.Message);
+                WordToolsLog.Warn("[TableCellInspector] 计数读取失败: " + ex.Message);
                 return 0;
             }
         }

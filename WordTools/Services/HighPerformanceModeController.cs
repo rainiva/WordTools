@@ -45,7 +45,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[HighPerformanceModeController] Enter error: {ex.Message}");
+                WordToolsLog.Warn($"[HighPerformanceModeController] Enter error: {ex.Message}");
             }
         }
 
@@ -70,7 +70,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"退出高性能模式失败: {ex.Message}");
+                WordToolsLog.Warn($"退出高性能模式失败: {ex.Message}");
             }
         }
 

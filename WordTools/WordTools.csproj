@@ -219,6 +219,7 @@
     <Compile Include="Services\Settings\RegistryLoggingSettingsStore.cs" />
     <Compile Include="Services\Settings\LoggingSettingsService.cs" />
     <Compile Include="Services\BenchmarkLogService.cs" />
+    <Compile Include="Services\WordToolsLog.cs" />
     <Compile Include="Services\FileService.cs" />
     <Compile Include="Services\FolderInsertOptions.cs" />
     <Compile Include="Services\Images\ImageDimensionPolicy.cs" />

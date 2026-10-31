@@ -12,7 +12,7 @@ namespace WordTools.Services.Tables
             try { return !tbl.AllowAutoFit; }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] IsTableFixedColumnWidth error: {ex.Message}");
+                WordToolsLog.Warn($"[TableService] IsTableFixedColumnWidth error: {ex.Message}");
                 return false;
             }
         }

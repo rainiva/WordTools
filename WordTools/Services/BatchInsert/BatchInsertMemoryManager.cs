@@ -39,7 +39,7 @@ namespace WordTools.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"清理内存失败: {ex.Message}");
+                WordToolsLog.Warn($"清理内存失败: {ex.Message}");
             }
         }
     }

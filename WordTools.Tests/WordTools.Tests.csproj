@@ -93,6 +93,7 @@
     <Compile Include="..\WordTools\Services\NumberingUndoRunner.cs" Link="Services\NumberingUndoRunner.cs" />
     <Compile Include="..\WordTools\Services\NumberingUndoSession.cs" Link="Services\NumberingUndoSession.cs" />
     <Compile Include="..\WordTools\Services\BenchmarkLogService.cs" Link="Services\BenchmarkLogService.cs" />
+    <Compile Include="..\WordTools\Services\WordToolsLog.cs" Link="Services\WordToolsLog.cs" />
     <Compile Include="..\WordTools\Services\ImageInsertionBatchContext.cs" Link="Services\ImageInsertionBatchContext.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellContentKind.cs" Link="Services\Tables\TableCellContentKind.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellSnapshot.cs" Link="Services\Tables\TableCellSnapshot.cs" />

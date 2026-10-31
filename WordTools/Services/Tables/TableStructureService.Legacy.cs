@@ -23,7 +23,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] EnsureRowExists error: {ex.Message}");
+                WordToolsLog.Warn($"[TableService] EnsureRowExists error: {ex.Message}");
             }
         }
 
@@ -56,7 +56,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] CreateTitleRow empty check error: {ex.Message}");
+                WordToolsLog.Warn($"[TableService] CreateTitleRow empty check error: {ex.Message}");
             }
             if (!currentRowIsEmpty)
             {

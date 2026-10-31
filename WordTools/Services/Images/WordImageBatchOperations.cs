@@ -41,14 +41,14 @@ namespace WordTools.Services.Images
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"[ImageService] AdjustImageSizes single cell error: {ex.Message}");
+                            WordToolsLog.Warn($"[ImageService] AdjustImageSizes single cell error: {ex.Message}");
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[ImageService] AdjustImageSizes batch error: {ex.Message}");
+                WordToolsLog.Warn($"[ImageService] AdjustImageSizes batch error: {ex.Message}");
             }
         }
 
@@ -68,7 +68,7 @@ namespace WordTools.Services.Images
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"[ImageService] BatchAddRows fallback error: {ex.Message}");
+                    WordToolsLog.Warn($"[ImageService] BatchAddRows fallback error: {ex.Message}");
                 }
                 return;
             }
@@ -87,11 +87,11 @@ namespace WordTools.Services.Images
                     }
                     catch (Exception ex)
                     {
-                        Debug.WriteLine($"[ImageService] InsertRowsBelow batch failed, falling back to row-by-row: {ex.Message}");
+                        WordToolsLog.Warn($"[ImageService] InsertRowsBelow batch failed, falling back to row-by-row: {ex.Message}");
                         for (int i = 0; i < batch; i++)
                         {
                             try { tbl.Rows.Add(); }
-                            catch (Exception rowEx) { Debug.WriteLine("逐行添加表格行失败: " + rowEx.Message); break; }
+                            catch (Exception rowEx) { WordToolsLog.Warn("逐行添加表格行失败: " + rowEx.Message); break; }
                         }
                     }
                     added += batch;
@@ -101,7 +101,7 @@ namespace WordTools.Services.Images
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[ImageService] BatchAddRows error: {ex.Message}");
+                WordToolsLog.Warn($"[ImageService] BatchAddRows error: {ex.Message}");
             }
         }
 
@@ -120,7 +120,7 @@ namespace WordTools.Services.Images
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[ImageService] PreAllocateRows error: {ex.Message}");
+                WordToolsLog.Warn($"[ImageService] PreAllocateRows error: {ex.Message}");
             }
         }
 

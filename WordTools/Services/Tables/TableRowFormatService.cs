@@ -40,7 +40,7 @@ namespace WordTools.Services.Tables
                 catch (Exception ex)
                 {
                     // 单元格边距读不到时不阻塞行高与对齐的复制，但记录下来便于排查。
-                    Debug.WriteLine("[TableRowFormatService] 读取单元格边距失败: " + ex.Message);
+                    WordToolsLog.Warn("[TableRowFormatService] 读取单元格边距失败: " + ex.Message);
                 }
 
                 int shadingColor = 0;
@@ -50,7 +50,7 @@ namespace WordTools.Services.Tables
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine("[TableRowFormatService] 读取底纹失败: " + ex.Message);
+                    WordToolsLog.Warn("[TableRowFormatService] 读取底纹失败: " + ex.Message);
                 }
 
                 return TableRowFormatSnapshot.Create(
@@ -65,7 +65,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("[TableRowFormatService] 捕获行格式失败: " + ex.Message);
+                WordToolsLog.Warn("[TableRowFormatService] 捕获行格式失败: " + ex.Message);
                 return TableRowFormatSnapshot.NotCaptured();
             }
         }
@@ -109,7 +109,7 @@ namespace WordTools.Services.Tables
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine("[TableRowFormatService] 应用单元格边距失败: " + ex.Message);
+                    WordToolsLog.Warn("[TableRowFormatService] 应用单元格边距失败: " + ex.Message);
                 }
 
                 try
@@ -118,7 +118,7 @@ namespace WordTools.Services.Tables
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine("[TableRowFormatService] 应用底纹失败: " + ex.Message);
+                    WordToolsLog.Warn("[TableRowFormatService] 应用底纹失败: " + ex.Message);
                 }
 
                 target.Range.ParagraphFormat.Alignment = template.ParagraphAlignment;

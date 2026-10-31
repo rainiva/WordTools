@@ -53,7 +53,7 @@ namespace WordTools.Services.Tables
                 tbl.Rows[rowIndex].Range.ParagraphFormat.Alignment = WdParagraphAlignment.wdAlignParagraphCenter;
                 rowIndex++;
             }
-            catch (Exception ex) { Debug.WriteLine("[TableService] CreateTitleRow error: " + ex.Message); }
+            catch (Exception ex) { WordToolsLog.Warn("[TableService] CreateTitleRow error: " + ex.Message); }
         }
 
         internal static bool TryCreateTitleRow(Table tbl, ref int rowIndex, string titleText, int imagesPerRow, out string error, Action beforeMutation = null)
@@ -123,7 +123,7 @@ namespace WordTools.Services.Tables
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[TableService] InsertFileNameDescriptionRow error: {ex.Message}");
+                WordToolsLog.Warn($"[TableService] InsertFileNameDescriptionRow error: {ex.Message}");
             }
         }
 
@@ -131,7 +131,7 @@ namespace WordTools.Services.Tables
         {
             string error;
             if (!TryFillEmptyCellsWithNA(tbl, rowIndex, startCol, endCol, out error, strictPlannedTarget: false))
-                Debug.WriteLine("[TableService] FillEmptyCellsWithNA error: " + error);
+                WordToolsLog.Warn("[TableService] FillEmptyCellsWithNA error: " + error);
         }
 
         internal static bool TryFillEmptyCellsWithNA(Table tbl, int rowIndex, int startCol, int endCol, out string error, bool strictPlannedTarget = true, Action beforeMutation = null)

@@ -101,7 +101,7 @@ namespace WordTools.Services.Images
                         catch (Exception ex)
                         {
                             // 无法确认可增高时保留原有拦截，避免放行被固定高度裁切的图片。
-                            System.Diagnostics.Debug.WriteLine("行高规则读取失败，保留行高检查: " + ex.Message);
+                            WordToolsLog.Warn("行高规则读取失败，保留行高检查: " + ex.Message);
                         }
                         if (!canGrow)
                         {
@@ -112,7 +112,7 @@ namespace WordTools.Services.Images
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine("行高读取失败，继续其他检查: " + ex.Message);
+                    WordToolsLog.Warn("行高读取失败，继续其他检查: " + ex.Message);
                 }
 
                 // 4. 检查单元格宽度是否异常
@@ -128,7 +128,7 @@ namespace WordTools.Services.Images
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine("宽度读取失败，继续其他检查: " + ex.Message);
+                    WordToolsLog.Warn("宽度读取失败，继续其他检查: " + ex.Message);
                 }
 
                 return true;
@@ -180,7 +180,7 @@ namespace WordTools.Services.Images
                     if (shape.Width <= 0 || shape.Height <= 0)
                     {
                         errorMessage = "图片尺寸异常（Width=" + shape.Width + ", Height=" + shape.Height + "）";
-                        try { beforeMutation?.Invoke(); shape.Delete(); } catch (Exception deleteEx) { System.Diagnostics.Debug.WriteLine("删除异常尺寸图片失败: " + deleteEx.Message); }
+                        try { beforeMutation?.Invoke(); shape.Delete(); } catch (Exception deleteEx) { WordToolsLog.Warn("删除异常尺寸图片失败: " + deleteEx.Message); }
                         return null;
                     }
 
@@ -248,7 +248,7 @@ namespace WordTools.Services.Images
                     }
                     catch (Exception ex)
                     {
-                        System.Diagnostics.Debug.WriteLine("删除单元格内嵌图片失败: " + ex.Message);
+                        WordToolsLog.Warn("删除单元格内嵌图片失败: " + ex.Message);
                     }
                 }
 
@@ -263,7 +263,7 @@ namespace WordTools.Services.Images
                     }
                     catch (Exception ex)
                     {
-                        System.Diagnostics.Debug.WriteLine("浮动图片索引构建失败，回退到全量扫描: " + ex.Message);
+                        WordToolsLog.Warn("浮动图片索引构建失败，回退到全量扫描: " + ex.Message);
                         shouldScanFloatingShapes = true;
                     }
                 }
@@ -287,13 +287,13 @@ namespace WordTools.Services.Images
                             }
                             catch (Exception ex)
                             {
-                                System.Diagnostics.Debug.WriteLine("删除单元格浮动图片失败: " + ex.Message);
+                                WordToolsLog.Warn("删除单元格浮动图片失败: " + ex.Message);
                             }
                         }
                     }
                     catch (Exception ex)
                     {
-                        System.Diagnostics.Debug.WriteLine("扫描单元格浮动图片失败: " + ex.Message);
+                        WordToolsLog.Warn("扫描单元格浮动图片失败: " + ex.Message);
                     }
                 }
 
@@ -334,7 +334,7 @@ namespace WordTools.Services.Images
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"[ImageService] CollectFloatingShapeAnchors iteration error: {ex.Message}");
+                    WordToolsLog.Warn($"[ImageService] CollectFloatingShapeAnchors iteration error: {ex.Message}");
                 }
             }
 
