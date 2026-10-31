@@ -24,6 +24,11 @@ namespace WordTools.Services
 
         internal static void Warn(string message)
         {
+            Write(LogPath, message);
+        }
+
+        internal static void Write(string path, string message)
+        {
             string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
                 + " " + (message ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
             Trace.WriteLine(line);
@@ -32,7 +37,6 @@ namespace WordTools.Services
             {
                 lock (Sync)
                 {
-                    string path = LogPath;
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     var info = new FileInfo(path);
                     if (info.Exists && info.Length >= MaxBytes)
