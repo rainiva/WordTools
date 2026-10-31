@@ -104,7 +104,6 @@ namespace WordTools.Services
                 return false;
             }
 
-            context.BatchContext.ClearRowAvailability();
             return true;
         }
 
@@ -392,7 +391,6 @@ namespace WordTools.Services
                 context.ImageExecution.Complete(placement, inserted);
                 if (inserted)
                 {
-                    context.BatchContext.ClearRowAvailability();
                     context.SuccessCount++;
                     context.RowIndex = placement.RowIndex;
                 }
@@ -424,7 +422,6 @@ namespace WordTools.Services
                     Stopwatch.GetTimestamp() - sampleStarted);
 
             context.RowIndex = Math.Max(context.RowIndex, plan.MaxTargetRow);
-            context.BatchContext.ClearRowAvailability();
         }
 
         // ------------------------------------------------------------ 描述 / 编号 / N/A
@@ -445,7 +442,6 @@ namespace WordTools.Services
 
             watch.Stop();
             context.Diagnostics.RecordTicks("detail.description_write", watch.ElapsedTicks);
-            context.BatchContext.ClearRowAvailability();
             return true;
         }
 
@@ -572,7 +568,6 @@ namespace WordTools.Services
                 }
             }
 
-            context.BatchContext.ClearRowAvailability();
             return true;
         }
 

@@ -121,17 +121,12 @@ namespace WordTools.Tests
         public void TestInsertionDiagnosticsReportHotPathBreakdown()
         {
             var diagnostics = new InsertionPerformanceDiagnostics();
-            diagnostics.RecordCellAvailabilityCheck(12);
-            diagnostics.RecordCellAvailabilityCheck(8);
-            diagnostics.RecordFloatingShapeLookup(5);
             diagnostics.RecordOverwriteClear(7);
             diagnostics.RecordAddPicture(42);
             diagnostics.RecordDescriptionWrite(11);
 
             string detail = diagnostics.BuildDetailedLog();
 
-            Assert.Contains("行可用性检查: 20ms (2次)", detail);
-            Assert.Contains("浮动图片探测: 5ms (1次)", detail);
             Assert.Contains("覆盖清理: 7ms (1次)", detail);
             Assert.Contains("AddPicture: 42ms (1次)", detail);
             Assert.Contains("描述/编号写入: 11ms (1次)", detail);
@@ -203,27 +198,6 @@ namespace WordTools.Tests
 
             Assert.Equal(2, factoryCalls);
             Assert.NotSame(first, third);
-        }
-
-        [Fact]
-        public void TestBatchContextCachesRowAvailabilityUntilCleared()
-        {
-            var context = new ImageInsertionBatchContext();
-            var row = new ImageRowAvailability(88, ImageCellAvailability.Available, ImageCellAvailability.OverwriteText);
-
-            Assert.False(context.TryGetCachedRowAvailability(88, out _),
-                "empty context should not report a cached row");
-
-            context.CacheRowAvailability(row);
-
-            Assert.True(context.TryGetCachedRowAvailability(88, out var cachedRow),
-                "cached row should be returned for later lookups");
-            Assert.Equal(ImageCellAvailability.OverwriteText, cachedRow.RightCell);
-
-            context.ClearRowAvailability();
-
-            Assert.False(context.TryGetCachedRowAvailability(88, out _),
-                "clearing the cache should remove stored row availability");
         }
 
         [Fact]
@@ -496,155 +470,11 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void TestPreferCurrentRowWithoutScanningFallback()
-        {
-            var currentRow = new ImageRowAvailability(40, ImageCellAvailability.Available, ImageCellAvailability.Available);
-
-            int rowIndex = ImageRowPlanner.FindPreferredPairRow(
-                currentRow,
-                GetThrowingFallbackRows(),
-                0);
-
-            Assert.Equal(40, rowIndex);
-        }
-
-        [Fact]
-        public void TestFallbackScanFindsNextValidRow()
-        {
-            var currentRow = new ImageRowAvailability(50, ImageCellAvailability.Available, ImageCellAvailability.Merged);
-            var fallbackRows = new[]
-            {
-                new ImageRowAvailability(51, ImageCellAvailability.Available, ImageCellAvailability.Blocked),
-                new ImageRowAvailability(52, ImageCellAvailability.Available, ImageCellAvailability.Available)
-            };
-
-            int rowIndex = ImageRowPlanner.FindPreferredPairRow(
-                currentRow,
-                fallbackRows,
-                -1);
-
-            Assert.Equal(52, rowIndex);
-        }
-
-        [Fact]
-        public void TestSkipMergedRow()
-        {
-            var rows = new[]
-            {
-                new ImageRowAvailability(10, ImageCellAvailability.Available, ImageCellAvailability.Merged),
-                new ImageRowAvailability(11, ImageCellAvailability.Available, ImageCellAvailability.Available)
-            };
-
-            int index = ImageRowPlanner.FindNextPairRow(rows);
-            Assert.Equal(1, index);
-            Assert.Equal(11, rows[index].RowIndex);
-        }
-
-        [Fact]
-        public void TestSkipBlockedRow()
-        {
-            var rows = new[]
-            {
-                new ImageRowAvailability(20, ImageCellAvailability.Available, ImageCellAvailability.Blocked),
-                new ImageRowAvailability(21, ImageCellAvailability.Available, ImageCellAvailability.Available)
-            };
-
-            int index = ImageRowPlanner.FindNextPairRow(rows);
-            Assert.Equal(1, index);
-        }
-
-        [Fact]
-        public void TestNoPairRow()
-        {
-            var rows = new[]
-            {
-                new ImageRowAvailability(30, ImageCellAvailability.Merged, ImageCellAvailability.Merged),
-                new ImageRowAvailability(31, ImageCellAvailability.Available, ImageCellAvailability.Blocked)
-            };
-
-            int index = ImageRowPlanner.FindNextPairRow(rows);
-            Assert.Equal(-1, index);
-        }
-
-        [Fact]
-        public void TestOverwriteImageCellRemainsEligible()
-        {
-            var currentRow = new ImageRowAvailability(60, ImageCellAvailability.OverwriteImage, ImageCellAvailability.Available);
-
-            int rowIndex = ImageRowPlanner.FindPreferredPairRow(
-                currentRow,
-                GetThrowingFallbackRows(),
-                -1);
-
-            Assert.Equal(60, rowIndex);
-        }
-
-        [Fact]
-        public void TestOverwriteTextCellRemainsEligible()
-        {
-            var currentRow = new ImageRowAvailability(70, ImageCellAvailability.Available, ImageCellAvailability.OverwriteText);
-
-            int rowIndex = ImageRowPlanner.FindPreferredPairRow(
-                currentRow,
-                GetThrowingFallbackRows(),
-                -1);
-
-            Assert.Equal(70, rowIndex);
-        }
-
-        [Fact]
-        public void TestOverwriteStatesRequireWarnings()
-        {
-            Assert.True(ImageRowPlanner.RequiresOverwriteWarning(ImageCellAvailability.OverwriteImage),
-                "existing images should produce an overwrite warning");
-            Assert.True(ImageRowPlanner.RequiresOverwriteWarning(ImageCellAvailability.OverwriteText),
-                "existing text should produce an overwrite warning");
-            Assert.False(ImageRowPlanner.RequiresOverwriteWarning(ImageCellAvailability.Available),
-                "empty reusable cells should not produce overwrite warnings");
-            Assert.False(ImageRowPlanner.RequiresOverwriteWarning(ImageCellAvailability.Merged),
-                "merged cells should stay in the bypass flow rather than overwrite warnings");
-        }
-
-        [Fact]
-        public void TestSecondCellConflictsRetryCurrentImage()
-        {
-            Assert.True(ImageRowPlanner.ShouldRetryCurrentImage(ImageCellAvailability.Merged),
-                "merged second cell should retry current image on a later row");
-            Assert.True(ImageRowPlanner.ShouldRetryCurrentImage(ImageCellAvailability.Blocked),
-                "blocked second cell should retry current image on a later row");
-            Assert.False(ImageRowPlanner.ShouldRetryCurrentImage(ImageCellAvailability.Available),
-                "available second cell should not trigger retry");
-            Assert.False(ImageRowPlanner.ShouldRetryCurrentImage(ImageCellAvailability.OverwriteImage),
-                "overwrite-eligible second cell should not trigger retry");
-        }
-
-        [Fact]
-        public void TestLegacyImageRowSearchSourceHasNoFixedSearchWindow()
-        {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Tables", "TableStructureService.LegacySearch.cs"));
-
-            Assert.DoesNotContain("startRow + 20", source);
-        }
-
-        [Fact]
-        public void TestLegacyMergeInspectionAvoidsWholeRowCellCountMergeHeuristic()
-        {
-            string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Tables", "TableCellInspector.LegacyAvailability.cs"));
-
-            Assert.DoesNotContain("mergeLeftCol = 1;", source);
-        }
-
-        [Fact]
         public void TestImageCellWriterBatchPathUsesContextAwareOverwriteClear()
         {
             string source = ReadProjectSource(Path.Combine("WordTools", "Services", "Images", "WordImageCellWriter.cs"));
 
             Assert.Contains("ClearCellContentForOverwrite(targetCell, context);", source);
-        }
-
-        private static IEnumerable<ImageRowAvailability> GetThrowingFallbackRows()
-        {
-            return new ThrowingEnumerable();
         }
 
         private static string ReadProjectSource(string relativePath)
@@ -684,19 +514,6 @@ namespace WordTools.Tests
             Assert.True(typeof(WordTools.Services.Abstractions.INotificationService).IsInterface);
             Assert.True(typeof(WordTools.Services.Abstractions.IDocumentContext).IsInterface);
             Assert.True(typeof(WordTools.Services.Abstractions.IWordApplicationContext).IsInterface);
-        }
-
-        private sealed class ThrowingEnumerable : IEnumerable<ImageRowAvailability>
-        {
-            public IEnumerator<ImageRowAvailability> GetEnumerator()
-            {
-                throw new InvalidOperationException("fallback rows should not be enumerated for the fast path");
-            }
-
-            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
-            {
-                return GetEnumerator();
-            }
         }
     }
 }

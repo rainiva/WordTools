@@ -63,10 +63,8 @@
     <Compile Include="..\WordTools\Services\InsertPhotosNumberingUiState.cs" Link="Services\InsertPhotosNumberingUiState.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableSelectionReader.cs" Link="Services\Tables\TableSelectionReader.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyText.cs" Link="Services\Tables\TableCellInspector.LegacyText.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableCellInspector.LegacyAvailability.cs" Link="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableStructureService.Legacy.cs" Link="Services\Tables\TableStructureService.Legacy.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableStructureService.PlannedTitle.cs" Link="Services\Tables\TableStructureService.PlannedTitle.cs" />
-    <Compile Include="..\WordTools\Services\Tables\TableStructureService.LegacySearch.cs" Link="Services\Tables\TableStructureService.LegacySearch.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableDescriptionWriter.cs" Link="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="..\WordTools\Services\Numbering\TableCellReplacementService.cs" Link="Services\Numbering\TableCellReplacementService.cs" />
     <Compile Include="..\WordTools\Services\InsertPhotosLayoutUiState.cs" Link="Services\InsertPhotosLayoutUiState.cs" />
@@ -109,7 +107,7 @@
     <Compile Include="..\WordTools\Services\Tables\InsertedRowShapePolicy.cs" Link="Services\Tables\InsertedRowShapePolicy.cs" />
     <Compile Include="..\WordTools\Services\Tables\InsertedRowShapeResult.cs" Link="Services\Tables\InsertedRowShapeResult.cs" />
     <Compile Include="..\WordTools\Services\Tables\TableRowFormatSnapshot.cs" Link="Services\Tables\TableRowFormatSnapshot.cs" />
-    <Compile Include="..\WordTools\Services\ImageRowPlanner.cs" Link="Services\ImageRowPlanner.cs" />
+    <Compile Include="..\WordTools\Services\ImageCellAvailability.cs" Link="Services\ImageCellAvailability.cs" />
     <Compile Include="..\WordTools\Services\InsertionPerformanceDiagnostics.cs" Link="Services\InsertionPerformanceDiagnostics.cs" />
     <Compile Include="..\WordTools\Services\InsertionSummaryFormatter.cs" Link="Services\InsertionSummaryFormatter.cs" />
     <Compile Include="..\WordTools\Services\LoggingOptionsStateController.cs" Link="Services\LoggingOptionsStateController.cs" />

@@ -8,27 +8,6 @@ namespace WordTools.Services.Tables
     {
         // Compatibility APIs retain the old best-effort failure boundary. Planned insertion
         // uses TryInsertRowsWithShape and validates its postconditions before continuing.
-        internal static void EnsureRowExists(Table tbl, int rowIndex, ref int cachedRowCount)
-        {
-            if (tbl == null) return;
-            try
-            {
-                int rowsToAdd = rowIndex - cachedRowCount;
-                if (rowsToAdd > 0)
-                {
-                    for (int i = 0; i < rowsToAdd; i++) tbl.Rows.Add();
-                    cachedRowCount = tbl.Rows.Count;
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[TableService] EnsureRowExists (cached) error: {ex.Message}");
-            }
-        }
-
-        internal static void EnsureRowExists(Table tbl, int rowIndex)
-            => EnsureRowExists(tbl, rowIndex, 2);
-
         // imagesPerRow is retained for compatibility; this API never changes columns.
         internal static void EnsureRowExists(Table tbl, int rowIndex, int imagesPerRow)
         {
@@ -45,16 +24,6 @@ namespace WordTools.Services.Tables
             catch (Exception ex)
             {
                 Debug.WriteLine($"[TableService] EnsureRowExists error: {ex.Message}");
-            }
-        }
-
-        internal static void SetTableFixedColumnWidth(Table tbl)
-        {
-            if (tbl == null) return;
-            try { tbl.AllowAutoFit = false; }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[TableService] SetTableFixedColumnWidth error: {ex.Message}");
             }
         }
 

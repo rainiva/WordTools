@@ -76,15 +76,6 @@ def test_production_does_not_define_adjust_table_columns():
     assert offenders == [], "危险列调整实现或其残留引用仍然存在：" + "; ".join(offenders)
 
 
-def test_get_cell_availability_is_read_only():
-    source = _read(PRODUCTION_ROOT / "Services" / "Tables" / "TableCellInspector.LegacyAvailability.cs")
-    body = _extract_method_body(source, "GetCellAvailability(Cell targetCell, ImageInsertionBatchContext context)")
-
-    assert body, "未能定位 GetCellAvailability(Cell, ImageInsertionBatchContext) 方法体"
-    for forbidden in (".Text =", ".Delete(", "Unlink(", "ClearNumberingContent"):
-        assert forbidden not in body, f"只读判定方法体内不允许出现 {forbidden}"
-
-
 def test_prepare_cell_for_replacement_is_the_only_cleanup_entry():
     # 清理必须收敛到唯一入口：只有它允许在已确认的目标格上执行写操作。
     source = _read(PRODUCTION_ROOT / "Services" / "Numbering" / "TableCellReplacementService.cs")

@@ -71,29 +71,6 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Cached_row_provisioning_refreshes_count_after_append()
-        {
-            var state = new TableDouble(2, 2);
-            var cached = 2;
-            TableStructureService.EnsureRowExists(state.Table, 5, ref cached);
-            Assert.Equal(5, cached);
-            Assert.Equal(3, state.RowsAdded);
-            TableStructureService.EnsureRowExists(state.Table, 5, ref cached);
-            Assert.Equal(3, state.RowsAdded);
-        }
-
-        [Fact]
-        public void Legacy_partial_append_failure_keeps_cached_count_at_its_original_value()
-        {
-            var state = new TableDouble(2, 2) { FailAppendAt = 2 };
-            var cached = 2;
-            TableStructureService.EnsureRowExists(state.Table, 5, ref cached);
-            Assert.Equal(3, state.RowCount);
-            Assert.Equal(2, cached);
-            Assert.Equal(1, state.RowsAdded);
-        }
-
-        [Fact]
         public void Unreadable_auto_fit_is_reported_as_not_fixed()
         {
             var table = Proxy<Table>((method, args) => throw new System.Runtime.InteropServices.COMException("unreadable"));
@@ -101,18 +78,15 @@ namespace WordTools.Tests
         }
 
         [Fact]
-        public void Missing_table_preserves_legacy_cursor_and_cache()
+        public void Missing_table_preserves_legacy_cursor()
         {
             var row = 2;
-            var cached = 4;
-            TableStructureService.EnsureRowExists(null, 5, ref cached);
+            TableStructureService.EnsureRowExists(null, 5, 2);
             TableDescriptionWriter.CreateTitleRow(null, ref row, "title");
             TableDescriptionWriter.InsertFileNameDescriptionRow(null, ref row, new[] { "a" });
             TableDescriptionWriter.FillEmptyCellsWithNA(null, 1, 1, 2);
-            TableStructureService.SetTableFixedColumnWidth(null);
             Assert.False(TableSelectionReader.IsTableFixedColumnWidth(null));
             Assert.Equal(2, row);
-            Assert.Equal(4, cached);
         }
 
         [Theory]
@@ -123,15 +97,6 @@ namespace WordTools.Tests
             var state = new TableDouble(2, 2) { AutoFit = autoFit };
             Assert.Equal(expected, TableSelectionReader.IsTableFixedColumnWidth(state.Table));
             Assert.Equal(0, state.AutoFitWrites);
-        }
-
-        [Fact]
-        public void Fixed_width_writer_disables_auto_fit()
-        {
-            var state = new TableDouble(2, 2) { AutoFit = true };
-            TableStructureService.SetTableFixedColumnWidth(state.Table);
-            Assert.False(state.AutoFit);
-            Assert.Equal(1, state.AutoFitWrites);
         }
 
         [Theory]
@@ -200,8 +165,6 @@ namespace WordTools.Tests
         {
             internal int RowCount;
             internal int RowsAdded;
-            internal int FailAppendAt;
-            private int _appendAttempts;
             internal bool AutoFit;
             internal int AutoFitWrites;
             internal int HorizontalWrites;
@@ -230,9 +193,6 @@ namespace WordTools.Tests
                         });
                     });
                     Assert.Equal("Add", method);
-                    _appendAttempts++;
-                    if (_appendAttempts == FailAppendAt)
-                        throw new System.Runtime.InteropServices.COMException("append failed");
                     RowCount++; RowsAdded++; return null;
                 });
                 var columnCollection = Proxy<Columns>((method, args) =>

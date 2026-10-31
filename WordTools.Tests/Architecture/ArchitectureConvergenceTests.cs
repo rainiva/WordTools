@@ -799,23 +799,6 @@ namespace WordTools.Tests.Architecture
         }
 
         [Fact]
-        public void Legacy_inspection_is_read_only_and_row_provisioning_has_a_structure_owner()
-        {
-            var inventory = ArchitectureSourceInventory.LoadProduction();
-            var inspector = inventory.Single("Services/Tables/TableCellInspector.LegacyAvailability.cs");
-            Assert.DoesNotContain("EnsureRowExists", inspector.Text);
-            Assert.DoesNotMatch(@"\.Text\s*=", inspector.Text);
-            Assert.DoesNotMatch(@"\.(Delete|Merge|Split|Unlink)\s*\(", inspector.Text);
-            Assert.DoesNotMatch(@"\.(Rows|Columns|Fields|InlineShapes|Shapes|ContentControls)\s*\.\s*Add\s*\(", inspector.Text);
-            var structure = inventory.Single("Services/Tables/TableStructureService.LegacySearch.cs");
-            Assert.Contains("EnsureRowExists(tbl, row, imagesPerRow);", structure.Text);
-            Assert.Contains("TableCellInspector.GetCellAvailability", structure.Text);
-            Assert.DoesNotMatch(@"\.Text\s*=", structure.Text);
-            Assert.All(inventory.Files.Where(f => f != structure), f =>
-                Assert.DoesNotMatch(@"\bTableStructureService\s*\.\s*(GetProvisioned\w+|FindNextSuitable\w+)\s*\(", f.Text));
-        }
-
-        [Fact]
         public void Table_cell_replacement_is_owned_by_numbering()
         {
             var inventory = ArchitectureSourceInventory.LoadProduction();

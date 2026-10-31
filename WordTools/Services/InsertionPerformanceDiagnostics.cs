@@ -41,16 +41,6 @@ namespace WordTools.Services
         /// <summary>计划执行阶段实际新增的表格列数。</summary>
         public int ColumnAddCount { get; private set; }
 
-        public void RecordCellAvailabilityCheck(long elapsedMs)
-        {
-            RecordMilliseconds("detail.cell_availability", elapsedMs);
-        }
-
-        public void RecordFloatingShapeLookup(long elapsedMs)
-        {
-            RecordMilliseconds("detail.floating_shapes", elapsedMs);
-        }
-
         public void RecordOverwriteClear(long elapsedMs)
         {
             RecordMilliseconds("detail.overwrite_clear", elapsedMs);
@@ -95,8 +85,6 @@ namespace WordTools.Services
         public string BuildDetailedLog()
         {
             var sb = new StringBuilder();
-            sb.AppendLine(BuildLine("行可用性检查", CellAvailabilityMs, CellAvailabilityCount));
-            sb.AppendLine(BuildLine("浮动图片探测", FloatingShapeLookupMs, FloatingShapeLookupCount));
             sb.AppendLine(BuildLine("覆盖清理", OverwriteClearMs, OverwriteClearCount));
             sb.AppendLine(BuildLine("AddPicture", AddPictureMs, AddPictureCount));
             sb.AppendLine(BuildLine("Cell validation", CellValidationMs, CellValidationCount));

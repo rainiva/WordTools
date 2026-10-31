@@ -164,7 +164,6 @@ namespace WordTools.Services
 
                 context.SuccessCount++;
                 context.ProcessedCount++;
-                context.BatchContext.ClearRowAvailability();
             }
 
             // 7) 描述与编号：只作用于计划内的列，前置列绝不触碰。
@@ -179,7 +178,6 @@ namespace WordTools.Services
             }
 
             context.RowIndex = insertionPoint + Math.Max(0, totalInsertedRows);
-            context.BatchContext.ClearRowAvailability();
 
             // 8) 复核下游指纹：内容、顺序与格式必须与插入前一致，只是行号整体下移。
             var downstreamAfter = CaptureDownstream(table, insertionPoint + totalInsertedRows);

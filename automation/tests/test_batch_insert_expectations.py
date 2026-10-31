@@ -342,30 +342,6 @@ def _column_guard_payload(case_id, **overrides):
     return payload
 
 
-# --- 发布阻断修复计划 Task 2.1 Step 1：候选扫描无副作用 ---
-
-
-def _scan_readonly_payload(**overrides):
-    payload = {
-        "case_id": "AC-SCAN-READONLY",
-        "pass": True,
-        "scan_readonly_ok": True,
-        "non_target_cell_write_count": 0,
-        "scan_document_unchanged": True,
-        "scan_negative_control_write_ok": True,
-        "scan_numbered_cell_state": "OverwriteText",
-        "scan_first_candidate_before": "1. 已有编号#0#1",
-        "scan_first_candidate_after": "1. 已有编号#0#1",
-    }
-    payload.update(overrides)
-    return payload
-
-
-def test_scan_readonly_case_passes():
-    result = evaluate_batch_insert_case("AC-SCAN-READONLY", _scan_readonly_payload())
-    assert result["pass"] is True, result
-
-
 # --- 发布阻断修复计划 Task 3.1：审计字段自洽性 ---
 
 
@@ -544,26 +520,6 @@ def test_expansion_cases_are_removed():
         result = evaluate_batch_insert_case(case_id, {"pass": True})
         assert result["pass"] is False, result
         assert result["details"], result
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        # 扫描期间改写了候选格。
-        ("non_target_cell_write_count", 1),
-        ("scan_first_candidate_after", "1. 已有编号#0#0"),
-        ("scan_document_unchanged", False),
-        ("scan_readonly_ok", False),
-        # 含编号的格子不得在查询期间变成 Available。
-        ("scan_numbered_cell_state", "Available"),
-        # 负向控制不成立时，「无副作用」可能只是空实现。
-        ("scan_negative_control_write_ok", False),
-    ],
-)
-def test_scan_readonly_negative_controls(field, value):
-    result = evaluate_batch_insert_case("AC-SCAN-READONLY", _scan_readonly_payload(**{field: value}))
-    assert result["pass"] is False, result
-    assert result["details"], result
 
 
 def test_column_delete_guard_rejects_without_change():

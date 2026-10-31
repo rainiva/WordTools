@@ -228,7 +228,7 @@
     <Compile Include="Services\Images\WordImageCellWriter.Ports.cs" />
     <Compile Include="Services\Images\WordImageSizing.cs" />
     <Compile Include="Services\ImageInsertionBatchContext.cs" />
-    <Compile Include="Services\ImageRowPlanner.cs" />
+    <Compile Include="Services\ImageCellAvailability.cs" />
     <Compile Include="Services\InsertionPerformanceDiagnostics.cs" />
     <Compile Include="Services\InsertionResultPresenter.cs" />
     <Compile Include="Services\InsertionSummaryFormatter.cs" />
@@ -244,14 +244,12 @@
     <Compile Include="Services\Tables\TableCellClassifier.cs" />
     <Compile Include="Services\Tables\TableCellInspector.cs" />
     <Compile Include="Services\Tables\TableCellInspector.LegacyText.cs" />
-    <Compile Include="Services\Tables\TableCellInspector.LegacyAvailability.cs" />
     <Compile Include="Services\Numbering\TableCellReplacementService.cs" />
     <Compile Include="Services\Tables\TableSelectionReader.cs" />
     <Compile Include="Services\Tables\TableStructureChangeResult.cs" />
     <Compile Include="Services\Tables\TableStructureService.cs" />
     <Compile Include="Services\Tables\TableStructureService.Legacy.cs" />
     <Compile Include="Services\Tables\TableStructureService.PlannedTitle.cs" />
-    <Compile Include="Services\Tables\TableStructureService.LegacySearch.cs" />
     <Compile Include="Services\Tables\TableDescriptionWriter.cs" />
     <Compile Include="Services\Tables\TableColumnShapeStatus.cs" />
     <Compile Include="Services\Tables\TableColumnShapeSnapshot.cs" />
