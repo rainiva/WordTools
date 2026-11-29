@@ -59,3 +59,10 @@ WordTools/graphify-out/
 nul
 plan-output.json
 probe-output.json
+
+## 本地验收证据、测试文档副本与代理工作记录（不进入公开仓库）
+reports/
+.superpowers/
+.workpro/
+.vscode/settings.json
+~$*
